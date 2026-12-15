@@ -1,6 +1,6 @@
 # 01 — Monorepo scaffold
 
-**Phase:** 1 · **Status:** planned
+**Phase:** 1 · **Status:** done
 **Depends on:** —
 
 ## Goal
@@ -36,13 +36,13 @@ export const baseRecordSchema: z.ZodObject<{
 Root config files, `apps/web/*`, `packages/shared/*`, `.github/workflows/ci.yml`.
 
 ## Acceptance criteria
-- [ ] `pnpm install && pnpm dev` serves the placeholder page.
-- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` all pass from the root.
-- [ ] CI workflow runs the same steps and passes on the first push.
-- [ ] `newId()` returns valid, time-ordered UUID v7 values (tested).
-- [ ] `baseRecordSchema` accepts a valid record and rejects missing `updatedAt` (tested).
-- [ ] `LICENSE` is the unmodified AGPL-3.0 text.
-- [ ] No `any` anywhere; TS strict on.
+- [x] `pnpm install && pnpm dev` serves the placeholder page.
+- [x] `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` all pass from the root.
+- [ ] CI workflow runs the same steps and passes on the first push. _(Workflow mirrors the local steps, which pass; confirm on the first push.)_
+- [x] `newId()` returns valid, time-ordered UUID v7 values (tested).
+- [x] `baseRecordSchema` accepts a valid record and rejects missing `updatedAt` (tested).
+- [x] `LICENSE` is the unmodified AGPL-3.0 text.
+- [x] No `any` anywhere; TS strict on.
 
 ## Tests
 `packages/shared`: `newId` (format + ordering), `baseRecordSchema` (valid/invalid). `apps/web`: placeholder renders "Estante".
