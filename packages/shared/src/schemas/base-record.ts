@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-const RFC_9562_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// RFC 9562 UUID version 7 (time-ordered): version nibble 7, variant 10xx.
+const UUID_V7_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const ISO_8601_DATETIME_REGEX =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-](\d{2}):(\d{2}))$/;
@@ -43,8 +44,8 @@ function isValidIsoDateTime(value: string): boolean {
   return Number.isFinite(Date.parse(value));
 }
 
-function uuidString(): z.ZodString {
-  return z.string().regex(RFC_9562_UUID_REGEX, 'Invalid UUID');
+function uuidV7String(): z.ZodString {
+  return z.string().regex(UUID_V7_REGEX, 'Invalid UUID v7');
 }
 
 function isoDateTimeString(): z.ZodString {
@@ -55,7 +56,7 @@ function isoDateTimeString(): z.ZodString {
 }
 
 export const baseRecordSchema = z.object({
-  id: uuidString(),
+  id: uuidV7String(),
   createdAt: isoDateTimeString(),
   updatedAt: isoDateTimeString(),
   deletedAt: isoDateTimeString().nullable(),

@@ -46,7 +46,7 @@ describe('baseRecordSchema', () => {
 
   it('accepts a valid record with non-null deletedAt and ownerId and timezone offsets', () => {
     const record = makeValidRecord({
-      id: '550E8400-E29B-41D4-A716-446655440000',
+      id: '01937A2B-7C4D-7E8F-9A0B-1C2D3E4F5A6B',
       createdAt: '2026-12-14T23:32:06.123-03:00',
       updatedAt: '2026-12-15T02:32:06Z',
       deletedAt: '2026-12-15T05:00:00+02:00',
@@ -94,8 +94,16 @@ describe('baseRecordSchema', () => {
     }
   });
 
-  it('rejects a non-UUID id', () => {
-    const invalidIds = ['', 'not-a-uuid', '12345', '550e8400-e29b-41d4-a716-44665544000g'];
+  it('rejects ids that are not UUID v7', () => {
+    const invalidIds = [
+      '',
+      'not-a-uuid',
+      '12345',
+      '01937a2b-7c4d-7e8f-9a0b-1c2d3e4f5a6g', // non-hex character
+      '550e8400-e29b-41d4-a716-446655440000', // UUID v4
+      '01937a2b-7c4d-1e8f-9a0b-1c2d3e4f5a6b', // UUID v1 layout
+      '01937a2b-7c4d-7e8f-7a0b-1c2d3e4f5a6b', // v7 nibble but wrong variant
+    ];
 
     for (const badId of invalidIds) {
       expect(baseRecordSchema.safeParse(makeValidRecord({ id: badId })).success).toBe(false);
