@@ -1,0 +1,7 @@
+AGENTS.md
+CLAUDE.md
+docs/
+pnpm-lock.yaml
+LICENSE
+**/dist
+**/coverage
