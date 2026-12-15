@@ -1,0 +1,85 @@
+.bar {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  height: var(--topbar-height);
+  padding: 0 24px;
+  background-color: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.link:hover {
+  color: var(--text);
+}
+
+.link[aria-current='page'] {
+  color: var(--text);
+}
+
+/* Active indicator: a bar sitting on the bottom hairline (not color alone). */
+.link[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  right: 12px;
+  bottom: -13px;
+  left: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background-color: var(--accent);
+}
+
+/* The `Ler ▾` trigger is a Menu primitive; match the other links' resting color. */
+.read button[aria-haspopup] {
+  color: var(--muted);
+}
+
+.read button[aria-haspopup]:hover,
+.read button[aria-haspopup][aria-expanded='true'] {
+  color: var(--text);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.search {
+  width: 260px;
+}
+
+@media (max-width: 960px) {
+  .bar {
+    gap: 16px;
+    padding: 0 16px;
+  }
+
+  .search {
+    width: 180px;
+  }
+}
