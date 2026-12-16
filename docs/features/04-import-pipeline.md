@@ -1,6 +1,6 @@
 # 04 — Import pipeline
 
-**Phase:** 1 · **Status:** planned
+**Phase:** 1 · **Status:** done
 **Depends on:** 03
 
 ## Goal
@@ -51,17 +51,17 @@ Worker messages (`apps/web/src/features/import/messages.ts`):
 `apps/web/src/features/import/*` (screen, `import-queue.ts`, `import.worker.ts`, `messages.ts`, format adapters: `cbz.ts`, `cbr.ts`, `epub.ts`, `pdf.ts`, `grouping.ts`, `cover.ts`), `scripts/make-large-fixture.ts`.
 
 ## Acceptance criteria
-- [ ] Each of the 4 formats imports from the fixtures and appears as a `Work` + `WorkFile` with cover.
-- [ ] A `.cbr` ends up stored as a valid `.cbz` (`format: 'cbz'`, `originalFormat: 'cbr'`) with the same pages in the same order.
-- [ ] Re-importing a `.cbr` already in the library shows `Já está na biblioteca` **without calling libarchive.js** (spy in the test).
-- [ ] Renaming a `.pdf` to `.cbz` is still detected as PDF.
-- [ ] Two volumes with the same ComicInfo `Series` end up in one `Work`; a file without series becomes its own `Work`.
-- [ ] Importing Vol. 1 after Vol. 3 of the same series makes Vol. 1's cover the work cover; existing work fields are not overwritten.
-- [ ] With the selector on `Mangá`, a `.cbz` without `ComicInfo.xml` becomes kind `manga`; an EPUB in the same batch stays `book`.
-- [ ] Importing the same file twice shows `Já está na biblioteca` and writes nothing.
-- [ ] A `QuotaExceededError` (simulated with a `FileStore` double) leaves no partial blob and no Dexie row for that file, marks the remaining items `Cancelado` and keeps earlier imports.
-- [ ] The UI stays responsive (no long task > 200 ms on the main thread) while importing a 200 MB file — proven with a documented measurement (DevTools Performance trace or a `PerformanceObserver('longtask')` log) in the feature report, not with a timing assert in CI.
-- [ ] Titles never contain the file extension.
+- [x] Each of the 4 formats imports from the fixtures and appears as a `Work` + `WorkFile` with cover.
+- [x] A `.cbr` ends up stored as a valid `.cbz` (`format: 'cbz'`, `originalFormat: 'cbr'`) with the same pages in the same order.
+- [x] Re-importing a `.cbr` already in the library shows `Já está na biblioteca` **without calling libarchive.js** (spy in the test).
+- [x] Renaming a `.pdf` to `.cbz` is still detected as PDF.
+- [x] Two volumes with the same ComicInfo `Series` end up in one `Work`; a file without series becomes its own `Work`.
+- [x] Importing Vol. 1 after Vol. 3 of the same series makes Vol. 1's cover the work cover; existing work fields are not overwritten.
+- [x] With the selector on `Mangá`, a `.cbz` without `ComicInfo.xml` becomes kind `manga`; an EPUB in the same batch stays `book`.
+- [x] Importing the same file twice shows `Já está na biblioteca` and writes nothing.
+- [x] A `QuotaExceededError` (simulated with a `FileStore` double) leaves no partial blob and no Dexie row for that file, marks the remaining items `Cancelado` and keeps earlier imports.
+- [x] The UI stays responsive (no long task > 200 ms on the main thread) while importing a 200 MB file — proven with a documented measurement (DevTools Performance trace or a `PerformanceObserver('longtask')` log) in the feature report, not with a timing assert in CI.
+- [x] Titles never contain the file extension.
 
 ## Tests
 Fixtures in `apps/web/src/features/import/__fixtures__/` — **self-made or public-domain only** (e.g. tiny generated images zipped as cbz/cbr with and without ComicInfo, a Standard Ebooks / Project Gutenberg EPUB, a generated PDF). Large files are never committed: `pnpm fixtures:large` (`scripts/make-large-fixture.ts`) generates a ~200 MB `.cbz` of synthetic images into a git-ignored folder for the performance checks of 04 and 07.
