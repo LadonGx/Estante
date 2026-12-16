@@ -44,10 +44,17 @@ describe('SettingsPage', () => {
       expect(screen.getByRole('switch', { name: /Mostrar barra lateral/ })).toBeChecked(),
     );
     expect((await appSettingsRepo.get())?.sidebar).toBe(true);
-    expect(screen.queryByRole('navigation', { name: 'Principal' })).not.toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'Barra lateral' })).toBeInTheDocument();
+    // The layout has its own live query: it may re-render a tick after the switch does.
+    expect(await screen.findByRole('navigation', { name: 'Barra lateral' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('navigation', { name: 'Principal' })).not.toBeInTheDocument(),
+    );
 
     fireEvent.click(screen.getByRole('switch', { name: /Mostrar barra lateral/ }));
     await waitFor(async () => expect((await appSettingsRepo.get())?.sidebar).toBe(false));
+    expect(await screen.findByRole('navigation', { name: 'Principal' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('navigation', { name: 'Barra lateral' })).not.toBeInTheDocument(),
+    );
   });
 });
