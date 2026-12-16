@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { BlobReader, BlobWriter, ZipWriter } from '@zip.js/zip.js';
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -205,6 +206,70 @@ describe('store: cbz', () => {
       cover: null,
     });
     expect(harness.ofType('stored')[0]?.sha256).toBe(await sha256(file));
+  });
+
+  it('keeps only the latest inspected hash: an older fileId is recomputed at store', async () => {
+    const harness = setup();
+    await inspected(harness, loadFixture('series-vol1.cbz'), 'old');
+    await inspected(harness, loadFixture('series-vol3.cbz'), 'latest');
+
+    const other = loadFixture('manga-rtl.cbz');
+    await harness.handle({
+      type: 'store',
+      fileId: 'old',
+      workFileId: 'wf1',
+      file: other,
+      format: 'cbz',
+      cover: null,
+    });
+    // A stale remembered hash would be the hash of series-vol1.cbz, not of the stored file.
+    expect(harness.ofType('stored')[0]?.sha256).toBe(await sha256(other));
+  });
+
+  it('drops the remembered hash of a file whose inspect failed after an earlier one', async () => {
+    const harness = setup();
+    await inspected(harness, loadFixture('series-vol1.cbz'), 'old');
+    await harness.handle({ type: 'inspect', fileId: 'bad', file: loadFixture('unsupported.cbz') });
+
+    const other = loadFixture('manga-rtl.cbz');
+    await harness.handle({
+      type: 'store',
+      fileId: 'old',
+      workFileId: 'wf1',
+      file: other,
+      format: 'cbz',
+      cover: null,
+    });
+    expect(harness.ofType('stored')[0]?.sha256).toBe(await sha256(other));
+  });
+
+  it('reports a password-protected cbz as encrypted and writes nothing', async () => {
+    const writer = new ZipWriter(new BlobWriter('application/zip'), { useWebWorkers: false });
+    await writer.add('01.jpg', new BlobReader(new Blob([new Uint8Array([1, 2, 3, 4])])), {
+      useWebWorkers: false,
+      password: 'segredo',
+    });
+    const file = new File([await writer.close()], 'protected.cbz');
+
+    const harness = setup();
+    await harness.handle({
+      type: 'store',
+      fileId: 'f1',
+      workFileId: 'wf1',
+      file,
+      format: 'cbz',
+      cover: null,
+    });
+    expect(harness.ofType('error')).toEqual([
+      {
+        type: 'error',
+        fileId: 'f1',
+        reason: 'encrypted',
+        message: IMPORT_ERROR_MESSAGES.encrypted,
+      },
+    ]);
+    expect(harness.ofType('stored')).toEqual([]);
+    expect(harness.fileStore.calls).toEqual([]);
   });
 });
 

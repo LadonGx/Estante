@@ -73,7 +73,8 @@ async function readFirstPage(entry: FileEntry | undefined): Promise<Blob | null>
 
 /**
  * Reads a cbz with random access (`BlobReader`): the central directory, `ComicInfo.xml` and the
- * data of the first page only. Throws `ImportAdapterError('corrupt')` when the directory is unreadable.
+ * data of the first page only. Throws `ImportAdapterError('corrupt')` when the directory is
+ * unreadable and `ImportAdapterError('encrypted')` when a page or `ComicInfo.xml` is password protected.
  */
 export async function readCbz(file: Blob): Promise<CbzContent> {
   const reader = new ZipReader(new BlobReader(file), { useWebWorkers: false });
@@ -91,12 +92,19 @@ export async function readCbz(file: Blob): Promise<CbzContent> {
         byName.set(entry.filename, entry);
       }
     }
+    const comicInfoEntry = findComicInfoEntry(entries);
+    const needsPassword = [...byName.values(), ...(comicInfoEntry ? [comicInfoEntry] : [])].some(
+      (entry) => entry.encrypted,
+    );
+    if (needsPassword) {
+      throw new ImportAdapterError('encrypted', IMPORT_ERROR_MESSAGES.encrypted);
+    }
     const pageNames = sortPageNames([...byName.keys()]);
     const firstName = pageNames[0];
 
     return {
       pageCount: pageNames.length,
-      comicInfo: await readComicInfo(findComicInfoEntry(entries)),
+      comicInfo: await readComicInfo(comicInfoEntry),
       firstPage: await readFirstPage(firstName === undefined ? undefined : byName.get(firstName)),
     };
   } finally {

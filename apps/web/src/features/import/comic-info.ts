@@ -52,6 +52,12 @@ function numberOf(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+/** ComicInfo's schema default for unknown numbers is -1; `isValid` rejects it (and worse). */
+function numberOrUnset(value: unknown, isValid: (parsed: number) => boolean): number | null {
+  const parsed = numberOf(value);
+  return parsed !== null && isValid(parsed) ? parsed : null;
+}
+
 function listOf(value: unknown): string[] {
   const text = textOf(value);
   if (text === null) return [];
@@ -96,13 +102,14 @@ export function parseComicInfo(xml: string): ComicInfo {
 
   return {
     series: textOf(fields.get('series')),
-    number: numberOf(fields.get('number')),
-    volume: numberOf(fields.get('volume')),
+    // `Number` may be any value the source uses (0, negative, 1.5); only the -1 default is unset.
+    number: numberOrUnset(fields.get('number'), (parsed) => parsed !== -1),
+    volume: numberOrUnset(fields.get('volume'), (parsed) => parsed >= 0),
     title: textOf(fields.get('title')),
     writers: listOf(fields.get('writer')),
     summary: textOf(fields.get('summary')),
     genres: listOf(fields.get('genre')),
-    year: numberOf(fields.get('year')),
+    year: numberOrUnset(fields.get('year'), (parsed) => parsed > 0),
     kind: kindOf(fields.get('manga')),
   };
 }

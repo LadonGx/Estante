@@ -71,6 +71,9 @@ export function createImportWorkerHandler(
   }
 
   async function inspect({ fileId, file }: InspectRequest): Promise<void> {
+    // Files are processed one at a time: only the latest inspected file can reach `store`, so
+    // hashes of duplicates and failed files never pile up.
+    sourceHashes.clear();
     progress(fileId, 'reading', 0);
     const format = await detectFormat(file);
     if (format === null) throw new UnsupportedFormatError();

@@ -100,6 +100,25 @@ describe('parseComicInfo', () => {
     expect(info.year).toBeNull();
   });
 
+  it('treats the ComicInfo -1 default as unset for Number, Volume and Year', () => {
+    const info = parseComicInfo(
+      '<ComicInfo><Number>-1</Number><Volume>-1</Volume><Year>-1</Year></ComicInfo>',
+    );
+    expect(info.number).toBeNull();
+    expect(info.volume).toBeNull();
+    expect(info.year).toBeNull();
+  });
+
+  it('rejects negative volumes and non-positive years, but keeps 0 volume and any other Number', () => {
+    expect(parseComicInfo('<ComicInfo><Volume>-3</Volume></ComicInfo>').volume).toBeNull();
+    expect(parseComicInfo('<ComicInfo><Year>0</Year></ComicInfo>').year).toBeNull();
+    expect(parseComicInfo('<ComicInfo><Year>-2020</Year></ComicInfo>').year).toBeNull();
+    expect(parseComicInfo('<ComicInfo><Volume>0</Volume></ComicInfo>').volume).toBe(0);
+    expect(parseComicInfo('<ComicInfo><Number>0</Number></ComicInfo>').number).toBe(0);
+    expect(parseComicInfo('<ComicInfo><Number>-2</Number></ComicInfo>').number).toBe(-2);
+    expect(parseComicInfo('<ComicInfo><Number>0.5</Number></ComicInfo>').number).toBe(0.5);
+  });
+
   it('keeps string values that look like numbers as text', () => {
     const info = parseComicInfo('<ComicInfo><Title>1984</Title><Series>007</Series></ComicInfo>');
     expect(info.title).toBe('1984');

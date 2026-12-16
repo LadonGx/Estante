@@ -9,6 +9,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   convertCbrToCbz,
   createLibarchiveExtractor,
+  isEncryptedRar,
   type LibarchiveApi,
   type RarArchive,
   type RarEntry,
@@ -97,6 +98,70 @@ describe('convertCbrToCbz (fake extractor)', () => {
     await expect(convertCbrToCbz(new Blob(['x']), { extractor: opening })).rejects.toMatchObject({
       reason: 'corrupt',
     });
+  });
+});
+
+describe('isEncryptedRar', () => {
+  const RAR5_SIGNATURE = [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x01, 0x00];
+  const CRC = [0, 0, 0, 0];
+
+  it('does not hang on a file header whose extra-area size exceeds the header', () => {
+    // header size 10, type 2 (file), flags 1 (extra area), extra size ~34 billion (5-byte vint)
+    const bytes = new Uint8Array([
+      ...RAR5_SIGNATURE,
+      ...CRC,
+      10,
+      2,
+      1,
+      0xff,
+      0xff,
+      0xff,
+      0xff,
+      0x7f,
+      ...new Array<number>(16).fill(0),
+    ]);
+    const started = performance.now();
+    expect(isEncryptedRar(bytes)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it('returns false when an extra-area record does not stay inside the header', () => {
+    // header size 8: type 2, flags 1, extra size 3; the record claims 100 bytes
+    const bytes = new Uint8Array([
+      ...RAR5_SIGNATURE,
+      ...CRC,
+      8,
+      2,
+      1,
+      3,
+      0,
+      0,
+      100,
+      2,
+      ...new Array<number>(16).fill(0),
+    ]);
+    expect(isEncryptedRar(bytes)).toBe(false);
+  });
+
+  it('still recognises a file-encryption record and an encryption header', () => {
+    // header size 7: type 2, flags 1, extra size 3, filler 0, record (size 2, type 1, data 0)
+    const fileEncryption = new Uint8Array([
+      ...RAR5_SIGNATURE,
+      ...CRC,
+      7,
+      2,
+      1,
+      3,
+      0,
+      2,
+      1,
+      0,
+      ...new Array<number>(8).fill(0),
+    ]);
+    // header size 3 is enough for type 4, flags 0
+    const headerEncryption = new Uint8Array([...RAR5_SIGNATURE, ...CRC, 3, 4, 0, 0, 0]);
+    expect(isEncryptedRar(fileEncryption)).toBe(true);
+    expect(isEncryptedRar(headerEncryption)).toBe(true);
   });
 });
 

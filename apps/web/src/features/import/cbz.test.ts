@@ -1,8 +1,25 @@
 // @vitest-environment node
+import { BlobReader, BlobWriter, ZipWriter } from '@zip.js/zip.js';
 import { describe, expect, it } from 'vitest';
 
 import { readCbz } from './cbz';
 import { fakeImage, loadFixture, makeZip, readZipEntries } from './test-helpers';
+
+/** A zip where the entries named in `encrypted` are password protected (AES). */
+async function makeZipWithPassword(
+  entries: readonly { name: string; data: Uint8Array | string }[],
+  encrypted: readonly string[],
+): Promise<File> {
+  const writer = new ZipWriter(new BlobWriter('application/zip'), { useWebWorkers: false });
+  for (const { name, data } of entries) {
+    const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+    await writer.add(name, new BlobReader(new Blob([new Uint8Array(bytes)])), {
+      useWebWorkers: false,
+      ...(encrypted.includes(name) ? { password: 'segredo' } : {}),
+    });
+  }
+  return new File([await writer.close()], 'protected.cbz');
+}
 
 async function bytesOf(blob: Blob | null): Promise<number[]> {
   return blob ? [...new Uint8Array(await blob.arrayBuffer())] : [];
@@ -57,6 +74,42 @@ describe('readCbz (generated zips)', () => {
   it('tags the first page with its image mime type', async () => {
     const content = await readCbz(await makeZip([{ name: 'a.JPG', data: fakeImage(1) }]));
     expect(content.firstPage?.type).toBe('image/jpeg');
+  });
+
+  it('throws an encrypted error when a page is password protected', async () => {
+    const zip = await makeZipWithPassword(
+      [
+        { name: '01.jpg', data: fakeImage(1) },
+        { name: '02.jpg', data: fakeImage(2) },
+      ],
+      ['01.jpg', '02.jpg'],
+    );
+    await expect(readCbz(zip)).rejects.toMatchObject({
+      name: 'ImportAdapterError',
+      reason: 'encrypted',
+    });
+  });
+
+  it('throws an encrypted error when only ComicInfo.xml is password protected', async () => {
+    const zip = await makeZipWithPassword(
+      [
+        { name: '01.jpg', data: fakeImage(1) },
+        { name: 'ComicInfo.xml', data: '<ComicInfo><Series>S</Series></ComicInfo>' },
+      ],
+      ['ComicInfo.xml'],
+    );
+    await expect(readCbz(zip)).rejects.toMatchObject({ reason: 'encrypted' });
+  });
+
+  it('ignores encrypted junk entries that are not pages', async () => {
+    const zip = await makeZipWithPassword(
+      [
+        { name: '01.jpg', data: fakeImage(1) },
+        { name: 'notes.txt', data: 'secret' },
+      ],
+      ['notes.txt'],
+    );
+    expect((await readCbz(zip)).pageCount).toBe(1);
   });
 
   it('throws a corrupt error for a non-zip', async () => {

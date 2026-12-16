@@ -148,14 +148,19 @@ function isEncryptedRar5(bytes: Uint8Array): boolean {
 
     const headerEnd = size.next + size.value;
     if (type.value === RAR5_FILE_HEADER) {
+      // Any inconsistency in a (possibly corrupt) header returns false: libarchive decides.
+      if (extraSize > size.value || headerEnd > bytes.length) return false;
       // The extra area is the tail of the header: records of (size, type, data).
       let record = headerEnd - extraSize;
+      if (record < cursor) return false;
       while (record < headerEnd) {
         const recordSize = readVint(bytes, record);
         const recordType = recordSize ? readVint(bytes, recordSize.next) : null;
         if (!recordSize || !recordType) return false;
         if (recordType.value === RAR5_EXTRA_FILE_ENCRYPTION) return true;
-        record = recordSize.next + recordSize.value;
+        const next = recordSize.next + recordSize.value;
+        if (next <= record || next > headerEnd) return false;
+        record = next;
       }
       return false; // only the first file is checked
     }
