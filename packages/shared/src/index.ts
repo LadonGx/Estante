@@ -20,3 +20,4 @@ export { readerSettingsSchema, type ReaderSettings } from './schemas/reader-sett
 export { categorySchema, type Category } from './schemas/category';
 export { workCategorySchema, type WorkCategory } from './schemas/work-category';
 export { appSettingsSchema, type AppSettings } from './schemas/app-settings';
+export * from './domain';
