@@ -1,6 +1,6 @@
 # 02 — App shell + design tokens
 
-**Phase:** 1 · **Status:** planned
+**Phase:** 1 · **Status:** done
 **Depends on:** 01
 
 ## Goal
@@ -29,12 +29,12 @@ The app has its Dark Matte identity, three themes, global navigation and empty r
 `apps/web/src/app/*` (router, layouts), `apps/web/src/ui/*`, `apps/web/src/styles/*`, `apps/web/src/features/settings/*`.
 
 ## Acceptance criteria
-- [ ] All tokens from `DESIGN.md` exist as CSS variables for the three themes; switching theme in Settings updates the whole app instantly and survives reload **without a flash of the wrong theme**.
-- [ ] Top bar on desktop, bottom nav under 768px, sidebar when enabled — no layout shift on route change.
-- [ ] `/ler/:id` shows no global navigation.
-- [ ] Every interactive element is reachable by keyboard with a visible focus ring.
-- [ ] No external font or CSS requests at runtime (check the Network tab).
-- [ ] UI text in PT-BR.
+- [x] All tokens from `DESIGN.md` exist as CSS variables for the three themes; switching theme in Settings updates the whole app instantly and survives reload **without a flash of the wrong theme**.
+- [x] Top bar on desktop, bottom nav under 768px, sidebar when enabled — no layout shift on route change.
+- [x] `/ler/:id` shows no global navigation.
+- [x] Every interactive element is reachable by keyboard with a visible focus ring.
+- [x] No external font or CSS requests at runtime (check the Network tab).
+- [x] UI text in PT-BR.
 
 ## Tests
 Theme hook (persist + apply attribute); layout switches by viewport (Testing Library + `matchMedia` mock); reader route has no nav.

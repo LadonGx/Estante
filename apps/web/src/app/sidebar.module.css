@@ -1,0 +1,103 @@
+.sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: var(--sidebar-width);
+  padding: 20px 16px;
+  overflow-y: auto;
+  background-color: var(--bg);
+  border-right: 1px solid var(--border);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 8px;
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.link,
+.groupLabel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.link {
+  position: relative;
+  color: var(--muted);
+}
+
+.link:hover {
+  background-color: var(--elevated);
+  color: var(--text);
+}
+
+.link[aria-current='page'] {
+  background-color: var(--elevated);
+  color: var(--text);
+}
+
+/* Active indicator: a bar on the leading edge (not color alone). */
+.link[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 3px;
+  border-radius: 3px;
+  background-color: var(--accent);
+}
+
+.icon {
+  display: inline-flex;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+}
+
+.groupLabel {
+  color: var(--muted);
+}
+
+.subList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0 0 0 32px;
+  list-style: none;
+}
+
+.subLink {
+  display: block;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.subLink:hover {
+  background-color: var(--elevated);
+  color: var(--text);
+}

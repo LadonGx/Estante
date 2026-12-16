@@ -1,0 +1,7 @@
+.link {
+  align-self: flex-start;
+  margin-top: 8px;
+  color: var(--accent);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}

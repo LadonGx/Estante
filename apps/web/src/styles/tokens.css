@@ -1,0 +1,60 @@
+/* Design tokens — source of truth: docs/design/DESIGN.md */
+
+:root,
+[data-theme='matte'] {
+  color-scheme: dark;
+  --bg: #0a0b0f;
+  --surface: #121520;
+  --elevated: #181c2b;
+  --border: rgba(255, 255, 255, 0.08);
+  --text: #f2f4fa;
+  --muted: #939bb2;
+  --accent: #8b5cf6;
+  --success: #22c55e;
+  --warning: #f5b041;
+  --reader-bg: #050608;
+}
+
+[data-theme='oled'] {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #0a0b0f;
+  --elevated: #12141c;
+  --border: rgba(255, 255, 255, 0.1);
+  --text: #f5f6fa;
+  --muted: #8e95aa;
+  --accent: #8b5cf6;
+  --success: #22c55e;
+  --warning: #f5b041;
+  --reader-bg: #000000;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f4f5f8;
+  --surface: #ffffff;
+  --elevated: #eceef4;
+  --border: rgba(15, 23, 42, 0.1);
+  --text: #121420;
+  --muted: #5b6278;
+  --accent: #7c3aed;
+  --success: #15803d;
+  --warning: #d97706;
+  --reader-bg: #faf8f4;
+}
+
+:root {
+  --font-ui: 'Plus Jakarta Sans Variable', system-ui, sans-serif;
+  --font-display: 'Sora Variable', var(--font-ui);
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --font-reading: 'Literata Variable', Georgia, serif;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+  --topbar-height: 64px;
+  --bottomnav-height: 64px;
+  --sidebar-width: 240px;
+  --focus-ring: 2px solid var(--accent);
+}

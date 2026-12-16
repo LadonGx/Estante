@@ -1,0 +1,35 @@
+.root {
+  --mobileheader-height: 56px;
+  --page-gap: 24px;
+
+  min-height: 100dvh;
+}
+
+.main {
+  padding: var(--page-gap);
+}
+
+.content {
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+/* Fixed bars reserve their space here, so content never shifts between routes. */
+.topbar .main {
+  padding-top: calc(var(--topbar-height) + var(--page-gap));
+}
+
+.sidebar .main {
+  padding-left: calc(var(--sidebar-width) + var(--page-gap));
+}
+
+.mobile {
+  --page-gap: 16px;
+}
+
+.mobile .main {
+  padding-top: calc(var(--mobileheader-height) + var(--page-gap));
+  padding-bottom: calc(
+    var(--bottomnav-height) + env(safe-area-inset-bottom, 0px) + var(--page-gap)
+  );
+}

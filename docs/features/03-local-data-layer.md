@@ -1,6 +1,6 @@
 # 03 — Local data layer
 
-**Phase:** 1 · **Status:** planned
+**Phase:** 1 · **Status:** done
 **Depends on:** 01, 02
 
 ## Goal
@@ -123,15 +123,15 @@ workRepo.softDeleteWork(workId: string): Promise<void>;
 `packages/shared/src/schemas/*`, `packages/shared/src/domain/*`, `apps/web/src/data/*`.
 
 ## Acceptance criteria
-- [ ] All schemas exported from `@estante/shared` and used to validate records before writing.
-- [ ] No module outside `apps/web/src/data/repos/` imports Dexie.
-- [ ] Soft-deleted records never appear in default reads; a `includeDeleted` option exists for future sync.
-- [ ] Every write updates `updatedAt`; ids are always client-generated UUID v7.
-- [ ] OPFS `FileStore` round-trips a 50 MB blob (written from a worker) and `get` returns a `File` usable with random access.
-- [ ] `recordReadingSession`, `markRead`, `markUnread` and `hideFromHistory` follow the repository rules above: marking as read never sets `lastReadAt`; `markUnread` recomputes `Work.lastReadAt`; reading clears `hiddenFromHistoryAt`; `completed` is sticky.
-- [ ] Deleting the last active file of a work soft-deletes the work; blobs are removed only after the Dexie transaction commits.
-- [ ] `compareWorkFiles`, `sortIndex`, `formatFileLabel` and `resolveCurrentWorkFile` behave as specified (table tests).
-- [ ] Settings from 02 survive the move to Dexie.
+- [x] All schemas exported from `@estante/shared` and used to validate records before writing.
+- [x] No module outside `apps/web/src/data/repos/` imports Dexie.
+- [x] Soft-deleted records never appear in default reads; a `includeDeleted` option exists for future sync.
+- [x] Every write updates `updatedAt`; ids are always client-generated UUID v7.
+- [x] OPFS `FileStore` round-trips a 50 MB blob (written from a worker) and `get` returns a `File` usable with random access.
+- [x] `recordReadingSession`, `markRead`, `markUnread` and `hideFromHistory` follow the repository rules above: marking as read never sets `lastReadAt`; `markUnread` recomputes `Work.lastReadAt`; reading clears `hiddenFromHistoryAt`; `completed` is sticky.
+- [x] Deleting the last active file of a work soft-deletes the work; blobs are removed only after the Dexie transaction commits.
+- [x] `compareWorkFiles`, `sortIndex`, `formatFileLabel` and `resolveCurrentWorkFile` behave as specified (table tests).
+- [x] Settings from 02 survive the move to Dexie.
 
 ## Tests
 Repos with `fake-indexeddb`: create/update/soft-delete/read filters, unique `Progress` per file, `ReaderSettings` defaults and `effectiveDirection` by kind, the four progress methods, delete cascade (with a `FileStore` double that records call order). `FileStore`: in-memory test double implementing the same interface + contract tests run against it.

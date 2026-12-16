@@ -1,0 +1,5 @@
+.reader {
+  min-height: 100dvh;
+  background-color: var(--reader-bg);
+  color: var(--text);
+}
