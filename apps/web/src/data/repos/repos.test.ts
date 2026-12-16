@@ -94,6 +94,16 @@ describe('create', () => {
     const second = await categoryRepo.create(categoryInput({ name: 'Lidos', sortIndex: 1 }));
     expect(first.id).not.toBe(second.id);
   });
+
+  it('accepts a reserved UUID v7 id through options and rejects any other id', async () => {
+    const id = '0190f5b2-1c3d-7e4f-8a5b-6c7d8e9f0a1b';
+    const record = await categoryRepo.create(categoryInput(), { id });
+    expect(record.id).toBe(id);
+    expect((await categoryRepo.get(id))?.id).toBe(id);
+    await expect(
+      categoryRepo.create(categoryInput(), { id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301' }),
+    ).rejects.toThrow();
+  });
 });
 
 describe('update', () => {

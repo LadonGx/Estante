@@ -9,3 +9,6 @@ coverage/
 .env
 .env.*
 !.env.example
+
+# Large generated fixtures (pnpm fixtures:large)
+.fixtures-large/

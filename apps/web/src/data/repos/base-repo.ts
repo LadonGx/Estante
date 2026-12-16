@@ -26,10 +26,11 @@ export function buildRecord<T extends BaseRecord>(
   schema: RecordSchema<T>,
   input: NewRecord<T>,
   now: string = nowIso(),
+  id: string = newId(),
 ): T {
   return schema.parse({
     ...input,
-    id: newId(),
+    id,
     createdAt: now,
     updatedAt: now,
     deletedAt: null,
@@ -67,8 +68,9 @@ export function applySoftDelete<T extends BaseRecord>(
 /** The CRUD behavior shared by every table. Soft-delete reads are filtered by default. */
 export function createRepo<T extends BaseRecord>(table: Table<T, string>, schema: RecordSchema<T>) {
   return {
-    async create(input: NewRecord<T>): Promise<T> {
-      const record = buildRecord(schema, input);
+    /** `options.id` lets a caller reserve the id before writing (import names blobs after it). */
+    async create(input: NewRecord<T>, options: { id?: string } = {}): Promise<T> {
+      const record = buildRecord(schema, input, undefined, options.id);
       await table.add(record);
       return record;
     },
