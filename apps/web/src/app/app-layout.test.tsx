@@ -2,7 +2,7 @@ import { act, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetDbForTests } from '../data/db';
 import { appSettingsRepo } from '../data/repos/app-settings-repo';
-import { mockViewport, renderApp } from './test-utils';
+import { mockViewport, renderApp, renderAppNow } from './test-utils';
 
 beforeEach(async () => {
   window.localStorage.clear();
@@ -30,11 +30,11 @@ afterEach(() => {
 });
 
 describe('layout by viewport', () => {
-  it('desktop: shows the top bar and no bottom nav', () => {
+  it('desktop: shows the top bar and no bottom nav', async () => {
     mockViewport(true);
-    renderApp('/');
+    await renderApp('/');
 
-    const nav = screen.getByRole('navigation', { name: 'Principal' });
+    const nav = await screen.findByRole('navigation', { name: 'Principal' });
     expect(within(nav).getByRole('link', { name: 'Biblioteca' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -52,9 +52,9 @@ describe('layout by viewport', () => {
     expect(screen.queryByRole('navigation', { name: 'Barra lateral' })).not.toBeInTheDocument();
   });
 
-  it('mobile: shows the header and bottom nav and no top bar', () => {
+  it('mobile: shows the header and bottom nav and no top bar', async () => {
     mockViewport(false);
-    renderApp('/novos');
+    await renderApp('/novos');
 
     expect(screen.queryByRole('navigation', { name: 'Principal' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Ler' })).not.toBeInTheDocument();
@@ -76,7 +76,7 @@ describe('layout by viewport', () => {
   it('desktop with the sidebar setting: renders the sidebar instead of the top bar', async () => {
     await seedSidebarSetting();
     mockViewport(true);
-    renderApp('/historico');
+    await renderApp('/historico');
 
     const sidebar = await screen.findByRole('navigation', { name: 'Barra lateral' });
     expect(within(sidebar).getByRole('link', { name: 'Histórico' })).toHaveAttribute(
@@ -92,19 +92,32 @@ describe('layout by viewport', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('desktop with the sidebar setting never shows the top bar while settings load', async () => {
+    await seedSidebarSetting();
+    mockViewport(true);
+    renderAppNow('/');
+
+    // First render, before the settings query resolves: no shell yet, and no top bar to swap out.
+    expect(screen.queryByRole('navigation', { name: 'Principal' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Barra lateral' })).not.toBeInTheDocument();
+
+    expect(await screen.findByRole('navigation', { name: 'Barra lateral' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Principal' })).not.toBeInTheDocument();
+  });
+
   it('mobile ignores the sidebar setting', async () => {
     await seedSidebarSetting();
     mockViewport(false);
-    renderApp('/');
+    await renderApp('/');
     await settled();
 
     expect(screen.queryByRole('navigation', { name: 'Barra lateral' })).not.toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Navegação inferior' })).toBeInTheDocument();
   });
 
-  it('marks the settings button as the current page on /configuracoes', () => {
+  it('marks the settings button as the current page on /configuracoes', async () => {
     mockViewport(true);
-    renderApp('/configuracoes');
+    await renderApp('/configuracoes');
     expect(screen.getByRole('button', { name: 'Configurações' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -116,7 +129,7 @@ describe('reader route', () => {
   it.each([true, false])('has no global navigation (desktop: %s)', async (desktop) => {
     await seedSidebarSetting();
     mockViewport(desktop);
-    renderApp('/ler/123');
+    await renderApp('/ler/123');
     await settled();
 
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();

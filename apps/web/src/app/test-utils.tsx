@@ -1,5 +1,5 @@
-import { render } from '@testing-library/react';
-import { vi } from 'vitest';
+import { render, waitFor } from '@testing-library/react';
+import { expect, vi } from 'vitest';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { ToastProvider } from '../ui';
 import { routes } from './router';
@@ -22,12 +22,27 @@ export function mockViewport(desktop: boolean): void {
   );
 }
 
-export function renderApp(path: string): ReturnType<typeof createMemoryRouter> {
+/** Renders the app and returns immediately, before the settings query resolves. */
+export function renderAppNow(path: string): ReturnType<typeof createMemoryRouter> {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(
     <ToastProvider>
       <RouterProvider router={router} />
     </ToastProvider>,
   );
+  return router;
+}
+
+/** Waits until the app shell left its loading state (the desktop shell waits for the settings). */
+export async function waitForShell(): Promise<void> {
+  await waitFor(() => {
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+}
+
+/** Renders the app and waits for the shell, like a user would see it. */
+export async function renderApp(path: string): Promise<ReturnType<typeof createMemoryRouter>> {
+  const router = renderAppNow(path);
+  await waitForShell();
   return router;
 }

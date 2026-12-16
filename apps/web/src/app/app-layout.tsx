@@ -13,7 +13,15 @@ type ShellVariant = 'topbar' | 'sidebar' | 'mobile';
 /** Single layout route: navigation stays mounted while `<Outlet />` swaps pages. */
 export function AppLayout(): ReactElement {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
-  const { sidebar } = useSidebarSetting();
+  const { sidebar, ready } = useSidebarSetting();
+
+  // On desktop the shell depends on the saved sidebar preference: render nothing (the page
+  // background is already themed) until it is known, instead of showing the top bar and then
+  // swapping it for the sidebar. Mobile ignores the preference and renders immediately.
+  if (isDesktop && !ready) {
+    return <div className={styles.root} aria-busy="true" />;
+  }
+
   const variant: ShellVariant = !isDesktop ? 'mobile' : sidebar ? 'sidebar' : 'topbar';
 
   return (

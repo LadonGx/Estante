@@ -16,8 +16,8 @@ afterEach(() => {
 });
 
 describe('SettingsPage', () => {
-  it('shows the three themes with the current one checked', () => {
-    renderApp('/configuracoes');
+  it('shows the three themes with the current one checked', async () => {
+    await renderApp('/configuracoes');
     expect(screen.getByRole('heading', { level: 1, name: 'Configurações' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Dark Matte' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'OLED' })).not.toBeChecked();
@@ -25,7 +25,7 @@ describe('SettingsPage', () => {
   });
 
   it('choosing OLED updates data-theme, Dexie and the localStorage mirror', async () => {
-    renderApp('/configuracoes');
+    await renderApp('/configuracoes');
     fireEvent.click(screen.getByRole('radio', { name: 'OLED' }));
     expect(document.documentElement.dataset.theme).toBe('oled');
     expect(screen.getByRole('radio', { name: 'OLED' })).toBeChecked();
@@ -35,7 +35,7 @@ describe('SettingsPage', () => {
   });
 
   it('toggling the sidebar persists and swaps the top bar for the sidebar', async () => {
-    renderApp('/configuracoes');
+    await renderApp('/configuracoes');
     expect(screen.getByRole('navigation', { name: 'Principal' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('switch', { name: /Mostrar barra lateral/ }));

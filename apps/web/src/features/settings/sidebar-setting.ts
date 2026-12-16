@@ -1,9 +1,17 @@
 import { initAppSettings } from '../../data/app-settings-init';
 import { appSettingsRepo, useAppSettings } from '../../data/repos/app-settings-repo';
 
-export function useSidebarSetting(): { sidebar: boolean; setSidebar: (value: boolean) => void } {
+export interface SidebarSetting {
+  sidebar: boolean;
+  setSidebar: (value: boolean) => void;
+  /** `false` while the first settings query is pending: `sidebar` is not known yet. */
+  ready: boolean;
+}
+
+export function useSidebarSetting(): SidebarSetting {
   const settings = useAppSettings();
-  // `false` while the first query is pending.
+  // `undefined` = first query pending; `null` = no settings row yet (defaults apply).
+  const ready = settings !== undefined;
   const sidebar = settings?.sidebar ?? false;
 
   function setSidebar(value: boolean): void {
@@ -12,5 +20,5 @@ export function useSidebarSetting(): { sidebar: boolean; setSidebar: (value: boo
       .catch((error: unknown) => console.error('Could not save the sidebar setting', error));
   }
 
-  return { sidebar, setSidebar };
+  return { sidebar, setSidebar, ready };
 }

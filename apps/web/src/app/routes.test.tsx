@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 describe('path builders', () => {
-  it('builds paths from ids and kinds', () => {
+  it('builds paths from ids and kinds', async () => {
     expect(workPath('abc')).toBe('/obra/abc');
     expect(readerPath('123')).toBe('/ler/123');
     expect(libraryKindPath('manga')).toBe('/?tipo=manga');
@@ -31,13 +31,13 @@ describe('placeholder pages', () => {
     ['/obra/abc', 'Obra'],
     ['/configuracoes', 'Configurações'],
     ['/ler/123', 'Leitor'],
-  ])('%s renders the "%s" heading', (path, heading) => {
-    renderApp(path);
+  ])('%s renders the "%s" heading', async (path, heading) => {
+    await renderApp(path);
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
   });
 
-  it('renders "Página não encontrada" for an unknown path, with a link home', () => {
-    renderApp('/nao-existe');
+  it('renders "Página não encontrada" for an unknown path, with a link home', async () => {
+    await renderApp('/nao-existe');
     expect(screen.getByRole('heading', { name: 'Página não encontrada' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Ir para a Biblioteca' })).toHaveAttribute('href', '/');
     // The shell is still there on a 404.
@@ -51,8 +51,8 @@ describe('Ler menu', () => {
     ['HQs', 'comic'],
     ['Livros', 'book'],
     ['PDFs', 'document'],
-  ])('"%s" navigates to /?tipo=%s', (label, kind) => {
-    const router = renderApp('/novos');
+  ])('"%s" navigates to /?tipo=%s', async (label, kind) => {
+    const router = await renderApp('/novos');
     fireEvent.click(screen.getByRole('button', { name: 'Ler' }));
     fireEvent.click(screen.getByRole('menuitem', { name: label }));
 
@@ -63,8 +63,8 @@ describe('Ler menu', () => {
 });
 
 describe('navigation', () => {
-  it('keeps the top bar mounted when the route changes', () => {
-    renderApp('/');
+  it('keeps the top bar mounted when the route changes', async () => {
+    await renderApp('/');
     const nav = screen.getByRole('navigation', { name: 'Principal' });
 
     fireEvent.click(screen.getByRole('link', { name: 'Importar' }));
@@ -73,8 +73,8 @@ describe('navigation', () => {
     expect(screen.getByRole('navigation', { name: 'Principal' })).toBe(nav);
   });
 
-  it('opens settings from the settings button', () => {
-    const router = renderApp('/');
+  it('opens settings from the settings button', async () => {
+    const router = await renderApp('/');
     fireEvent.click(screen.getByRole('button', { name: 'Configurações' }));
     expect(router.state.location.pathname).toBe('/configuracoes');
   });
