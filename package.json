@@ -11,7 +11,8 @@
     "lint": "eslint . && prettier --check .",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "fixtures:large": "node scripts/make-large-fixture.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

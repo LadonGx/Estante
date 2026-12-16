@@ -114,6 +114,14 @@ export const workRepo = {
   get,
   list,
 
+  /**
+   * Runs `fn` in one read-write transaction over works and work files, so a `Work` and its new
+   * `WorkFile` are written together or not at all (import, spec 04). Repo calls inside join it.
+   */
+  async inWorkTransaction<T>(fn: () => Promise<T>): Promise<T> {
+    return db.transaction('rw', db.works, db.workFiles, fn);
+  },
+
   async update(id: string, patch: WorkPatch): Promise<Work> {
     return updateWork(id, patch);
   },

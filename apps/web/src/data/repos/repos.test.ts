@@ -238,3 +238,26 @@ describe('workCategoryRepo', () => {
     ).rejects.toThrow();
   });
 });
+
+describe('workRepo.inWorkTransaction', () => {
+  it('commits the work and its file together', async () => {
+    const workFile = await workRepo.inWorkTransaction(async () => {
+      const work = await workRepo.create(workInput());
+      return workFileRepo.create(workFileInput(work.id));
+    });
+    expect(await workFileRepo.get(workFile.id)).toBeDefined();
+    expect(await workRepo.list()).toHaveLength(1);
+  });
+
+  it('rolls back every write when the callback fails', async () => {
+    await expect(
+      workRepo.inWorkTransaction(async () => {
+        const work = await workRepo.create(workInput());
+        await workFileRepo.create(workFileInput(work.id));
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+    expect(await workRepo.list()).toHaveLength(0);
+    expect(await workFileRepo.list()).toHaveLength(0);
+  });
+});
