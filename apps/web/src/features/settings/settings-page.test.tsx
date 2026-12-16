@@ -1,10 +1,13 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockViewport, renderApp } from '../../app/test-utils';
+import { resetDbForTests } from '../../data/db';
+import { appSettingsRepo } from '../../data/repos/app-settings-repo';
 
-beforeEach(() => {
+beforeEach(async () => {
   window.localStorage.clear();
   delete document.documentElement.dataset.theme;
+  await resetDbForTests();
   mockViewport(true);
 });
 
@@ -21,26 +24,30 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('radio', { name: 'Claro' })).not.toBeChecked();
   });
 
-  it('choosing OLED updates data-theme and storage', () => {
+  it('choosing OLED updates data-theme, Dexie and the localStorage mirror', async () => {
     renderApp('/configuracoes');
     fireEvent.click(screen.getByRole('radio', { name: 'OLED' }));
     expect(document.documentElement.dataset.theme).toBe('oled');
-    expect(window.localStorage.getItem('estante:theme')).toBe('oled');
     expect(screen.getByRole('radio', { name: 'OLED' })).toBeChecked();
+
+    await waitFor(() => expect(window.localStorage.getItem('estante:theme')).toBe('oled'));
+    expect((await appSettingsRepo.get())?.theme).toBe('oled');
   });
 
-  it('toggling the sidebar persists and swaps the top bar for the sidebar', () => {
+  it('toggling the sidebar persists and swaps the top bar for the sidebar', async () => {
     renderApp('/configuracoes');
     expect(screen.getByRole('navigation', { name: 'Principal' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('switch', { name: /Mostrar barra lateral/ }));
 
-    expect(window.localStorage.getItem('estante:sidebar')).toBe('true');
-    expect(screen.getByRole('switch', { name: /Mostrar barra lateral/ })).toBeChecked();
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: /Mostrar barra lateral/ })).toBeChecked(),
+    );
+    expect((await appSettingsRepo.get())?.sidebar).toBe(true);
     expect(screen.queryByRole('navigation', { name: 'Principal' })).not.toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Barra lateral' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('switch', { name: /Mostrar barra lateral/ }));
-    expect(window.localStorage.getItem('estante:sidebar')).toBe('false');
+    await waitFor(async () => expect((await appSettingsRepo.get())?.sidebar).toBe(false));
   });
 });

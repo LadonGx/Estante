@@ -1,9 +1,12 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { resetDbForTests } from '../../data/db';
+import { appSettingsRepo } from '../../data/repos/app-settings-repo';
 import { useSidebarSetting } from './sidebar-setting';
 
-beforeEach(() => {
+beforeEach(async () => {
   window.localStorage.clear();
+  await resetDbForTests();
 });
 
 describe('useSidebarSetting', () => {
@@ -12,28 +15,29 @@ describe('useSidebarSetting', () => {
     expect(result.current.sidebar).toBe(false);
   });
 
-  it('falls back to false for an invalid stored value', () => {
-    window.localStorage.setItem('estante:sidebar', 'maybe');
+  it('reads the stored value from Dexie', async () => {
+    await appSettingsRepo.createIfMissing({
+      theme: 'matte',
+      sidebar: true,
+      gridDensity: 'comfortable',
+      showContinueReading: true,
+    });
+
     const { result } = renderHook(() => useSidebarSetting());
-    expect(result.current.sidebar).toBe(false);
+    await waitFor(() => expect(result.current.sidebar).toBe(true));
   });
 
-  it('reads the stored value', () => {
-    window.localStorage.setItem('estante:sidebar', 'true');
-    const { result } = renderHook(() => useSidebarSetting());
-    expect(result.current.sidebar).toBe(true);
-  });
-
-  it('persists changes and keeps consumers in sync', () => {
+  it('persists changes to Dexie and keeps consumers in sync', async () => {
     const first = renderHook(() => useSidebarSetting());
     const second = renderHook(() => useSidebarSetting());
 
     act(() => first.result.current.setSidebar(true));
-    expect(window.localStorage.getItem('estante:sidebar')).toBe('true');
-    expect(second.result.current.sidebar).toBe(true);
+    await waitFor(() => expect(second.result.current.sidebar).toBe(true));
+    expect(first.result.current.sidebar).toBe(true);
+    expect((await appSettingsRepo.get())?.sidebar).toBe(true);
 
     act(() => first.result.current.setSidebar(false));
-    expect(window.localStorage.getItem('estante:sidebar')).toBe('false');
-    expect(second.result.current.sidebar).toBe(false);
+    await waitFor(() => expect(second.result.current.sidebar).toBe(false));
+    expect((await appSettingsRepo.get())?.sidebar).toBe(false);
   });
 });

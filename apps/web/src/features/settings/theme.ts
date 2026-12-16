@@ -1,38 +1,50 @@
-import { useEffect, useSyncExternalStore } from 'react';
-import { createStoredSetting } from './stored-setting';
+import { useEffect, useState } from 'react';
+import { themeNameSchema, type ThemeName } from '@estante/shared';
+import { initAppSettings } from '../../data/app-settings-init';
+import { appSettingsRepo, useAppSettings } from '../../data/repos/app-settings-repo';
+import { readThemeMirror } from '../../data/theme-mirror';
 
-export const THEME_NAMES = ['matte', 'oled', 'light'] as const;
-export type ThemeName = (typeof THEME_NAMES)[number];
+export type { ThemeName };
 
-export const THEME_STORAGE_KEY = 'estante:theme';
+export const THEME_NAMES = themeNameSchema.options;
 
 export function isThemeName(value: unknown): value is ThemeName {
-  return typeof value === 'string' && (THEME_NAMES as readonly string[]).includes(value);
+  return themeNameSchema.safeParse(value).success;
 }
-
-const themeSetting = createStoredSetting<ThemeName>({
-  key: THEME_STORAGE_KEY,
-  defaultValue: 'matte',
-  parse: (raw) => (isThemeName(raw) ? raw : undefined),
-  serialize: (value) => value,
-});
 
 function applyTheme(theme: ThemeName): void {
   document.documentElement.dataset.theme = theme;
 }
 
-function setTheme(theme: ThemeName): void {
-  themeSetting.set(theme);
-  applyTheme(theme);
+/** A choice not yet visible in Dexie; ignored as soon as the stored theme changes. */
+interface PendingTheme {
+  theme: ThemeName;
+  storedAtChoice: ThemeName | undefined;
 }
 
 export function useTheme(): { theme: ThemeName; setTheme: (theme: ThemeName) => void } {
-  const theme = useSyncExternalStore(themeSetting.subscribe, themeSetting.get);
+  const settings = useAppSettings();
+  const stored = settings?.theme;
+  const [pending, setPending] = useState<PendingTheme | null>(null);
 
-  // Keeps the attribute in step with the stored value (first render, other tabs).
+  // While the first query is pending (or no row exists yet) the localStorage mirror avoids a flash.
+  const theme =
+    pending !== null && pending.storedAtChoice === stored
+      ? pending.theme
+      : (stored ?? readThemeMirror() ?? 'matte');
+
+  // Keeps the attribute in step with the current theme (first render, other tabs).
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
+
+  function setTheme(next: ThemeName): void {
+    applyTheme(next);
+    setPending({ theme: next, storedAtChoice: stored });
+    void initAppSettings()
+      .then(() => appSettingsRepo.update({ theme: next }))
+      .catch((error: unknown) => console.error('Could not save the theme', error));
+  }
 
   return { theme, setTheme };
 }

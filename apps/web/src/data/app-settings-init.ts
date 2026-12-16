@@ -1,0 +1,37 @@
+import { themeNameSchema } from '@estante/shared';
+import { appSettingsRepo } from './repos/app-settings-repo';
+import { readThemeMirror } from './theme-mirror';
+
+/** Feature 02 kept the sidebar preference here; it now lives in `AppSettings.sidebar`. */
+export const LEGACY_SIDEBAR_KEY = 'estante:sidebar';
+
+function readLegacySidebar(): boolean {
+  try {
+    return window.localStorage.getItem(LEGACY_SIDEBAR_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function removeLegacySidebar(): void {
+  try {
+    window.localStorage.removeItem(LEGACY_SIDEBAR_KEY);
+  } catch {
+    // Nothing to clean when storage is unavailable.
+  }
+}
+
+/**
+ * Makes sure the single `AppSettings` row exists. On first run it is built from the feature 02
+ * `localStorage` values (invalid or missing values fall back to the defaults) and the legacy
+ * sidebar key is removed; `estante:theme` stays as the pre-paint mirror. Idempotent.
+ */
+export async function initAppSettings(): Promise<void> {
+  await appSettingsRepo.createIfMissing({
+    theme: themeNameSchema.parse(readThemeMirror() ?? 'matte'),
+    sidebar: readLegacySidebar(),
+    gridDensity: 'comfortable',
+    showContinueReading: true,
+  });
+  removeLegacySidebar();
+}

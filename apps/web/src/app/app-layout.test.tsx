@@ -1,10 +1,29 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetDbForTests } from '../data/db';
+import { appSettingsRepo } from '../data/repos/app-settings-repo';
 import { mockViewport, renderApp } from './test-utils';
 
-beforeEach(() => {
+beforeEach(async () => {
   window.localStorage.clear();
+  await resetDbForTests();
 });
+
+async function seedSidebarSetting(): Promise<void> {
+  await appSettingsRepo.createIfMissing({
+    theme: 'matte',
+    sidebar: true,
+    gridDensity: 'comfortable',
+    showContinueReading: true,
+  });
+}
+
+/** Lets the live query of the settings deliver its first result. */
+async function settled(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -54,12 +73,12 @@ describe('layout by viewport', () => {
     expect(screen.getByRole('button', { name: 'Configurações' })).toBeInTheDocument();
   });
 
-  it('desktop with the sidebar setting: renders the sidebar instead of the top bar', () => {
-    window.localStorage.setItem('estante:sidebar', 'true');
+  it('desktop with the sidebar setting: renders the sidebar instead of the top bar', async () => {
+    await seedSidebarSetting();
     mockViewport(true);
     renderApp('/historico');
 
-    const sidebar = screen.getByRole('navigation', { name: 'Barra lateral' });
+    const sidebar = await screen.findByRole('navigation', { name: 'Barra lateral' });
     expect(within(sidebar).getByRole('link', { name: 'Histórico' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -73,10 +92,11 @@ describe('layout by viewport', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('mobile ignores the sidebar setting', () => {
-    window.localStorage.setItem('estante:sidebar', 'true');
+  it('mobile ignores the sidebar setting', async () => {
+    await seedSidebarSetting();
     mockViewport(false);
     renderApp('/');
+    await settled();
 
     expect(screen.queryByRole('navigation', { name: 'Barra lateral' })).not.toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Navegação inferior' })).toBeInTheDocument();
@@ -93,10 +113,11 @@ describe('layout by viewport', () => {
 });
 
 describe('reader route', () => {
-  it.each([true, false])('has no global navigation (desktop: %s)', (desktop) => {
-    window.localStorage.setItem('estante:sidebar', 'true');
+  it.each([true, false])('has no global navigation (desktop: %s)', async (desktop) => {
+    await seedSidebarSetting();
     mockViewport(desktop);
     renderApp('/ler/123');
+    await settled();
 
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
