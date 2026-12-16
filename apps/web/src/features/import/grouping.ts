@@ -18,12 +18,6 @@ export interface ResolveKindInput {
   batchKind: BatchComicKind;
 }
 
-export interface WorkTitleInput {
-  series: string | null | undefined;
-  metadataTitle: string | null | undefined;
-  fileName: string;
-}
-
 const UNTITLED_FALLBACK = 'Sem título';
 
 /**
@@ -63,18 +57,6 @@ export function titleFromFileName(fileName: string): string {
 export function fileTitle(metadataTitle: string | null | undefined, fileName: string): string {
   const trimmed = metadataTitle?.trim() ?? '';
   return trimmed.length > 0 ? trimmed : titleFromFileName(fileName);
-}
-
-/**
- * Resolves the display title for a new `Work`:
- * series name when present (trimmed, non-empty), else `fileTitle(metadataTitle, fileName)`.
- */
-export function workTitle(input: WorkTitleInput): string {
-  const series = input.series?.trim() ?? '';
-  if (series.length > 0) {
-    return series;
-  }
-  return fileTitle(input.metadataTitle, input.fileName);
 }
 
 /**

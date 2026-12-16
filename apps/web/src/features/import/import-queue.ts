@@ -593,26 +593,33 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
   };
 }
 
-function createLazyBrowserWorkerPort(): CallbackWorkerPort {
+/** Exported for tests only; the app uses `getImportQueue()`. */
+export function createLazyBrowserWorkerPort(): CallbackWorkerPort {
   let worker: Worker | null = null;
   const listeners = new Set<(message: ImportWorkerResponse) => void>();
   const errorListeners = new Set<() => void>();
 
   function ensureWorker(): Worker {
     if (!worker) {
-      worker = new Worker(new URL('./import.worker.ts', import.meta.url), {
+      const created = new Worker(new URL('./import.worker.ts', import.meta.url), {
         type: 'module',
       });
-      worker.addEventListener('message', (event: MessageEvent<ImportWorkerResponse>) => {
+      created.addEventListener('message', (event: MessageEvent<ImportWorkerResponse>) => {
         for (const listener of [...listeners]) {
           listener(event.data);
         }
       });
-      worker.addEventListener('error', () => {
+      created.addEventListener('error', () => {
+        // A crashed worker is dead: drop it so the next postMessage spawns a fresh one.
+        created.terminate();
+        if (worker === created) {
+          worker = null;
+        }
         for (const listener of [...errorListeners]) {
           listener();
         }
       });
+      worker = created;
     }
     return worker;
   }

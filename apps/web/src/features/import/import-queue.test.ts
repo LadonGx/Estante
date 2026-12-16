@@ -15,6 +15,7 @@ import { isPageEntry } from './comic-info';
 import * as coverModule from './cover';
 import {
   createImportQueue,
+  createLazyBrowserWorkerPort,
   setImportQueueForTests,
   type ImportQueue,
   type ImportQueueItem,
@@ -644,5 +645,95 @@ describe('import coordinator (integration with worker handler, Dexie and MemoryF
         'manual tecnico',
       ]),
     );
+  });
+});
+
+describe('createLazyBrowserWorkerPort', () => {
+  type Listener = (event: unknown) => void;
+
+  class FakeWorker {
+    static instances: FakeWorker[] = [];
+    readonly posted: unknown[] = [];
+    terminated = false;
+    private readonly listeners = new Map<string, Listener[]>();
+
+    constructor() {
+      FakeWorker.instances.push(this);
+    }
+
+    addEventListener(type: string, listener: Listener): void {
+      this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+    }
+
+    postMessage(message: unknown): void {
+      this.posted.push(message);
+    }
+
+    terminate(): void {
+      this.terminated = true;
+    }
+
+    emit(type: string, event: unknown = {}): void {
+      for (const listener of this.listeners.get(type) ?? []) {
+        listener(event);
+      }
+    }
+  }
+
+  beforeEach(() => {
+    FakeWorker.instances = [];
+    vi.stubGlobal('Worker', FakeWorker);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const request = {
+    type: 'inspect' as const,
+    fileId: 'file-1',
+    file: new File(['x'], 'a.cbz'),
+  };
+
+  it('spawns the worker lazily and reuses it while healthy', () => {
+    const port = createLazyBrowserWorkerPort();
+    expect(FakeWorker.instances).toHaveLength(0);
+
+    port.postMessage(request);
+    port.postMessage(request);
+
+    expect(FakeWorker.instances).toHaveLength(1);
+    expect(FakeWorker.instances[0]?.posted).toHaveLength(2);
+  });
+
+  it('terminates a crashed worker, notifies error listeners and spawns a fresh one next', () => {
+    const port = createLazyBrowserWorkerPort();
+    const onError = vi.fn();
+    port.onError?.(onError);
+
+    port.postMessage(request);
+    const dead = FakeWorker.instances[0];
+    dead?.emit('error');
+
+    expect(dead?.terminated).toBe(true);
+    expect(onError).toHaveBeenCalledTimes(1);
+
+    port.postMessage(request);
+
+    expect(FakeWorker.instances).toHaveLength(2);
+    expect(FakeWorker.instances[1]?.posted).toEqual([request]);
+    expect(dead?.posted).toHaveLength(1);
+  });
+
+  it('forwards worker messages to listeners', () => {
+    const port = createLazyBrowserWorkerPort();
+    const onMessage = vi.fn();
+    port.onMessage(onMessage);
+
+    port.postMessage(request);
+    const response = { type: 'progress', fileId: 'file-1', state: 'hashing', percent: 10 };
+    FakeWorker.instances[0]?.emit('message', { data: response });
+
+    expect(onMessage).toHaveBeenCalledWith(response);
   });
 });

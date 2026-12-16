@@ -6,7 +6,6 @@ import {
   resolveKind,
   titleFromFileName,
   workCoverKey,
-  workTitle,
   type WorkFillableFields,
 } from './grouping';
 
@@ -46,23 +45,11 @@ describe('titleFromFileName', () => {
   });
 });
 
-describe('fileTitle and workTitle', () => {
+describe('fileTitle', () => {
   it('uses trimmed metadata title when available, otherwise falls back to file name', () => {
     expect(fileTitle('  O Começo  ', 'arquivo_01.epub')).toBe('O Começo');
     expect(fileTitle('   ', 'arquivo_01.epub')).toBe('arquivo 01');
     expect(fileTitle(null, 'arquivo_01.pdf')).toBe('arquivo 01');
-  });
-
-  it('prefers series name for workTitle, falling back to metadata title then file name', () => {
-    expect(
-      workTitle({ series: ' Saga Teste ', metadataTitle: 'Livro 2', fileName: 'livro_2.epub' }),
-    ).toBe('Saga Teste');
-    expect(
-      workTitle({ series: '  ', metadataTitle: 'Conto Único', fileName: 'conto_unico.epub' }),
-    ).toBe('Conto Único');
-    expect(workTitle({ series: null, metadataTitle: null, fileName: 'conto_unico.pdf' })).toBe(
-      'conto unico',
-    );
   });
 });
 

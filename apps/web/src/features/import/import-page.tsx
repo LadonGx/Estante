@@ -152,6 +152,7 @@ export function ImportPage({ queue }: ImportPageProps = {}): ReactElement {
           accept=".cbz,.cbr,.epub,.pdf"
           onChange={handleInputChange}
           className={styles.fileInput}
+          tabIndex={-1}
           aria-label="Selecionar arquivos para importar"
         />
       </div>
