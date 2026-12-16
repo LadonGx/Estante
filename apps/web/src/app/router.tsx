@@ -1,9 +1,9 @@
 import { createBrowserRouter } from 'react-router';
 import type { RouteObject } from 'react-router';
+import { ImportPage } from '../features/import/import-page';
 import { SettingsPage } from '../features/settings/settings-page';
 import { AppLayout } from './app-layout';
 import { HistoryPage } from './pages/history-page';
-import { ImportPage } from './pages/import-page';
 import { LibraryPage } from './pages/library-page';
 import { NewPage } from './pages/new-page';
 import { NotFoundPage } from './pages/not-found-page';
