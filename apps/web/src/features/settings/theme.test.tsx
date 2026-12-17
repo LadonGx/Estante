@@ -45,7 +45,7 @@ describe('useTheme', () => {
       sidebar: false,
       gridDensity: 'comfortable',
       showContinueReading: true,
-    librarySort: 'title',
+      librarySort: 'title',
     });
     window.localStorage.removeItem('estante:theme');
 

@@ -171,6 +171,13 @@ describe('ManageCategoriesDialog', () => {
       const ordered = await categoryRepo.listOrdered();
       expect(ordered.map((c) => c.name)).toEqual(['Beta', 'Alpha', 'Gamma']);
     });
+    // The dialog re-renders from its live query a tick later: wait for the new order on screen
+    // before clicking again, or the click lands on the stale row.
+    await waitFor(() => {
+      const beta = screen.getByText('Beta');
+      const alpha = screen.getByText('Alpha');
+      expect(beta.compareDocumentPosition(alpha) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
 
     // Move Gamma up -> [Beta, Gamma, Alpha]
     const updatedUpButtons = screen.getAllByRole('button', { name: CATEGORY_LABELS.moveUp });
