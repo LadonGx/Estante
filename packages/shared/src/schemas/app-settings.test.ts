@@ -1,5 +1,12 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { appSettingsSchema, newId, type AppSettings, type ThemeName } from '../index';
+import {
+  appSettingsSchema,
+  librarySortSchema,
+  newId,
+  type AppSettings,
+  type LibrarySort,
+  type ThemeName,
+} from '../index';
 
 function makeValidAppSettings(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   const now = '2026-12-15T10:00:00.000Z';
@@ -13,6 +20,7 @@ function makeValidAppSettings(overrides: Record<string, unknown> = {}): Record<s
     sidebar: true,
     gridDensity: 'comfortable',
     showContinueReading: true,
+    librarySort: 'title',
     ...overrides,
   };
 }
@@ -23,6 +31,31 @@ describe('appSettingsSchema', () => {
     expectTypeOf<AppSettings['sidebar']>().toEqualTypeOf<boolean>();
     expectTypeOf<AppSettings['gridDensity']>().toEqualTypeOf<'comfortable' | 'compact' | 'list'>();
     expectTypeOf<AppSettings['showContinueReading']>().toEqualTypeOf<boolean>();
+    expectTypeOf<AppSettings['librarySort']>().toEqualTypeOf<LibrarySort>();
+    expectTypeOf<LibrarySort>().toEqualTypeOf<'title' | 'lastRead' | 'added'>();
+  });
+
+  it('defaults librarySort to title when the field is missing', () => {
+    const record = makeValidAppSettings();
+    delete record['librarySort'];
+    const result = appSettingsSchema.safeParse(record);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.librarySort).toBe('title');
+    }
+  });
+
+  it('accepts every library sort and rejects an unknown one', () => {
+    for (const librarySort of ['title', 'lastRead', 'added']) {
+      expect(librarySortSchema.safeParse(librarySort).success).toBe(true);
+      expect(appSettingsSchema.safeParse(makeValidAppSettings({ librarySort })).success).toBe(true);
+    }
+    for (const librarySort of ['recent', 'author', '', null, 1]) {
+      expect(appSettingsSchema.safeParse(makeValidAppSettings({ librarySort })).success).toBe(
+        false,
+      );
+    }
   });
 
   it('accepts a valid settings row', () => {

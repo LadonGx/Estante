@@ -1,4 +1,4 @@
-import { themeNameSchema } from '@estante/shared';
+import { themeNameSchema, type AppSettings } from '@estante/shared';
 import { appSettingsRepo } from './repos/app-settings-repo';
 import { readThemeMirror } from './theme-mirror';
 
@@ -27,11 +27,17 @@ function removeLegacySidebar(): void {
  * sidebar key is removed; `estante:theme` stays as the pre-paint mirror. Idempotent.
  */
 export async function initAppSettings(): Promise<void> {
-  await appSettingsRepo.createIfMissing({
+  const existing = await appSettingsRepo.createIfMissing({
     theme: themeNameSchema.parse(readThemeMirror() ?? 'matte'),
     sidebar: readLegacySidebar(),
     gridDensity: 'comfortable',
     showContinueReading: true,
+    librarySort: 'title',
   });
+  // Feature 05 added `librarySort`: rows created before it have no value, so backfill the default.
+  const stored: Partial<AppSettings> = existing;
+  if (stored.librarySort === undefined) {
+    await appSettingsRepo.update({ librarySort: 'title' });
+  }
   removeLegacySidebar();
 }

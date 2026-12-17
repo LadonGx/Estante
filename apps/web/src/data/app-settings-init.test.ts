@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { newId, type AppSettings } from '@estante/shared';
 import { initAppSettings } from './app-settings-init';
 import { db, resetDbForTests } from './db';
 import { appSettingsRepo } from './repos/app-settings-repo';
@@ -21,10 +22,50 @@ describe('initAppSettings', () => {
       sidebar: false,
       gridDensity: 'comfortable',
       showContinueReading: true,
+      librarySort: 'title',
       deletedAt: null,
       ownerId: null,
     });
     expect(window.localStorage.getItem('estante:theme')).toBe('matte');
+  });
+
+  it('backfills librarySort on a row created before feature 05, keeping the other values', async () => {
+    const id = newId();
+    const legacyRow = {
+      id,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      deletedAt: null,
+      ownerId: null,
+      theme: 'oled',
+      sidebar: true,
+      gridDensity: 'compact',
+      showContinueReading: false,
+    } as unknown as AppSettings;
+    await db.appSettings.add(legacyRow);
+
+    await initAppSettings();
+
+    const settings = await appSettingsRepo.get();
+    expect(settings).toMatchObject({
+      id,
+      theme: 'oled',
+      sidebar: true,
+      gridDensity: 'compact',
+      showContinueReading: false,
+      librarySort: 'title',
+    });
+    expect(settings?.createdAt).toBe('2026-01-01T00:00:00.000Z');
+    expect(await db.appSettings.count()).toBe(1);
+  });
+
+  it('keeps a stored librarySort on later runs', async () => {
+    await initAppSettings();
+    await appSettingsRepo.update({ librarySort: 'lastRead' });
+
+    await initAppSettings();
+
+    expect((await appSettingsRepo.get())?.librarySort).toBe('lastRead');
   });
 
   it('migrates the legacy localStorage values once and removes the legacy sidebar key', async () => {

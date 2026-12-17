@@ -1,5 +1,10 @@
 export { appSettingsRepo, useAppSettings } from './app-settings-repo';
-export { categoryRepo } from './category-repo';
+export {
+  categoryRepo,
+  CategoryNameError,
+  validateCategoryName,
+  type CategoryNameReason,
+} from './category-repo';
 export { progressRepo } from './progress-repo';
 export { readerSettingsRepo, type ReaderSettingsValues } from './reader-settings-repo';
 export { workCategoryRepo } from './work-category-repo';

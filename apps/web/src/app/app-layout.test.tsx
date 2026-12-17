@@ -15,6 +15,7 @@ async function seedSidebarSetting(): Promise<void> {
     sidebar: true,
     gridDensity: 'comfortable',
     showContinueReading: true,
+    librarySort: 'title',
   });
 }
 

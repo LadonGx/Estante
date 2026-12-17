@@ -21,6 +21,7 @@ describe('useSidebarSetting', () => {
       sidebar: true,
       gridDensity: 'comfortable',
       showContinueReading: true,
+    librarySort: 'title',
     });
 
     const { result } = renderHook(() => useSidebarSetting());
