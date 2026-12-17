@@ -56,6 +56,15 @@
   transform: rotate(180deg);
 }
 
+.iconTrigger {
+  padding: 6px;
+  min-width: 36px;
+}
+
+.triggerIcon {
+  display: inline-flex;
+}
+
 .menu {
   position: absolute;
   top: calc(100% + 6px);
@@ -98,4 +107,8 @@
 .item:hover,
 .item:focus-visible {
   background-color: var(--elevated);
+}
+
+.danger {
+  color: var(--warning);
 }

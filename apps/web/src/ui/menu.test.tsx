@@ -95,3 +95,58 @@ describe('Menu', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
   });
 });
+
+describe('Menu with an icon trigger', () => {
+  function renderIconMenu() {
+    render(
+      <Menu
+        label="Mais opções"
+        triggerIcon={
+          <span data-testid="trigger-icon" aria-hidden="true">
+            ⋮
+          </span>
+        }
+        items={[{ id: 'open', label: 'Abrir', onSelect: vi.fn() }]}
+      />,
+    );
+  }
+
+  it('has the label as accessible name and no chevron', () => {
+    renderIconMenu();
+    const trigger = screen.getByRole('button', { name: 'Mais opções' });
+
+    expect(trigger).toContainElement(screen.getByTestId('trigger-icon'));
+    // The only chevron of a text trigger is an svg; an icon trigger renders none.
+    expect(trigger.querySelector('svg')).toBeNull();
+    expect(trigger).not.toHaveTextContent('Mais opções');
+  });
+
+  it('opens on click', () => {
+    renderIconMenu();
+    const trigger = screen.getByRole('button', { name: 'Mais opções' });
+
+    fireEvent.click(trigger);
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+  });
+});
+
+describe('Menu danger item', () => {
+  it('renders a destructive item with the danger style', () => {
+    render(
+      <Menu
+        label="Mais opções"
+        items={[
+          { id: 'open', label: 'Abrir', onSelect: vi.fn() },
+          { id: 'delete', label: 'Excluir', onSelect: vi.fn(), danger: true },
+        ]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mais opções' }));
+
+    expect(screen.getByRole('menuitem', { name: 'Excluir' }).className).toMatch(/danger/);
+    expect(screen.getByRole('menuitem', { name: 'Abrir' }).className).not.toMatch(/danger/);
+  });
+});

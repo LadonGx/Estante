@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactElement } from 'react';
+import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
 import { IconChevronDown } from './icons';
 import styles from './menu.module.css';
 
@@ -7,15 +7,19 @@ export interface MenuItem {
   id: string;
   label: string;
   onSelect: () => void;
+  /** Destructive item: rendered in the warning color. */
+  danger?: boolean;
 }
 
 export interface MenuProps {
   label: string;
   items: MenuItem[];
   align?: 'start' | 'end';
+  /** When set, the trigger is icon-only (accessible name = `label`) and has no chevron. */
+  triggerIcon?: ReactNode;
 }
 
-export function Menu({ label, items, align = 'start' }: MenuProps): ReactElement {
+export function Menu({ label, items, align = 'start', triggerIcon }: MenuProps): ReactElement {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -169,17 +173,24 @@ export function Menu({ label, items, align = 'start' }: MenuProps): ReactElement
         ref={triggerRef}
         id={triggerId}
         type="button"
-        className={styles.trigger}
+        className={triggerIcon ? `${styles.trigger} ${styles.iconTrigger}` : styles.trigger}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
+        aria-label={triggerIcon ? label : undefined}
         onClick={() => setOpen((prev) => !prev)}
         onKeyDown={handleTriggerKeyDown}
       >
-        <span>{label}</span>
-        <span className={styles.chevron}>
-          <IconChevronDown size={16} />
-        </span>
+        {triggerIcon ? (
+          <span className={styles.triggerIcon}>{triggerIcon}</span>
+        ) : (
+          <>
+            <span>{label}</span>
+            <span className={styles.chevron}>
+              <IconChevronDown size={16} />
+            </span>
+          </>
+        )}
       </button>
 
       {open ? (
@@ -198,7 +209,9 @@ export function Menu({ label, items, align = 'start' }: MenuProps): ReactElement
               type="button"
               role="menuitem"
               tabIndex={-1}
-              className={styles.item}
+              className={[styles.item, item.danger ? styles.danger : undefined]
+                .filter(Boolean)
+                .join(' ')}
               onClick={() => selectItem(item)}
               onKeyDown={(event) => handleItemKeyDown(event, index)}
             >

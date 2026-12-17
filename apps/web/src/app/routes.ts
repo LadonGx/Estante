@@ -8,7 +8,7 @@ export const ROUTES = {
   settings: '/configuracoes',
 } as const;
 
-/** Filter values of the `Ler ▾` menu; feature 05 reads them from the `tipo` query param. */
+/** Filter values of the `Ler ▾` menu; feature 05 reads them from the `aba` query param. */
 export type LibraryKind = 'manga' | 'comic' | 'book' | 'document';
 
 export function workPath(workId: string): string {
@@ -20,5 +20,5 @@ export function readerPath(workFileId: string): string {
 }
 
 export function libraryKindPath(kind: LibraryKind): string {
-  return `/?tipo=${kind}`;
+  return `/?aba=${kind}`;
 }

@@ -16,8 +16,8 @@ describe('path builders', () => {
   it('builds paths from ids and kinds', async () => {
     expect(workPath('abc')).toBe('/obra/abc');
     expect(readerPath('123')).toBe('/ler/123');
-    expect(libraryKindPath('manga')).toBe('/?tipo=manga');
-    expect(libraryKindPath('document')).toBe('/?tipo=document');
+    expect(libraryKindPath('manga')).toBe('/?aba=manga');
+    expect(libraryKindPath('document')).toBe('/?aba=document');
     expect(ROUTES.settings).toBe('/configuracoes');
   });
 });
@@ -51,13 +51,13 @@ describe('Ler menu', () => {
     ['HQs', 'comic'],
     ['Livros', 'book'],
     ['PDFs', 'document'],
-  ])('"%s" navigates to /?tipo=%s', async (label, kind) => {
+  ])('"%s" navigates to /?aba=%s', async (label, kind) => {
     const router = await renderApp('/novos');
     fireEvent.click(screen.getByRole('button', { name: 'Ler' }));
     fireEvent.click(screen.getByRole('menuitem', { name: label }));
 
     expect(router.state.location.pathname).toBe('/');
-    expect(router.state.location.search).toBe(`?tipo=${kind}`);
+    expect(router.state.location.search).toBe(`?aba=${kind}`);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 });
