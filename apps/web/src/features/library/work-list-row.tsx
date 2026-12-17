@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 import { workPath } from '../../app/routes';
+import { LIBRARY_LABELS } from '../../constants/labels';
 import { Pill, ProgressBar } from '../../ui';
 import { WorkCover } from '../covers/work-cover';
 import type { LibraryEntry } from './queries';
@@ -58,7 +59,7 @@ export function WorkListRow({
           <span
             className={styles.unreadBadge}
             data-testid="unread-badge"
-            aria-label={`${entry.unreadCount} não lidos`}
+            aria-label={LIBRARY_LABELS.unreadBadge(entry.unreadCount)}
           >
             {entry.unreadCount}
           </span>

@@ -98,4 +98,39 @@ describe('SearchField on other routes', () => {
     expect(router.state.location.pathname).toBe('/');
     expect(router.state.location.search).toBe('');
   });
+
+  it('does not bring the submitted term back when returning to the route', async () => {
+    const router = await renderApp('/historico');
+
+    fireEvent.change(getSearchInput(), { target: { value: 'mangá' } });
+    fireEvent.keyDown(getSearchInput(), { key: 'Enter' });
+    expect(router.state.location.search).toBe('?q=mang%C3%A1');
+    expect(getSearchInput()).toHaveValue('mangá');
+
+    // Clear the library search, then go back to where the term was typed.
+    fireEvent.change(getSearchInput(), { target: { value: '' } });
+    expect(router.state.location.search).toBe('');
+
+    await act(async () => {
+      await router.navigate('/historico');
+    });
+
+    expect(getSearchInput()).toHaveValue('');
+  });
+
+  it('drops an unsubmitted draft after visiting another route and coming back', async () => {
+    const router = await renderApp('/historico');
+
+    fireEvent.change(getSearchInput(), { target: { value: 'rascunho' } });
+    expect(getSearchInput()).toHaveValue('rascunho');
+
+    await act(async () => {
+      await router.navigate('/configuracoes');
+    });
+    await act(async () => {
+      await router.navigate('/historico');
+    });
+
+    expect(getSearchInput()).toHaveValue('');
+  });
 });

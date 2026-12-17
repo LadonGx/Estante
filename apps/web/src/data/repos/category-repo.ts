@@ -9,6 +9,7 @@ import {
   createRepo,
   isActive,
   type NewRecord,
+  type RecordPatch,
 } from './base-repo';
 
 export type CategoryNameReason = 'empty' | 'too-long' | 'duplicate' | 'reserved';
@@ -89,6 +90,25 @@ async function createCategory(
   });
 }
 
+async function updateCategory(id: string, patch: RecordPatch<Category>): Promise<Category> {
+  const requestedName = patch.name;
+  if (requestedName === undefined) {
+    return base.update(id, patch);
+  }
+
+  return db.transaction('rw', db.categories, async () => {
+    const existing = await db.categories.get(id);
+    if (!existing || !isActive(existing)) {
+      throw new Error(`Record not found: ${id}`);
+    }
+    const active = await db.categories.filter(isActive).toArray();
+    const name = requireValidName(requestedName, active, id);
+    const updated = applyPatch(categorySchema, existing, { ...patch, name }, nowIso());
+    await db.categories.put(updated);
+    return updated;
+  });
+}
+
 async function softDeleteCategory(id: string): Promise<void> {
   await db.transaction('rw', [db.categories, db.workCategories], async () => {
     const existing = await db.categories.get(id);
@@ -107,6 +127,7 @@ async function softDeleteCategory(id: string): Promise<void> {
 export const categoryRepo = {
   ...base,
   create: createCategory,
+  update: updateCategory,
   softDelete: softDeleteCategory,
 
   /** Active categories ordered by `sortIndex` asc. */

@@ -149,6 +149,7 @@ export function LibraryGrid({
               {density === 'list' ? (
                 rowEntries[0] ? (
                   <WorkListRow
+                    key={rowEntries[0].work.id}
                     entry={rowEntries[0]}
                     onOpenCategories={onOpenCategories}
                     onToggleRead={onToggleRead}

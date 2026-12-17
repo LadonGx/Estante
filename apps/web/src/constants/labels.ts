@@ -96,6 +96,7 @@ export const LIBRARY_LABELS = {
   emptyAction: 'Importar arquivos',
   noResults: 'Nenhuma obra encontrada',
   clearSearch: 'Limpar busca',
+  unreadBadge: (count: number): string => (count === 1 ? '1 não lido' : `${count} não lidos`),
 } as const;
 
 export const CATEGORY_LABELS = {

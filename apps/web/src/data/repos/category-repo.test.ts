@@ -124,6 +124,52 @@ describe('categoryRepo.rename', () => {
   });
 });
 
+describe('categoryRepo.update', () => {
+  it('rejects reserved, empty and too-long names without writing', async () => {
+    const category = await categoryRepo.create('Outros');
+
+    await expect(categoryRepo.update(category.id, { name: 'Todos' })).rejects.toMatchObject({
+      name: 'CategoryNameError',
+      reason: 'reserved',
+    });
+    await expect(categoryRepo.update(category.id, { name: '  ' })).rejects.toMatchObject({
+      reason: 'empty',
+    });
+    await expect(categoryRepo.update(category.id, { name: 'x'.repeat(41) })).rejects.toMatchObject({
+      reason: 'too-long',
+    });
+    expect((await categoryRepo.get(category.id))?.name).toBe('Outros');
+  });
+
+  it('rejects a duplicate of another active category case- and accent-insensitively', async () => {
+    const first = await categoryRepo.create('Mangá');
+    const second = await categoryRepo.create('Outros');
+
+    await expect(categoryRepo.update(second.id, { name: 'Manga' })).rejects.toMatchObject({
+      name: 'CategoryNameError',
+      reason: 'duplicate',
+    });
+    await expect(categoryRepo.update(second.id, { name: 'MANGA' })).rejects.toMatchObject({
+      reason: 'duplicate',
+    });
+    expect((await categoryRepo.get(second.id))?.name).toBe('Outros');
+    expect((await categoryRepo.get(first.id))?.name).toBe('Mangá');
+  });
+
+  it('stores the trimmed name on a valid rename and keeps the base update behavior', async () => {
+    const category = await categoryRepo.create('Outros');
+
+    const renamed = await categoryRepo.update(category.id, { name: '  Preferidos  ' });
+    expect(renamed.name).toBe('Preferidos');
+    expect(renamed.id).toBe(category.id);
+    expect(renamed.sortIndex).toBe(category.sortIndex);
+
+    const reordered = await categoryRepo.update(category.id, { sortIndex: 7 });
+    expect(reordered.name).toBe('Preferidos');
+    expect(reordered.sortIndex).toBe(7);
+  });
+});
+
 describe('validateCategoryName', () => {
   it('validates length, reserved names and duplicates', () => {
     const existing = [

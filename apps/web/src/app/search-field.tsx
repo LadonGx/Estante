@@ -25,6 +25,11 @@ export function SearchField({ className }: { className?: string }): ReactElement
   const query = searchParams.get('q') ?? '';
   const onLibrary = location.pathname === ROUTES.library;
   const [draft, setDraft] = useState<Draft>({ path: location.pathname, value: query });
+  // A draft belongs to the route it was typed on: on a route change it is dropped (React's "adjust
+  // state while rendering" pattern), so unsubmitted text never comes back on a later visit.
+  if (draft.path !== location.pathname) {
+    setDraft({ path: location.pathname, value: query });
+  }
   // The library field mirrors `q` (so it follows external changes); elsewhere it holds the draft
   // typed on the current route.
   const value = onLibrary || draft.path !== location.pathname ? query : draft.value;
@@ -58,6 +63,8 @@ export function SearchField({ className }: { className?: string }): ReactElement
     event.preventDefault();
     const term = value.trim();
     void navigate(term === '' ? ROUTES.library : `${ROUTES.library}?q=${encodeURIComponent(term)}`);
+    // Enter hands the term over to the library `q`; the draft must not survive the visit.
+    setDraft({ path: ROUTES.library, value: '' });
   }
 
   const classes = [styles.field, className].filter(Boolean).join(' ');
