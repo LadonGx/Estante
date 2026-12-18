@@ -12,3 +12,6 @@ coverage/
 
 # Large generated fixtures (pnpm fixtures:large)
 .fixtures-large/
+
+# Local planning material (specs, roadmap, reviews, mockups): never committed
+docs/

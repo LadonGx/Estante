@@ -34,6 +34,7 @@ Never read the whole repo to "get context". Read the spec, then the files it nam
 
 ## 5. Git
 - **Conventional Commits** (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`).
+- **`docs/` is local planning material** (specs, roadmap, reviews, mockups): it is git-ignored and is **never committed or pushed**. Read it from the working folder; if you work in a git worktree, read it from the main checkout.
 - `main` is stable; work on `feat/<feature-name>`.
 - **Never add AI attribution lines** (`Co-Authored-By`, `Claude-Session`, etc.) to commit messages.
 
