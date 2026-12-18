@@ -112,6 +112,24 @@ describe('workRepo.moveFilesToWork', () => {
     expect((await activeFile(b.id)).sortIndex).toBe(1);
   });
 
+  it('queues an unstructured file after a structured file moved before it', async () => {
+    const source = await createWorkWithFiles(0, { title: 'Source' });
+    const target = await createWorkWithFiles(0, { title: 'Target' });
+    const chapter = await workFileRepo.create(
+      workFileInput(source.work.id, { label: 'Cap. 50', number: 50, sortIndex: 50 }),
+    );
+    const extra = await workFileRepo.create(
+      workFileInput(source.work.id, { fileName: 'extra.cbz', label: 'Extra', sortIndex: 51 }),
+    );
+
+    await workRepo.moveFilesToWork([extra.id, chapter.id], target.work.id);
+
+    expect((await activeFile(chapter.id)).sortIndex).toBe(50);
+    expect((await activeFile(extra.id)).sortIndex).toBe(51);
+    const order = (await workFileRepo.listByWork(target.work.id)).map((file) => file.id);
+    expect(order).toEqual([chapter.id, extra.id]);
+  });
+
   it('makes Progress.workId follow the moved files', async () => {
     const source = await createWorkWithFiles(2, { title: 'Source' });
     const target = await createWorkWithFiles(1, { title: 'Target' });
@@ -356,6 +374,23 @@ describe('workRepo.splitFilesToNewWork', () => {
       description: 'Uma história.',
     });
     expect(await workCategoryRepo.listByWork(work.id)).toHaveLength(1);
+  });
+
+  it('keeps the reading order of a structured file followed by an unstructured one', async () => {
+    const source = await createWorkWithFiles(0, { title: 'Source' });
+    const chapter = await workFileRepo.create(
+      workFileInput(source.work.id, { label: 'Cap. 50', number: 50, sortIndex: 50 }),
+    );
+    const extra = await workFileRepo.create(
+      workFileInput(source.work.id, { fileName: 'extra.cbz', label: 'Extra', sortIndex: 51 }),
+    );
+    await workFileRepo.create(workFileInput(source.work.id, { label: 'Cap. 51', number: 51 }));
+
+    const { newWork } = await workRepo.splitFilesToNewWork([chapter.id, extra.id]);
+
+    expect((await activeFile(extra.id)).sortIndex).toBe(51);
+    const order = (await workFileRepo.listByWork(newWork.id)).map((file) => file.id);
+    expect(order).toEqual([chapter.id, extra.id]);
   });
 
   it('titles the work after the first file title when it has one', async () => {

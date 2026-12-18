@@ -149,13 +149,14 @@ async function moveFilesInTransaction(
     .map((file) => file.sortIndex);
 
   for (const file of files) {
-    // Structured files keep `number ?? volume`; the others queue up after the target's last file.
+    // Structured files keep `number ?? volume`; the others queue up after the last file already
+    // in the target, counting the files moved before them so reading order is kept.
     const sortIndex = computeSortIndex({
       number: file.number,
       volume: file.volume,
       existingSortIndexes: targetIndexes,
     });
-    if (file.number === null && file.volume === null) targetIndexes.push(sortIndex);
+    targetIndexes.push(sortIndex);
     await db.workFiles.put(applyPatch(workFileSchema, file, { workId: targetId, sortIndex }, now));
   }
 
