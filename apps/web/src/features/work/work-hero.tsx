@@ -8,6 +8,7 @@ import { IconButton, Menu, Pill } from '../../ui';
 import { useCoverUrl } from '../covers/use-cover-url';
 import { WorkCover } from '../covers/work-cover';
 import { IconBookmark, IconMoreVertical, IconPlay, IconReread, IconSliders } from './work-icons';
+import { useMenuTriggerFocus } from './use-menu-trigger-focus';
 import styles from './work-hero.module.css';
 
 export interface WorkHeroProps {
@@ -37,6 +38,7 @@ export function WorkHero({
   onOpenEdit,
   onRequestDelete,
 }: WorkHeroProps): ReactElement {
+  const { slotRef: menuSlotRef, withTriggerFocus } = useMenuTriggerFocus();
   const heroRef = useRef<HTMLElement>(null);
   const bannerUrl = useCoverUrl(work.coverKey);
   const [failedBannerUrl, setFailedBannerUrl] = useState<string | null>(null);
@@ -174,17 +176,17 @@ export function WorkHero({
                 <IconBookmark size={18} />
               </IconButton>
 
-              <div className={styles.menuSlot}>
+              <div ref={menuSlotRef} className={styles.menuSlot}>
                 <Menu
                   label={WORK_LABELS.more}
                   align="end"
                   triggerIcon={<IconMoreVertical size={18} />}
                   items={[
-                    { id: 'edit', label: WORK_LABELS.edit, onSelect: onOpenEdit },
+                    { id: 'edit', label: WORK_LABELS.edit, onSelect: withTriggerFocus(onOpenEdit) },
                     {
                       id: 'delete',
                       label: WORK_LABELS.deleteWork,
-                      onSelect: onRequestDelete,
+                      onSelect: withTriggerFocus(onRequestDelete),
                       danger: true,
                     },
                   ]}

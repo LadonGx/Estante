@@ -5,6 +5,7 @@ import { readerPath } from '../../app/routes';
 import { FILE_LIST_LABELS } from '../../constants/labels';
 import { Menu, ProgressBar, type MenuItem } from '../../ui';
 import { IconCheck, IconMoreVertical } from './work-icons';
+import { useMenuTriggerFocus } from './use-menu-trigger-focus';
 import styles from './file-row.module.css';
 
 export type FileRowVisualState =
@@ -86,6 +87,7 @@ export function FileRow({
   onOpenSplit,
   onOpenDelete,
 }: FileRowProps): ReactElement {
+  const { slotRef: menuSlotRef, withTriggerFocus } = useMenuTriggerFocus();
   const state = getFileRowVisualState(progress);
   const metadataTitle = file.title?.trim() ?? '';
   const showTitle = metadataTitle.length > 0 && metadataTitle !== file.label;
@@ -95,27 +97,27 @@ export function FileRow({
     {
       id: 'toggle-read',
       label: completed ? FILE_LIST_LABELS.markUnread : FILE_LIST_LABELS.markRead,
-      onSelect: () => {
+      onSelect: withTriggerFocus(() => {
         if (busy) return;
         if (completed) {
           onMarkUnread([file.id]);
         } else {
           onMarkRead([file.id]);
         }
-      },
+      }),
     },
     {
       id: 'technical-details',
       label: FILE_LIST_LABELS.technicalDetails,
-      onSelect: () => onOpenDetails(file),
+      onSelect: withTriggerFocus(() => onOpenDetails(file)),
     },
     {
       id: 'move-to',
       label: FILE_LIST_LABELS.moveTo,
-      onSelect: () => {
+      onSelect: withTriggerFocus(() => {
         if (busy) return;
         onOpenMove([file.id]);
-      },
+      }),
     },
   ];
 
@@ -123,10 +125,10 @@ export function FileRow({
     menuItems.push({
       id: 'split',
       label: FILE_LIST_LABELS.split,
-      onSelect: () => {
+      onSelect: withTriggerFocus(() => {
         if (busy) return;
         onOpenSplit([file.id]);
-      },
+      }),
     });
   }
 
@@ -134,10 +136,10 @@ export function FileRow({
     id: 'delete',
     label: FILE_LIST_LABELS.deleteFile,
     danger: true,
-    onSelect: () => {
+    onSelect: withTriggerFocus(() => {
       if (busy) return;
       onOpenDelete(file);
-    },
+    }),
   });
 
   function renderState(): ReactElement {
@@ -183,7 +185,7 @@ export function FileRow({
         <span className={styles.state}>{renderState()}</span>
       </Link>
 
-      <div className={styles.menuSlot}>
+      <div ref={menuSlotRef} className={styles.menuSlot}>
         <Menu
           label={FILE_LIST_LABELS.moreFor(file.label)}
           align="end"

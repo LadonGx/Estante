@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import type { Progress, Work, WorkFile } from '@estante/shared';
 import { FILE_LIST_LABELS } from '../../constants/labels';
@@ -78,6 +78,18 @@ export function FileList({
   const [dialog, setDialog] = useState<FileListDialog>(null);
   const [pending, setPending] = useState(false);
   const inFlightRef = useRef(false);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  // Entering or leaving selection mode unmounts the focused button: move focus to its replacement.
+  const moveFocusOnModeChangeRef = useRef(false);
+
+  useEffect(() => {
+    if (!moveFocusOnModeChangeRef.current) return;
+    moveFocusOnModeChangeRef.current = false;
+    const target = selectionMode ? 'cancel' : 'select';
+    toolbarRef.current
+      ?.querySelector<HTMLButtonElement>(`[data-selection-focus="${target}"]`)
+      ?.focus();
+  }, [selectionMode]);
 
   const isBusy = busy || pending;
 
@@ -128,6 +140,7 @@ export function FileList({
       inFlightRef.current = false;
       setPending(false);
       setDialog(null);
+      moveFocusOnModeChangeRef.current = true;
       setSelectionMode(false);
       setSelectedIds(new Set());
     }
@@ -151,12 +164,14 @@ export function FileList({
 
   function enterSelectionMode(): void {
     if (isBusy) return;
+    moveFocusOnModeChangeRef.current = true;
     setSelectionMode(true);
     setSelectedIds(new Set());
   }
 
   function leaveSelectionMode(): void {
     if (inFlightRef.current) return;
+    moveFocusOnModeChangeRef.current = true;
     setSelectionMode(false);
     setSelectedIds(new Set());
   }
@@ -273,7 +288,7 @@ export function FileList({
           />
         </div>
 
-        <div className={styles.toolbarRight}>
+        <div ref={toolbarRef} className={styles.toolbarRight}>
           <IconButton
             label={
               sortDescending ? FILE_LIST_LABELS.sortDescending : FILE_LIST_LABELS.sortAscending
@@ -295,7 +310,13 @@ export function FileList({
               >
                 {FILE_LIST_LABELS.selectAll}
               </Button>
-              <Button variant="ghost" size="sm" onClick={leaveSelectionMode} disabled={isBusy}>
+              <Button
+                variant="ghost"
+                size="sm"
+                data-selection-focus="cancel"
+                onClick={leaveSelectionMode}
+                disabled={isBusy}
+              >
                 {FILE_LIST_LABELS.cancel}
               </Button>
             </>
@@ -304,6 +325,7 @@ export function FileList({
               variant="secondary"
               size="sm"
               className={styles.selectButton}
+              data-selection-focus="select"
               onClick={enterSelectionMode}
               disabled={isBusy}
             >

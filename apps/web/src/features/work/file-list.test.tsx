@@ -683,6 +683,45 @@ describe('FileList selection mode', () => {
     expect(screen.getByRole('button', { name: 'Selecionar' })).toBeInTheDocument();
   });
 
+  it('keeps keyboard focus when entering and leaving selection mode', () => {
+    const files = [
+      makeFile({ id: 'f1', label: 'Cap. 1' }),
+      makeFile({ id: 'f2', label: 'Cap. 2' }),
+    ];
+    renderFileList(createProps({ files }));
+
+    const select = screen.getByRole('button', { name: 'Selecionar' });
+    select.focus();
+    fireEvent.click(select);
+    const toolbarCancel = screen
+      .getAllByRole('button', { name: 'Cancelar' })
+      .find((button) => !selectionBar().contains(button));
+    expect(toolbarCancel).toHaveFocus();
+
+    fireEvent.click(toolbarCancel!);
+    expect(screen.getByRole('button', { name: 'Selecionar' })).toHaveFocus();
+  });
+
+  it('moves focus back to the row menu trigger when a menu action is chosen', async () => {
+    const files = [
+      makeFile({ id: 'f1', label: 'Cap. 1' }),
+      makeFile({ id: 'f2', label: 'Cap. 2' }),
+    ];
+    renderFileList(createProps({ files }));
+    const row = getRow('Cap. 1');
+    const trigger = within(row).getByRole('button', { name: 'Mais opções de Cap. 1' });
+
+    clickRowMenuItem(row, 'Marcar como lido');
+    expect(trigger).toHaveFocus();
+    await flushPromises();
+
+    clickRowMenuItem(row, 'Detalhes técnicos');
+    const dialog = screen.getByRole('dialog', { name: 'Detalhes técnicos' });
+    const closeButtons = within(dialog).getAllByRole('button', { name: 'Fechar' });
+    fireEvent.click(closeButtons[closeButtons.length - 1]!);
+    expect(trigger).toHaveFocus();
+  });
+
   it('calls bulk mark read with selected ids in file order and exits selection after resolve', async () => {
     const files = [
       makeFile({ id: 'f1', label: 'Cap. 1' }),
