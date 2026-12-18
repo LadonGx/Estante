@@ -207,7 +207,9 @@ export const FILE_LIST_LABELS = {
   confirmDeleteFile: (label: string): string =>
     `Excluir “${label}”? O arquivo será apagado deste aparelho.`,
   confirmDeleteFiles: (count: number): string =>
-    `Excluir ${count} arquivos? Eles serão apagados deste aparelho.`,
+    count === 1
+      ? 'Excluir 1 arquivo? Ele será apagado deste aparelho.'
+      : `Excluir ${count} arquivos? Eles serão apagados deste aparelho.`,
   moreFor: (label: string): string => `Mais opções de ${label}`,
 } as const;
 
