@@ -1,12 +1,14 @@
 .hero {
   position: relative;
-  border-radius: var(--radius-lg);
+  margin-top: calc(-1 * var(--page-gap, 24px));
 }
 
 .banner {
   position: absolute;
-  inset: 0;
-  border-radius: var(--radius-lg);
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--hero-bleed-left, var(--page-gap, 24px)));
+  right: calc(-1 * var(--hero-bleed-right, var(--page-gap, 24px)));
   overflow: hidden;
   pointer-events: none;
 }
@@ -44,7 +46,7 @@
   flex-direction: column;
   align-items: center;
   gap: 20px;
-  padding: 28px 20px 24px;
+  padding: 28px 0 24px;
   text-align: center;
 }
 
@@ -181,7 +183,7 @@
     flex-direction: row;
     align-items: center;
     gap: 28px;
-    padding: 32px 28px 28px;
+    padding: 36px 0 28px;
     text-align: left;
   }
 

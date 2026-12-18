@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 import { resolveCurrentWorkFile, type Progress, type Work, type WorkFile } from '@estante/shared';
@@ -22,6 +22,10 @@ export interface WorkHeroProps {
   onRequestDelete: () => void;
 }
 
+function truncatePx(value: number): number {
+  return Math.floor(Math.max(0, value) * 100) / 100;
+}
+
 export function WorkHero({
   work,
   files,
@@ -33,9 +37,56 @@ export function WorkHero({
   onOpenEdit,
   onRequestDelete,
 }: WorkHeroProps): ReactElement {
+  const heroRef = useRef<HTMLElement>(null);
   const bannerUrl = useCoverUrl(work.coverKey);
   const [failedBannerUrl, setFailedBannerUrl] = useState<string | null>(null);
   const showBannerImage = bannerUrl !== null && failedBannerUrl !== bannerUrl;
+
+  useLayoutEffect(() => {
+    const hero = heroRef.current;
+    if (!hero) return;
+    const main = hero.closest('main');
+    if (!main) return;
+
+    const updateBleed = (): void => {
+      const mainRect = main.getBoundingClientRect();
+      const heroRect = hero.getBoundingClientRect();
+      if (mainRect.width === 0 || heroRect.width === 0) return;
+
+      const mainStyle = window.getComputedStyle(main);
+      const paddingLeft = Number.parseFloat(mainStyle.paddingLeft) || 0;
+      const paddingRight = Number.parseFloat(mainStyle.paddingRight) || 0;
+      // In sidebar mode, main reserves --sidebar-width on the left in addition to --page-gap.
+      const sidebarOffset = Math.max(0, paddingLeft - paddingRight);
+
+      const leftBleed = truncatePx(heroRect.left - (mainRect.left + sidebarOffset));
+      const rightBleed = truncatePx(mainRect.right - heroRect.right);
+
+      // When the content column fills main's inner width (<= 1280px), pure CSS --page-gap suffices.
+      if (Math.abs(leftBleed - paddingRight) < 0.5 && Math.abs(rightBleed - paddingRight) < 0.5) {
+        hero.style.removeProperty('--hero-bleed-left');
+        hero.style.removeProperty('--hero-bleed-right');
+        return;
+      }
+
+      hero.style.setProperty('--hero-bleed-left', `${leftBleed}px`);
+      hero.style.setProperty('--hero-bleed-right', `${rightBleed}px`);
+    };
+
+    updateBleed();
+
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateBleed) : null;
+    observer?.observe(main);
+    observer?.observe(hero);
+    window.addEventListener('resize', updateBleed);
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateBleed);
+      hero.style.removeProperty('--hero-bleed-left');
+      hero.style.removeProperty('--hero-bleed-right');
+    };
+  }, []);
 
   const progressByFileId = useMemo(
     () => new Map(progress.map((entry) => [entry.workFileId, entry])),
@@ -56,7 +107,7 @@ export function WorkHero({
           : WORK_LABELS.continue(current.file.label);
 
   return (
-    <header className={styles.hero}>
+    <header ref={heroRef} className={styles.hero}>
       <div className={styles.banner} aria-hidden="true">
         {showBannerImage ? (
           <img
