@@ -9,5 +9,6 @@ export { progressRepo } from './progress-repo';
 export { readerSettingsRepo, type ReaderSettingsValues } from './reader-settings-repo';
 export { workCategoryRepo } from './work-category-repo';
 export { workFileRepo } from './work-file-repo';
-export { workRepo } from './work-repo';
+export { workRepo, type MoveFilesResult, type WorkPatch } from './work-repo';
 export { loadLibrarySnapshot, useLibrarySnapshot, type LibrarySnapshot } from './library-repo';
+export { loadWorkDetails, useWorkDetails, type WorkDetails } from './work-details-repo';
