@@ -1,3 +1,4 @@
+import type { WorkKind } from '@estante/shared';
 import type { LibraryKind } from '../app/routes';
 import type { ThemeName } from '../features/settings/theme';
 
@@ -126,4 +127,140 @@ export const CONFIRM_LABELS = {
     `Excluir “${title}”? Os arquivos serão apagados deste aparelho.`,
   deleteCategory: (name: string): string =>
     `Excluir a categoria “${name}”? As obras continuam na biblioteca.`,
+} as const;
+
+export const KIND_SINGULAR_LABELS: Record<WorkKind, string> = {
+  manga: 'Mangá',
+  comic: 'HQ',
+  book: 'Livro',
+  document: 'PDF',
+};
+
+export const WORK_LABELS = {
+  start: 'Começar a ler',
+  continue: (label: string): string => `Continuar · ${label}`,
+  reread: 'Ler novamente',
+  readerSettings: 'Configurações de leitura',
+  categories: 'Categorias',
+  more: 'Mais opções',
+  edit: 'Editar',
+  deleteWork: 'Excluir obra',
+  done: 'Concluir',
+  settingsTitle: 'Configurações',
+  synopsis: 'Sinopse',
+  showMore: 'Mostrar mais',
+  showLess: 'Mostrar menos',
+  details: 'Detalhes',
+  type: 'Tipo',
+  author: 'Autor',
+  authors: 'Autores',
+  year: 'Ano',
+  genres: 'Gêneros',
+  files: 'Arquivos',
+  totalSize: 'Tamanho total',
+  notFound: 'Obra não encontrada ou removida',
+  removed: 'Obra removida',
+  actionFailed: 'Não foi possível concluir a ação.',
+  newWorkCreated: 'Nova obra criada',
+  filesMoved: (title: string): string => `Arquivos movidos para “${title}”`,
+  open: 'Abrir',
+} as const;
+
+export const EDIT_WORK_LABELS = {
+  title: 'Editar obra',
+  titleField: 'Título',
+  kindField: 'Tipo',
+  descriptionField: 'Sinopse',
+  save: 'Salvar',
+  cancel: 'Cancelar',
+  titleRequired: 'Digite um título.',
+} as const;
+
+export const FILE_LIST_LABELS = {
+  chapters: 'Capítulos',
+  volumes: 'Volumes',
+  files: 'Arquivos',
+  filter: 'Filtrar arquivos',
+  filterAll: 'Todos',
+  filterUnread: 'Não lidos',
+  sortAscending: 'Ordem crescente',
+  sortDescending: 'Ordem decrescente',
+  select: 'Selecionar',
+  selectAll: 'Selecionar todos',
+  cancel: 'Cancelar',
+  allRead: 'Todos os arquivos foram lidos',
+  read: 'Lido',
+  unread: 'Não lido',
+  page: (current: number, total: number): string => `Pág. ${current} / ${total}`,
+  percent: (value: number): string => `${value}%`,
+  progressOf: (label: string): string => `Progresso de ${label}`,
+  more: 'Mais opções',
+  markRead: 'Marcar como lido',
+  markUnread: 'Marcar como não lido',
+  technicalDetails: 'Detalhes técnicos',
+  moveTo: 'Mover para obra…',
+  split: 'Separar',
+  deleteFile: 'Excluir arquivo',
+  delete: 'Excluir',
+  selected: (count: number): string => (count === 1 ? 'selecionado' : 'selecionados'),
+  selectFile: (label: string): string => `Selecionar ${label}`,
+  confirmDeleteFile: (label: string): string =>
+    `Excluir “${label}”? O arquivo será apagado deste aparelho.`,
+  confirmDeleteFiles: (count: number): string =>
+    `Excluir ${count} arquivos? Eles serão apagados deste aparelho.`,
+} as const;
+
+export const MOVE_LABELS = {
+  title: 'Mover para obra',
+  search: 'Buscar obra',
+  empty: 'Nenhuma outra obra na biblioteca',
+  noResults: 'Nenhuma obra encontrada',
+  move: 'Mover',
+  cancel: 'Cancelar',
+} as const;
+
+export const TECH_LABELS = {
+  title: 'Detalhes técnicos',
+  fileName: 'Nome do arquivo',
+  format: 'Formato',
+  originalFormat: 'Formato original',
+  size: 'Tamanho',
+  pages: 'Páginas',
+  close: 'Fechar',
+} as const;
+
+export const READER_SETTINGS_LABELS = {
+  savedForThisWork: 'Salvo apenas para esta obra.',
+  layout: 'Layout',
+  display: 'Exibição',
+  text: 'Texto',
+  readingMode: 'Modo de leitura',
+  readingModeSingle: 'Página única',
+  readingModeLongStrip: 'Rolagem contínua',
+  direction: 'Direção de leitura',
+  directionKindDefault: (resolved: 'RTL' | 'LTR'): string => `Padrão do tipo (${resolved})`,
+  directionRtl: 'Direita → esquerda',
+  directionLtr: 'Esquerda → direita',
+  directionHint: 'Zonas de toque, teclado e gestos seguem esta direção.',
+  imageSize: 'Tamanho da imagem',
+  fitScreen: 'Ajustar à tela',
+  fitWidth: 'Ajustar à largura',
+  readerBackground: 'Fundo do leitor',
+  backgroundDefault: 'Padrão',
+  backgroundOled: 'Preto OLED',
+  backgroundWhite: 'Branco',
+  theme: 'Tema',
+  themePaper: 'Papel',
+  themeSepia: 'Sépia',
+  themeDark: 'Escuro',
+  themeOled: 'OLED',
+  font: 'Fonte',
+  fontSerif: 'Serifada',
+  fontSans: 'Sem serifa',
+  fontSize: 'Tamanho da fonte',
+  fontSizeDecrease: 'Diminuir tamanho da fonte',
+  fontSizeIncrease: 'Aumentar tamanho da fonte',
+  columnWidth: 'Largura da coluna',
+  columnWidthValue: (ch: number): string => `${ch} ch`,
+  restoreDefaults: 'Restaurar padrões',
 } as const;
