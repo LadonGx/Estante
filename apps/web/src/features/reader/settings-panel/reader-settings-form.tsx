@@ -165,6 +165,18 @@ const FONT_SIZE_STEP = 10;
 const MIN_COLUMN_WIDTH = 50;
 const MAX_COLUMN_WIDTH = 72;
 
+function sameFields<T extends object>(a: T, b: T): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    if (!Object.is(a[key as keyof T], b[key as keyof T])) return false;
+  }
+  return true;
+}
+
+function sameReaderSettings(a: ReaderSettingsValues, b: ReaderSettingsValues): boolean {
+  return sameFields(a.visual, b.visual) && sameFields(a.text, b.text);
+}
+
 function clampFontSize(size: number): number {
   return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, size));
 }
@@ -179,17 +191,34 @@ export function ReaderSettingsForm({
   const showVisual = sections.includes('visual');
   const showText = sections.includes('text');
 
-  // Optimistic local copy so rapid changes build on each other before the live query
-  // re-reads the DB, and re-synced whenever the caller passes a new stored value.
+  // Optimistic local copy so rapid changes build on each other before the live query re-reads
+  // the DB. `pending` is the last object this form saved: until `value` comes back equal to it,
+  // a new `value` is an emission from an earlier save and must not reset the local copy.
+  // While it is open, the form is the only writer of this work's reader settings.
   const [current, setCurrent] = useState<ReaderSettingsValues>(value);
   const [previousValue, setPreviousValue] = useState<ReaderSettingsValues>(value);
-  if (value !== previousValue) {
+  const [previousWorkId, setPreviousWorkId] = useState(workId);
+  const [pending, setPending] = useState<ReaderSettingsValues | null>(null);
+  const [resync, setResync] = useState(false);
+  if (workId !== previousWorkId) {
+    setPreviousWorkId(workId);
     setPreviousValue(value);
+    setPending(null);
     setCurrent(value);
+  } else if (value !== previousValue || resync) {
+    setPreviousValue(value);
+    setResync(false);
+    if (resync || pending === null) {
+      setCurrent(value);
+    } else if (sameReaderSettings(value, pending)) {
+      setPending(null);
+      setCurrent(value);
+    }
   }
 
   function save(next: ReaderSettingsValues): void {
     setCurrent(next);
+    setPending(next);
     void readerSettingsRepo
       .save(workId, {
         visual: { ...next.visual },
@@ -197,6 +226,9 @@ export function ReaderSettingsForm({
       })
       .catch((error: unknown) => {
         console.error('Could not save reader settings', error);
+        // Nothing more will come back for this save: show what is stored again.
+        setPending(null);
+        setResync(true);
       });
   }
 

@@ -255,6 +255,8 @@ describe('ReaderSettingsForm', () => {
       visual: { ...DEFAULT_READER_SETTINGS.visual },
       text: CUSTOM_VALUES.text,
     });
+    // The live query brings the form's own save back before anything else changes.
+    await syncValue(result, visualOnlyProps);
 
     await readerSettingsRepo.save(workId, CUSTOM_VALUES);
     const textOnlyValue = await readerSettingsRepo.getForWork(workId);
@@ -339,6 +341,53 @@ describe('ReaderSettingsForm', () => {
       visual: { ...DEFAULT_VALUES.visual },
       text: { ...DEFAULT_VALUES.text, fontSize: 120 },
     });
+  });
+
+  it('ignores a late value from an earlier save until its own save comes back', async () => {
+    const workId = await createWork('book');
+    const props: FormProps = {
+      workId,
+      kind: 'book',
+      sections: ['text'],
+      value: { visual: { ...DEFAULT_VALUES.visual }, text: { ...DEFAULT_VALUES.text } },
+    };
+    const result = render(<ReaderSettingsForm {...props} />);
+    const increase = screen.getByRole('button', { name: 'Aumentar tamanho da fonte' });
+
+    fireEvent.click(increase);
+    fireEvent.click(increase);
+    // The live query of the first save (110) arrives after the second click (120).
+    result.rerender(
+      <ReaderSettingsForm
+        {...props}
+        value={{
+          visual: { ...DEFAULT_VALUES.visual },
+          text: { ...DEFAULT_VALUES.text, fontSize: 110 },
+        }}
+      />,
+    );
+    expect(screen.getByText('120')).toBeInTheDocument();
+
+    fireEvent.click(increase);
+    expect(screen.getByText('130')).toBeInTheDocument();
+    await waitForStored(workId, {
+      visual: { ...DEFAULT_VALUES.visual },
+      text: { ...DEFAULT_VALUES.text, fontSize: 130 },
+    });
+
+    // Once the stored value catches up, the form follows the caller again.
+    await syncValue(result, props);
+    expect(screen.getByText('130')).toBeInTheDocument();
+    result.rerender(
+      <ReaderSettingsForm
+        {...props}
+        value={{
+          visual: { ...DEFAULT_VALUES.visual },
+          text: { ...DEFAULT_VALUES.text, fontSize: 90 },
+        }}
+      />,
+    );
+    expect(screen.getByText('90')).toBeInTheDocument();
   });
 
   it('persists two different controls changed back-to-back', async () => {
