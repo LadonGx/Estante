@@ -509,6 +509,7 @@ describe('WorkPage (/obra/:workId)', () => {
       await waitFor(() => {
         expect(router.state.location.pathname).toBe('/');
       });
+      expect(router.state.historyAction).toBe('REPLACE');
       expect(screen.getByText('Obra removida')).toBeInTheDocument();
       expect((await store.usage()).usedBytes).toBe(0);
     });
@@ -546,6 +547,7 @@ describe('WorkPage (/obra/:workId)', () => {
       await waitFor(() => {
         expect(router.state.location.pathname).toBe('/');
       });
+      expect(router.state.historyAction).toBe('REPLACE');
       expect(screen.getByText('Obra removida')).toBeInTheDocument();
       expect(screen.queryByText('Obra não encontrada ou removida')).not.toBeInTheDocument();
       expect((await store.usage()).usedBytes).toBe(0);
@@ -572,6 +574,7 @@ describe('WorkPage (/obra/:workId)', () => {
       await waitFor(() => {
         expect(router.state.location.pathname).toBe(`/obra/${target.id}`);
       });
+      expect(router.state.historyAction).toBe('REPLACE');
       expect(screen.getByText('Arquivos movidos para “Obra Destino”')).toBeInTheDocument();
       expect(
         await screen.findByRole('heading', { level: 1, name: 'Obra Destino' }),
