@@ -62,9 +62,16 @@ export async function loadWorkDetails(workId: string): Promise<WorkDetails | nul
 }
 
 /**
- * Live details for the UI: `undefined` while the first read is pending, `null` when the work is
- * missing or deleted, then re-runs on writes.
+ * Live details for the UI: `undefined` while the first read for this `workId` is pending, `null`
+ * when the work is missing or deleted, then re-runs on writes.
+ *
+ * `useLiveQuery` keeps returning the previous subscription's result until the new query emits, so
+ * the result is tagged with the id it was read for and one that belongs to another id is dropped.
  */
 export function useWorkDetails(workId: string): WorkDetails | null | undefined {
-  return useLiveQuery(() => loadWorkDetails(workId), [workId]);
+  const result = useLiveQuery(
+    async () => ({ workId, details: await loadWorkDetails(workId) }),
+    [workId],
+  );
+  return result && result.workId === workId ? result.details : undefined;
 }

@@ -1,3 +1,4 @@
+import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { resetDbForTests } from '../db';
 import { categoryRepo } from './category-repo';
@@ -5,7 +6,7 @@ import { progressRepo } from './progress-repo';
 import { readerSettingsRepo } from './reader-settings-repo';
 import { workCategoryRepo } from './work-category-repo';
 import { workFileRepo } from './work-file-repo';
-import { loadWorkDetails } from './work-details-repo';
+import { loadWorkDetails, useWorkDetails, type WorkDetails } from './work-details-repo';
 import { workRepo } from './work-repo';
 import { categoryInput, createWorkWithFiles, workFileInput, workInput } from './test-fixtures';
 
@@ -120,5 +121,55 @@ describe('loadWorkDetails', () => {
     const details = await loadWorkDetails(target.work.id);
     expect(details?.progress.map((row) => row.workFileId)).toEqual([source.files[0]!.id]);
     expect((await loadWorkDetails(source.work.id))?.progress).toEqual([]);
+  });
+});
+
+describe('useWorkDetails', () => {
+  type Seen = WorkDetails | null | undefined;
+
+  /** Renders the hook and records the value of every render, in order. */
+  function renderDetails(initialId: string) {
+    const seen: Seen[] = [];
+    const view = renderHook(
+      ({ id }: { id: string }) => {
+        const value = useWorkDetails(id);
+        seen.push(value);
+        return value;
+      },
+      { initialProps: { id: initialId } },
+    );
+    return { ...view, seen };
+  }
+
+  it('never returns the previous work after the id changes, then resolves to the new one', async () => {
+    const a = await createWorkWithFiles(1, { title: 'Obra A' });
+    const b = await createWorkWithFiles(1, { title: 'Obra B' });
+    const { result, rerender, seen } = renderDetails(a.work.id);
+    await waitFor(() => expect(result.current?.work.id).toBe(a.work.id));
+
+    const renderedForA = seen.length;
+
+    rerender({ id: b.work.id });
+    // The very next render is "loading" for B, never A's details.
+    expect(seen[renderedForA]).toBeUndefined();
+    expect(result.current).toBeUndefined();
+
+    await waitFor(() => expect(result.current?.work.id).toBe(b.work.id));
+    expect(seen.slice(renderedForA).some((value) => value?.work.id === a.work.id)).toBe(false);
+  });
+
+  it('never returns null for the new id when the previous work was missing', async () => {
+    const a = await createWorkWithFiles(1, { title: 'Obra A' });
+    const b = await createWorkWithFiles(1, { title: 'Obra B' });
+    await workRepo.softDeleteWork(a.work.id);
+    const { result, rerender, seen } = renderDetails(a.work.id);
+    await waitFor(() => expect(result.current).toBeNull());
+    const renderedForA = seen.length;
+
+    rerender({ id: b.work.id });
+    expect(result.current).toBeUndefined();
+
+    await waitFor(() => expect(result.current?.work.id).toBe(b.work.id));
+    expect(seen.slice(renderedForA).includes(null)).toBe(false);
   });
 });
