@@ -185,7 +185,7 @@ export function FileRow({
 
       <div className={styles.menuSlot}>
         <Menu
-          label={FILE_LIST_LABELS.more}
+          label={FILE_LIST_LABELS.moreFor(file.label)}
           align="end"
           triggerIcon={<IconMoreVertical size={18} />}
           items={menuItems}

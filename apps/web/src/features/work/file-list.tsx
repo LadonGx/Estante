@@ -2,14 +2,14 @@ import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import type { Progress, Work, WorkFile } from '@estante/shared';
 import { FILE_LIST_LABELS } from '../../constants/labels';
-import { Button, IconButton } from '../../ui';
+import { Button, EmptyState, IconButton } from '../../ui';
 import { SegmentedControl, type SegmentedOption } from '../reader/settings-panel/segmented-control';
 import { ConfirmDeleteDialog } from './confirm-delete-dialog';
 import { FileRow } from './file-row';
 import { MoveToWorkDialog } from './move-to-work-dialog';
 import { SelectionBar } from './selection-bar';
 import { TechnicalDetailsDialog } from './technical-details-dialog';
-import { IconSort } from './work-icons';
+import { IconCheck, IconSort } from './work-icons';
 import styles from './file-list.module.css';
 
 export interface FileListProps {
@@ -314,7 +314,7 @@ export function FileList({
       </div>
 
       {showAllReadMessage ? (
-        <p className={styles.emptyFilter}>{FILE_LIST_LABELS.allRead}</p>
+        <EmptyState icon={<IconCheck size={28} />} title={FILE_LIST_LABELS.allRead} />
       ) : (
         <ul className={styles.list}>
           {visibleFiles.map((file) => (

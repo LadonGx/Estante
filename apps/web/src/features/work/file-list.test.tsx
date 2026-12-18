@@ -112,7 +112,7 @@ function getRow(label: string): HTMLElement {
 }
 
 function openRowMenu(row: HTMLElement): HTMLElement {
-  fireEvent.click(within(row).getByRole('button', { name: 'Mais opções' }));
+  fireEvent.click(within(row).getByRole('button', { name: /^Mais opções de / }));
   return screen.getByRole('menu');
 }
 
@@ -313,6 +313,30 @@ describe('FileList rows', () => {
     expect(screen.queryByText(/\.(cbz|cbr)/i)).not.toBeInTheDocument();
   });
 
+  it('gives every row menu a distinct accessible name with its file label', () => {
+    const files = [
+      makeFile({ id: 'f1', label: 'Cap. 1' }),
+      makeFile({ id: 'f2', label: 'Cap. 2' }),
+    ];
+
+    renderFileList(createProps({ files }));
+
+    const firstRow = getRow('Cap. 1');
+    const secondRow = getRow('Cap. 2');
+    const firstTrigger = within(firstRow).getByRole('button', { name: 'Mais opções de Cap. 1' });
+    const secondTrigger = within(secondRow).getByRole('button', { name: 'Mais opções de Cap. 2' });
+    expect(firstTrigger).not.toBe(secondTrigger);
+    expect(screen.queryByRole('button', { name: 'Mais opções' })).not.toBeInTheDocument();
+
+    fireEvent.click(firstTrigger);
+    const menu = screen.getByRole('menu');
+    expect(
+      within(firstRow).getByRole('menuitem', { name: 'Detalhes técnicos' }),
+    ).toBeInTheDocument();
+    expect(within(secondRow).queryByRole('menuitem')).not.toBeInTheDocument();
+    expect(menu).toBeInTheDocument();
+  });
+
   it('keeps the row menu trigger as a sibling of the link and lists actions in order', () => {
     const files = [
       makeFile({ id: 'f1', label: 'Cap. 1' }),
@@ -323,7 +347,7 @@ describe('FileList rows', () => {
 
     const row = getRow('Cap. 1');
     const link = within(row).getByRole('link');
-    const trigger = within(row).getByRole('button', { name: 'Mais opções' });
+    const trigger = within(row).getByRole('button', { name: 'Mais opções de Cap. 1' });
     expect(link.contains(trigger)).toBe(false);
     expect(trigger.closest('a')).toBeNull();
     expect(trigger.closest('li')).toBe(row);
@@ -514,8 +538,14 @@ describe('FileList filter and sort', () => {
       }),
     );
     fireEvent.click(screen.getByRole('radio', { name: 'Não lidos' }));
-    expect(screen.getByText('Todos os arquivos foram lidos')).toBeInTheDocument();
+    const allReadHeading = screen.getByRole('heading', {
+      level: 2,
+      name: 'Todos os arquivos foram lidos',
+    });
+    expect(allReadHeading).toBeInTheDocument();
+    expect(allReadHeading.parentElement?.querySelector('svg')).not.toBeNull();
     expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 
   it('prunes hidden selected ids on the unread filter and selects only visible files', () => {

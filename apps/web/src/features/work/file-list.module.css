@@ -63,16 +63,3 @@
   flex-direction: column;
   gap: 8px;
 }
-
-.emptyFilter {
-  margin: 0;
-  padding: 24px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background-color: var(--surface);
-  color: var(--muted);
-  font-family: var(--font-ui);
-  font-size: 0.875rem;
-  line-height: 1.5;
-  text-align: center;
-}
