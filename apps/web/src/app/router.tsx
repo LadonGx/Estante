@@ -8,7 +8,7 @@ import { HistoryPage } from './pages/history-page';
 import { NewPage } from './pages/new-page';
 import { NotFoundPage } from './pages/not-found-page';
 import { ReaderPage } from './pages/reader-page';
-import { WorkPage } from './pages/work-page';
+import { WorkPage } from '../features/work/work-page';
 import { ReaderLayout } from './reader-layout';
 import { ROUTES } from './routes';
 
