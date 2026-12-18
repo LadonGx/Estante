@@ -1,7 +1,9 @@
 import {
   compareWorkFiles,
+  computeSortIndex,
   progressSchema,
   readerSettingsSchema,
+  toSortTitle,
   workCategorySchema,
   workFileSchema,
   workSchema,
@@ -14,6 +16,7 @@ import { getFileStore } from '../file-store';
 import {
   applyPatch,
   applySoftDelete,
+  buildRecord,
   createRepo,
   isActive,
   type NewRecord,
@@ -23,8 +26,13 @@ import { maxProgressLastReadAt } from './progress-repo';
 
 const { create, update: updateWork, get, list } = createRepo(db.works, workSchema);
 
-/** `lastReadAt` and `hiddenFromHistoryAt` are written only by `progressRepo` / `hideFromHistory`. */
-export type WorkPatch = Partial<Omit<NewRecord<Work>, 'lastReadAt' | 'hiddenFromHistoryAt'>>;
+/**
+ * `lastReadAt` and `hiddenFromHistoryAt` are written only by `progressRepo` / `hideFromHistory`;
+ * `sortTitle` is derived from `title` by `update`.
+ */
+export type WorkPatch = Partial<
+  Omit<NewRecord<Work>, 'lastReadAt' | 'hiddenFromHistoryAt' | 'sortTitle'>
+>;
 
 const CASCADE_TABLES = [db.works, db.workFiles, db.progress, db.readerSettings, db.workCategories];
 
@@ -70,27 +78,112 @@ async function softDeleteFilesCascade(files: readonly WorkFile[], now: string): 
   }
 
   for (const workId of new Set(files.map((file) => file.workId))) {
-    const work = await db.works.get(workId);
-    if (!work || !isActive(work)) continue;
-
-    const remaining = (await db.workFiles.where('workId').equals(workId).toArray())
-      .filter(isActive)
-      .sort(compareWorkFiles);
-    const first = remaining[0];
-
-    if (!first) {
-      await softDeleteWorkRecords(work, now);
-      continue;
-    }
-
-    const coverKey = first.coverKey;
-    const lastReadAt = await maxProgressLastReadAt(workId);
-    if (coverKey !== work.coverKey || lastReadAt !== work.lastReadAt) {
-      await db.works.put(applyPatch(workSchema, work, { coverKey, lastReadAt }, now));
-    }
+    await refreshWorkAggregates(workId, now);
   }
 
   return [...blobKeys];
+}
+
+/**
+ * Re-derives what a work keeps from its files, inside the caller's transaction: `coverKey` points
+ * to the first active file (`compareWorkFiles`) and `lastReadAt` follows the active progress rows.
+ * A work left with no active file is soft-deleted with its category links and reader settings.
+ * Must run after every file and progress write of the operation. Returns `true` when the work
+ * was soft-deleted; a missing or already deleted work is left alone (`false`).
+ */
+async function refreshWorkAggregates(workId: string, now: string): Promise<boolean> {
+  const work = await db.works.get(workId);
+  if (!work || !isActive(work)) return false;
+
+  const remaining = (await db.workFiles.where('workId').equals(workId).toArray())
+    .filter(isActive)
+    .sort(compareWorkFiles);
+  const first = remaining[0];
+
+  if (!first) {
+    await softDeleteWorkRecords(work, now);
+    return true;
+  }
+
+  const coverKey = first.coverKey;
+  const lastReadAt = await maxProgressLastReadAt(workId);
+  if (coverKey !== work.coverKey || lastReadAt !== work.lastReadAt) {
+    await db.works.put(applyPatch(workSchema, work, { coverKey, lastReadAt }, now));
+  }
+  return false;
+}
+
+export interface MoveFilesResult {
+  /** Distinct works the moved files came from (the target is never listed). */
+  sourceWorkIds: string[];
+  /** The sources that were soft-deleted because no active file was left. */
+  emptiedWorkIds: string[];
+}
+
+async function requireActiveWork(workId: string): Promise<Work> {
+  const work = await db.works.get(workId);
+  if (!work || !isActive(work)) throw new Error(`Work not found: ${workId}`);
+  return work;
+}
+
+/** Active files among `workFileIds` in `compareWorkFiles` order (unknown and deleted ids skipped). */
+async function loadActiveFilesInOrder(workFileIds: readonly string[]): Promise<WorkFile[]> {
+  const rows = await db.workFiles.bulkGet([...new Set(workFileIds)]);
+  return rows
+    .filter((row): row is WorkFile => row !== undefined && isActive(row))
+    .sort(compareWorkFiles);
+}
+
+/**
+ * Moves `files` (already active, in reading order, none in the target yet) into `targetId`, inside
+ * the caller's transaction: `workId`, `sortIndex` and the progress rows follow, then the
+ * aggregates of the target and of every source are refreshed. No blob is touched.
+ */
+async function moveFilesInTransaction(
+  files: readonly WorkFile[],
+  targetId: string,
+  now: string,
+): Promise<MoveFilesResult> {
+  const targetIndexes = (await db.workFiles.where('workId').equals(targetId).toArray())
+    .filter(isActive)
+    .map((file) => file.sortIndex);
+
+  for (const file of files) {
+    // Structured files keep `number ?? volume`; the others queue up after the target's last file.
+    const sortIndex = computeSortIndex({
+      number: file.number,
+      volume: file.volume,
+      existingSortIndexes: targetIndexes,
+    });
+    if (file.number === null && file.volume === null) targetIndexes.push(sortIndex);
+    await db.workFiles.put(applyPatch(workFileSchema, file, { workId: targetId, sortIndex }, now));
+  }
+
+  // Without this the progress vanishes from the target and `maxProgressLastReadAt` is wrong.
+  const progressRows = await db.progress
+    .where('workFileId')
+    .anyOf(files.map((file) => file.id))
+    .toArray();
+  for (const row of progressRows) {
+    if (row.workId === targetId) continue;
+    await db.progress.put(applyPatch(progressSchema, row, { workId: targetId }, now));
+  }
+
+  const sourceWorkIds = [...new Set(files.map((file) => file.workId))];
+  await refreshWorkAggregates(targetId, now);
+  const emptiedWorkIds: string[] = [];
+  for (const workId of sourceWorkIds) {
+    if (await refreshWorkAggregates(workId, now)) emptiedWorkIds.push(workId);
+  }
+  return { sourceWorkIds, emptiedWorkIds };
+}
+
+/** Title of the work created by "Separar" (spec 06, rule 5). */
+function splitWorkTitle(source: Work, file: WorkFile): string {
+  const fileTitle = file.title?.trim() ?? '';
+  if (fileTitle.length > 0) return fileTitle;
+  if (file.number !== null || file.volume !== null) return `${source.title} — ${file.label}`;
+  return file.label;
 }
 
 /**
@@ -122,8 +215,72 @@ export const workRepo = {
     return db.transaction('rw', db.works, db.workFiles, fn);
   },
 
+  /**
+   * A `title` in the patch is trimmed (empty throws) and keeps `sortTitle` in sync. `seriesKey`
+   * is never touched by a rename, so later imports of the same series still group here.
+   */
   async update(id: string, patch: WorkPatch): Promise<Work> {
-    return updateWork(id, patch);
+    if (patch.title === undefined) return updateWork(id, patch);
+    const title = patch.title.trim();
+    if (title.length === 0) throw new Error('Work title must not be empty');
+    return updateWork(id, { ...patch, title, sortTitle: toSortTitle(title) });
+  },
+
+  /**
+   * Moves active files into another active work in one transaction (spec 06). Files already in
+   * the target and unknown or deleted ids are skipped. Progress follows the files; a source left
+   * without files is soft-deleted. Blobs and covers stay where they are.
+   */
+  async moveFilesToWork(workFileIds: string[], targetWorkId: string): Promise<MoveFilesResult> {
+    return db.transaction('rw', CASCADE_TABLES, async () => {
+      const target = await requireActiveWork(targetWorkId);
+      const files = (await loadActiveFilesInOrder(workFileIds)).filter(
+        (file) => file.workId !== target.id,
+      );
+      if (files.length === 0) return { sourceWorkIds: [], emptiedWorkIds: [] };
+      return moveFilesInTransaction(files, target.id, nowIso());
+    });
+  },
+
+  /**
+   * Creates one new work from the source of the first selected file and moves the files into it,
+   * in one transaction. Throws (creating nothing) when no selected file is active.
+   */
+  async splitFilesToNewWork(
+    workFileIds: string[],
+  ): Promise<{ newWork: Work; emptiedWorkIds: string[] }> {
+    return db.transaction('rw', CASCADE_TABLES, async () => {
+      const files = await loadActiveFilesInOrder(workFileIds);
+      const first = files[0];
+      if (!first) throw new Error('No active files to split');
+
+      const source = await requireActiveWork(first.workId);
+      const now = nowIso();
+      const title = splitWorkTitle(source, first);
+      const newWork = buildRecord(
+        workSchema,
+        {
+          title,
+          sortTitle: toSortTitle(title),
+          seriesKey: null,
+          kind: source.kind,
+          authors: source.authors,
+          description: null,
+          genres: source.genres,
+          year: source.year,
+          coverKey: null,
+          lastReadAt: null,
+          hiddenFromHistoryAt: null,
+          source: { type: 'local' },
+        },
+        now,
+      );
+      await db.works.add(newWork);
+
+      const { emptiedWorkIds } = await moveFilesInTransaction(files, newWork.id, now);
+      // The move refreshed the new work's cover and `lastReadAt`: return what was stored.
+      return { newWork: (await db.works.get(newWork.id)) ?? newWork, emptiedWorkIds };
+    });
   },
 
   async listBySeriesKey(seriesKey: string, options: ReadOptions = {}): Promise<Work[]> {
