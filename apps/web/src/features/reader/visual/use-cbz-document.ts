@@ -204,6 +204,12 @@ export function useCbzDocument(file: WorkFile): CbzDocument {
         publish({ status: 'empty', total: 0, source: null });
         return;
       }
+      // The import rejects password-protected pages; a blob that has them cannot be read either.
+      if (pages.some((entry) => entry.encrypted)) {
+        closeReader(zip);
+        publish({ status: 'corrupt', total: 0, source: null });
+        return;
+      }
       reader = zip;
       publish({ status: 'ready', total: pages.length, source: createPageSource(pages) });
     }

@@ -1,4 +1,11 @@
-import { BlobReader, BlobWriter, ZipReader, type Entry, type FileEntry } from '@zip.js/zip.js';
+import {
+  BlobReader,
+  BlobWriter,
+  ZipReader,
+  ZipWriter,
+  type Entry,
+  type FileEntry,
+} from '@zip.js/zip.js';
 import { renderHook, waitFor } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
@@ -237,6 +244,21 @@ describe('useCbzDocument opening', () => {
 
   it('is corrupt for a file that is not a zip', async () => {
     const { result } = await openDocument(new File(['definitely not a zip'], 'x.cbz'));
+    expect(result.current).toEqual({ status: 'corrupt', total: 0, source: null });
+  });
+
+  it('is corrupt when a page is password protected, like the import refuses it', async () => {
+    const writer = new ZipWriter(new BlobWriter('application/zip'), { useWebWorkers: false });
+    await writer.add('01.jpg', new BlobReader(new Blob([new Uint8Array(fakeImage(1))])), {
+      useWebWorkers: false,
+    });
+    await writer.add('02.jpg', new BlobReader(new Blob([new Uint8Array(fakeImage(2))])), {
+      useWebWorkers: false,
+      password: 'segredo',
+    });
+    const zip = new File([await writer.close()], 'protected.cbz');
+
+    const { result } = await openDocument(zip);
     expect(result.current).toEqual({ status: 'corrupt', total: 0, source: null });
   });
 
