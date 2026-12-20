@@ -30,10 +30,21 @@ describe('placeholder pages', () => {
     ['/importar', 'Importar'],
     ['/obra/abc', 'Obra'],
     ['/configuracoes', 'Configurações'],
-    ['/ler/123', 'Leitor'],
   ])('%s renders the "%s" heading', async (path, heading) => {
     await renderApp(path);
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+  });
+
+  it('renders the reader not-found state for an unknown file, outside the app shell', async () => {
+    await renderApp('/ler/123');
+    expect(
+      screen.getByRole('heading', { name: 'Arquivo não encontrado ou removido' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Voltar para a Biblioteca' })).toHaveAttribute(
+      'href',
+      '/',
+    );
+    expect(screen.queryByRole('navigation', { name: 'Principal' })).not.toBeInTheDocument();
   });
 
   it('renders "Página não encontrada" for an unknown path, with a link home', async () => {

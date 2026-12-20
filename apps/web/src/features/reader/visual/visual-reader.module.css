@@ -1,0 +1,41 @@
+/* The stage: it covers at least the viewport and grows with the long strip, so the document scrolls. */
+.root {
+  position: relative;
+  min-height: 100dvh;
+  color: var(--text);
+}
+
+.bgDefault {
+  background-color: var(--reader-bg);
+}
+
+.bgOled {
+  background-color: #000000;
+}
+
+.bgWhite {
+  background-color: #ffffff;
+}
+
+.centered {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+/* The end-of-file card of the single-page view: centered over the page, above the page taps. */
+.endOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  pointer-events: none;
+}
+
+.endOverlay > * {
+  pointer-events: auto;
+}

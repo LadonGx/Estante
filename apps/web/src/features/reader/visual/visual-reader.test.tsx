@@ -1,0 +1,847 @@
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import type { WorkFile } from '@estante/shared';
+import type { createMemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readerPath, workPath } from '../../../app/routes';
+import { mockViewport, renderApp, renderAppNow } from '../../../app/test-utils';
+import { READER_LABELS, READER_SETTINGS_LABELS } from '../../../constants/labels';
+import { resetDbForTests } from '../../../data/db';
+import { setFileStore } from '../../../data/file-store';
+import { MemoryFileStore } from '../../../data/file-store/memory-file-store';
+import {
+  progressRepo,
+  readerSettingsRepo,
+  workFileRepo,
+  workRepo,
+  type ReaderSettingsValues,
+} from '../../../data/repos';
+import { createWorkWithFiles, workFileInput } from '../../../data/repos/test-fixtures';
+import { fakeImage, makeZip } from '../../import/test-helpers';
+import { estimateDefaultPageHeight } from './long-strip-metrics';
+import styles from './visual-reader.module.css';
+
+type Router = ReturnType<typeof createMemoryRouter>;
+type VisualSettings = ReaderSettingsValues['visual'];
+
+// ---------------------------------------------------------------------------------------------
+// Environment: object URLs, scrolling, rAF and the Fullscreen API do not exist in jsdom.
+// ---------------------------------------------------------------------------------------------
+
+const originalScrollTo = window.scrollTo;
+const originalRaf = window.requestAnimationFrame;
+const originalCancelRaf = window.cancelAnimationFrame;
+const originalCreateObjectURL = URL.createObjectURL;
+const originalRevokeObjectURL = URL.revokeObjectURL;
+
+let store: MemoryFileStore;
+let scrollToSpy: ReturnType<typeof vi.fn>;
+let rafCallbacks: Map<number, FrameRequestCallback>;
+let nextRafId: number;
+
+function flushRaf(): void {
+  const pending = Array.from(rafCallbacks.values());
+  rafCallbacks.clear();
+  for (const callback of pending) callback(16);
+}
+
+function setWindowMetrics(opts: { scrollY?: number; scrollHeight?: number }): void {
+  if (opts.scrollY !== undefined) {
+    Object.defineProperty(window, 'scrollY', { value: opts.scrollY, configurable: true });
+  }
+  if (opts.scrollHeight !== undefined) {
+    Object.defineProperty(document.documentElement, 'scrollHeight', {
+      value: opts.scrollHeight,
+      configurable: true,
+    });
+  }
+}
+
+beforeEach(async () => {
+  await resetDbForTests();
+  store = new MemoryFileStore();
+  setFileStore(store);
+  mockViewport(true);
+
+  let urlCounter = 0;
+  URL.createObjectURL = vi.fn(() => `blob:visual-reader-test-${++urlCounter}`);
+  URL.revokeObjectURL = vi.fn();
+
+  scrollToSpy = vi.fn((arg?: ScrollToOptions | number, y?: number) => {
+    const top = typeof arg === 'number' ? (y ?? 0) : (arg?.top ?? 0);
+    Object.defineProperty(window, 'scrollY', { value: top, configurable: true });
+  });
+  window.scrollTo = scrollToSpy as unknown as typeof window.scrollTo;
+
+  rafCallbacks = new Map();
+  nextRafId = 1;
+  window.requestAnimationFrame = vi.fn((callback: FrameRequestCallback) => {
+    const id = nextRafId++;
+    rafCallbacks.set(id, callback);
+    return id;
+  });
+  window.cancelAnimationFrame = vi.fn((id: number) => {
+    rafCallbacks.delete(id);
+  });
+
+  Object.defineProperty(window, 'innerWidth', { value: 1200, configurable: true });
+  Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+  setWindowMetrics({ scrollY: 0, scrollHeight: 0 });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  setFileStore(null);
+  window.scrollTo = originalScrollTo;
+  window.requestAnimationFrame = originalRaf;
+  window.cancelAnimationFrame = originalCancelRaf;
+  URL.createObjectURL = originalCreateObjectURL;
+  URL.revokeObjectURL = originalRevokeObjectURL;
+  Reflect.deleteProperty(document, 'fullscreenEnabled');
+  Reflect.deleteProperty(document, 'fullscreenElement');
+  Reflect.deleteProperty(document, 'exitFullscreen');
+  Reflect.deleteProperty(document.documentElement, 'requestFullscreen');
+});
+
+// ---------------------------------------------------------------------------------------------
+// Data: real repos on fake-indexeddb, real zips in a MemoryFileStore.
+// ---------------------------------------------------------------------------------------------
+
+interface SeedFile {
+  label: string;
+  pages: number;
+}
+
+async function seedWork(
+  files: SeedFile[],
+  kind: 'comic' | 'manga' = 'comic',
+): Promise<{ workId: string; files: WorkFile[] }> {
+  const { work } = await createWorkWithFiles(0, { kind });
+  const created: WorkFile[] = [];
+  for (const [index, spec] of files.entries()) {
+    const zip = await makeZip(
+      Array.from({ length: spec.pages }, (_, page) => ({
+        name: `${String(page + 1).padStart(3, '0')}.jpg`,
+        data: fakeImage(page + 1),
+      })),
+    );
+    const file = await workFileRepo.create(
+      workFileInput(work.id, {
+        label: spec.label,
+        fileName: `chapter-${index + 1}.cbz`,
+        number: index + 1,
+        sortIndex: index + 1,
+        pageCount: spec.pages,
+      }),
+    );
+    await store.put(file.storageKey, zip);
+    created.push(file);
+  }
+  return { workId: work.id, files: created };
+}
+
+async function saveVisual(workId: string, patch: Partial<VisualSettings>): Promise<void> {
+  const values = await readerSettingsRepo.getForWork(workId);
+  await act(async () => {
+    await readerSettingsRepo.save(workId, { ...values, visual: { ...values.visual, ...patch } });
+  });
+}
+
+/**
+ * Runs the passive effects React still has pending. A settings write makes the live query re-render
+ * the reader outside `act`, and the DOM appearing does not mean its effects ran yet: the strip's
+ * scroll listener and the single view's page loads are registered by those effects.
+ */
+async function flushEffects(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
+async function openReader(file: WorkFile, totalPages: number): Promise<Router> {
+  const router = await renderApp(readerPath(file.id));
+  const slider = await screen.findByRole('slider', { hidden: true });
+  expect(slider).toHaveAttribute('aria-valuemax', String(totalPages));
+  await waitFor(() => expect(screen.getAllByRole('img').length).toBeGreaterThan(0));
+  return router;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Input helpers
+// ---------------------------------------------------------------------------------------------
+
+function press(key: string, init: KeyboardEventInit = {}): boolean {
+  return fireEvent.keyDown(document.body, { key, ...init });
+}
+
+function currentPage(): number {
+  const slider = screen.getByRole('slider', { hidden: true });
+  return Number(slider.getAttribute('aria-valuenow'));
+}
+
+function visiblePageImage(): HTMLElement {
+  return screen.getByAltText(/^Página \d+ de \d+$/);
+}
+
+const STAGE_WIDTH = 900;
+
+/** A tap at `ratio` (0..1) across the single-page stage. */
+function tapAt(ratio: number): void {
+  const stage = visiblePageImage().parentElement;
+  if (stage === null) throw new Error('No single-page stage');
+  vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue({
+    x: 0,
+    y: 0,
+    top: 0,
+    left: 0,
+    right: STAGE_WIDTH,
+    bottom: 600,
+    width: STAGE_WIDTH,
+    height: 600,
+    toJSON: () => ({}),
+  });
+  const pointer = { pointerId: 1, button: 0, pointerType: 'mouse', clientY: 300 };
+  fireEvent.pointerDown(stage, { ...pointer, clientX: ratio * STAGE_WIDTH });
+  fireEvent.pointerUp(stage, { ...pointer, clientX: ratio * STAGE_WIDTH });
+}
+
+function readerRoot(): HTMLElement {
+  const root = document.querySelector<HTMLElement>('[data-background]');
+  if (root === null) throw new Error('No reader root');
+  return root;
+}
+
+function hudIsVisible(): boolean {
+  return screen.getByTestId('reader-hud-chips').getAttribute('aria-hidden') === 'false';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------------------------
+
+describe('VisualReader direction (AC 4)', () => {
+  it('RTL (manga default): ← advances, → goes back, the right tap zone goes back and the left one advances', async () => {
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 5 }], 'manga');
+    await openReader(files[0]!, 5);
+    expect(currentPage()).toBe(1);
+
+    expect(press('ArrowLeft')).toBe(false);
+    expect(currentPage()).toBe(2);
+    press('ArrowLeft');
+    expect(currentPage()).toBe(3);
+    press('ArrowRight');
+    expect(currentPage()).toBe(2);
+
+    tapAt(0.1);
+    expect(currentPage()).toBe(3);
+    tapAt(0.9);
+    expect(currentPage()).toBe(2);
+    expect(await screen.findByAltText(READER_LABELS.pageAlt(2, 5))).toBeInTheDocument();
+  });
+
+  it('LTR (comic default): → advances, ← goes back, the right tap zone advances: the mirror image', async () => {
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 5 }], 'comic');
+    await openReader(files[0]!, 5);
+
+    press('ArrowRight');
+    expect(currentPage()).toBe(2);
+    press('ArrowLeft');
+    expect(currentPage()).toBe(1);
+
+    tapAt(0.9);
+    expect(currentPage()).toBe(2);
+    tapAt(0.1);
+    expect(currentPage()).toBe(1);
+  });
+
+  it('follows an explicit direction over the work kind, live, when the settings change', async () => {
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 5 }], 'comic');
+    await openReader(files[0]!, 5);
+
+    press('ArrowRight');
+    expect(currentPage()).toBe(2);
+
+    await saveVisual(workId, { direction: 'rtl' });
+    await waitFor(() => {
+      press('ArrowLeft');
+      expect(currentPage()).toBe(3);
+    });
+    press('ArrowRight');
+    expect(currentPage()).toBe(2);
+  });
+
+  it('the centre tap toggles the HUD and clicks inside the HUD never turn pages or toggle it', async () => {
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 5 }]);
+    await openReader(files[0]!, 5);
+    expect(hudIsVisible()).toBe(true);
+
+    tapAt(0.5);
+    expect(hudIsVisible()).toBe(false);
+    tapAt(0.5);
+    expect(hudIsVisible()).toBe(true);
+
+    const filesButton = screen.getByRole('button', { name: READER_LABELS.files });
+    fireEvent.pointerDown(filesButton, { pointerId: 1, button: 0, clientX: 880, clientY: 100 });
+    fireEvent.pointerUp(filesButton, { pointerId: 1, button: 0, clientX: 880, clientY: 100 });
+    fireEvent.click(filesButton);
+    expect(screen.getByRole('dialog', { name: READER_LABELS.files })).toBeInTheDocument();
+    expect(currentPage()).toBe(1);
+    expect(hudIsVisible()).toBe(true);
+  });
+});
+
+describe('VisualReader mode switch (AC 6)', () => {
+  it('keeps the page from single page to long strip and back', async () => {
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 5 }]);
+    const pageHeight = estimateDefaultPageHeight(900);
+    setWindowMetrics({ scrollHeight: 5 * pageHeight + 400 });
+    await openReader(files[0]!, 5);
+
+    press('ArrowRight');
+    press('ArrowRight');
+    expect(currentPage()).toBe(3);
+
+    // Single → long strip: the strip opens on the current page.
+    scrollToSpy.mockClear();
+    await saveVisual(workId, { mode: 'longStrip' });
+    await waitFor(() => expect(document.querySelector('[data-index="2"]')).not.toBeNull());
+    await flushEffects(); // the strip's scroll listener is registered by a passive effect
+    expect(scrollToSpy).toHaveBeenCalledWith(expect.objectContaining({ top: 2 * pageHeight }));
+    expect(currentPage()).toBe(3);
+
+    // The reader scrolls on to page 4: the HUD follows.
+    setWindowMetrics({ scrollY: 3 * pageHeight, scrollHeight: 5 * pageHeight + 400 });
+    act(() => {
+      window.dispatchEvent(new Event('scroll'));
+      flushRaf();
+    });
+    expect(currentPage()).toBe(4);
+
+    // Long strip → single: the page shown is the one the strip reached.
+    await saveVisual(workId, { mode: 'single' });
+    await waitFor(() => expect(document.querySelector('[data-index]')).toBeNull());
+    await flushEffects(); // the single view loads its pages from passive effects
+    expect(await screen.findByAltText(READER_LABELS.pageAlt(4, 5))).toBeInTheDocument();
+    expect(currentPage()).toBe(4);
+  });
+
+  it('long strip: taps toggle the HUD only, the slider jumps the strip, ↑/↓/PageUp/PageDown/Space are left to the browser', async () => {
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 5 }]);
+    const pageHeight = estimateDefaultPageHeight(900);
+    setWindowMetrics({ scrollHeight: 5 * pageHeight + 400 });
+    await saveVisual(workId, { mode: 'longStrip' });
+    await openReader(files[0]!, 5);
+    await waitFor(() => expect(document.querySelector('[data-index="0"]')).not.toBeNull());
+
+    for (const key of [
+      'ArrowUp',
+      'ArrowDown',
+      'PageUp',
+      'PageDown',
+      ' ',
+      'ArrowLeft',
+      'ArrowRight',
+    ]) {
+      expect(press(key)).toBe(true);
+    }
+
+    // stage > column > list > page
+    const stage =
+      document.querySelector('[data-index="0"]')?.parentElement?.parentElement?.parentElement;
+    if (!stage) throw new Error('No long strip stage');
+    fireEvent.pointerDown(stage, { pointerId: 1, button: 0, clientX: 20, clientY: 300 });
+    fireEvent.pointerUp(stage, { pointerId: 1, button: 0, clientX: 20, clientY: 300 });
+    expect(hudIsVisible()).toBe(false);
+    expect(currentPage()).toBe(1);
+
+    press('x');
+    expect(hudIsVisible()).toBe(true);
+
+    scrollToSpy.mockClear();
+    press('End');
+    expect(scrollToSpy).toHaveBeenCalledWith(expect.objectContaining({ top: 4 * pageHeight }));
+    press('Home');
+    expect(scrollToSpy).toHaveBeenLastCalledWith(expect.objectContaining({ top: 0 }));
+  });
+});
+
+describe('VisualReader per-work settings (AC 7)', () => {
+  it('settings saved for work A through the sheet do not change the reader of work B', async () => {
+    const a = await seedWork([{ label: 'A1', pages: 3 }], 'comic');
+    const b = await seedWork([{ label: 'B1', pages: 4 }], 'comic');
+    const router = await openReader(a.files[0]!, 3);
+    expect(readerRoot()).toHaveAttribute('data-background', 'default');
+
+    press('s');
+    const dialog = screen.getByRole('dialog', { name: READER_LABELS.settings });
+    expect(dialog).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: READER_SETTINGS_LABELS.backgroundOled }));
+    await waitFor(() => expect(readerRoot()).toHaveAttribute('data-background', 'oled'));
+    fireEvent.click(
+      screen.getByRole('radio', { name: READER_SETTINGS_LABELS.readingModeLongStrip }),
+    );
+    await waitFor(() => expect(document.querySelector('[data-index="0"]')).not.toBeNull());
+
+    // Work B keeps its own (default) settings: black-less stage and single page mode.
+    await act(async () => {
+      await router.navigate(readerPath(b.files[0]!.id));
+    });
+    expect(await screen.findByAltText(READER_LABELS.pageAlt(1, 4))).toBeInTheDocument();
+    expect(readerRoot()).toHaveAttribute('data-background', 'default');
+    expect(document.querySelector('[data-index]')).toBeNull();
+    expect(await readerSettingsRepo.getByWork(b.workId)).toBeUndefined();
+
+    // And A still has what was saved for it.
+    await act(async () => {
+      await router.navigate(readerPath(a.files[0]!.id));
+    });
+    await waitFor(() => expect(readerRoot()).toHaveAttribute('data-background', 'oled'));
+    await waitFor(() => expect(document.querySelector('[data-index="0"]')).not.toBeNull());
+  });
+});
+
+describe('VisualReader progress (AC 8, AC 9)', () => {
+  it('opening records a reading session without turning a page', async () => {
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 5 }]);
+    expect((await workRepo.get(workId))?.lastReadAt).toBeNull();
+
+    await openReader(files[0]!, 5);
+
+    await waitFor(async () => {
+      const row = await progressRepo.getByWorkFileId(files[0]!.id);
+      expect(row?.locator).toEqual({ type: 'cbz', pageIndex: 0, total: 5 });
+    });
+    expect((await workRepo.get(workId))?.lastReadAt).not.toBeNull();
+  });
+
+  it('reopening returns to the exact page', async () => {
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 5 }]);
+    await openReader(files[0]!, 5);
+    press('ArrowRight');
+    press('ArrowRight');
+    expect(currentPage()).toBe(3);
+
+    cleanup(); // unmount: the pending page is flushed
+    await waitFor(async () => {
+      const row = await progressRepo.getByWorkFileId(files[0]!.id);
+      expect(row?.locator).toEqual({ type: 'cbz', pageIndex: 2, total: 5 });
+    });
+
+    await openReader(files[0]!, 5);
+    expect(currentPage()).toBe(3);
+    expect(await screen.findByAltText(READER_LABELS.pageAlt(3, 5))).toBeInTheDocument();
+  });
+
+  it('after reaching the last page, it reopens at page 1', async () => {
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 5 }]);
+    await openReader(files[0]!, 5);
+    press('End');
+    expect(currentPage()).toBe(5);
+
+    cleanup();
+    await waitFor(async () => {
+      const row = await progressRepo.getByWorkFileId(files[0]!.id);
+      expect(row?.completed).toBe(true);
+    });
+
+    await openReader(files[0]!, 5);
+    expect(currentPage()).toBe(1);
+  });
+
+  it('moving to another file writes the pending page to the old file only (fake timers)', async () => {
+    const { files } = await seedWork([
+      { label: 'Cap. 1', pages: 5 },
+      { label: 'Cap. 2', pages: 3 },
+    ]);
+    const [fileA, fileB] = [files[0]!, files[1]!];
+    const record = vi.spyOn(progressRepo, 'recordReadingSession');
+    const router = await openReader(fileA, 5);
+    await waitFor(() => expect(record).toHaveBeenCalledTimes(1));
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    press('ArrowRight');
+    press('ArrowRight');
+    expect(currentPage()).toBe(3);
+    act(() => {
+      vi.advanceTimersByTime(500); // still inside the ~1 s debounce
+    });
+    expect(record).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await router.navigate(readerPath(fileB.id));
+    });
+    // Timers stay fake: let the app settle by hand (waitFor would wait on a faked clock).
+    for (
+      let round = 0;
+      round < 60 && screen.queryByAltText(READER_LABELS.pageAlt(1, 3)) === null;
+      round++
+    ) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20);
+        await new Promise((resolve) => setImmediate(resolve));
+      });
+    }
+    expect(screen.getByAltText(READER_LABELS.pageAlt(1, 3))).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000); // the old file's debounce would have fired by now
+      await new Promise((resolve) => setImmediate(resolve));
+    });
+    vi.useRealTimers();
+    await waitFor(() => expect(record).toHaveBeenCalledTimes(3));
+
+    const saves = record.mock.calls.map(([input]) => [input.workFileId, input.locator]);
+    expect(saves).toEqual([
+      [fileA.id, { type: 'cbz', pageIndex: 0, total: 5 }],
+      [fileA.id, { type: 'cbz', pageIndex: 2, total: 5 }],
+      [fileB.id, { type: 'cbz', pageIndex: 0, total: 3 }],
+    ]);
+    expect((await progressRepo.getByWorkFileId(fileA.id))?.locator).toEqual({
+      type: 'cbz',
+      pageIndex: 2,
+      total: 5,
+    });
+    expect((await progressRepo.getByWorkFileId(fileB.id))?.locator).toEqual({
+      type: 'cbz',
+      pageIndex: 0,
+      total: 3,
+    });
+  });
+});
+
+describe('VisualReader end of file (AC 10)', () => {
+  it('single page: the card shows only when going past the last page, never on landing on it', async () => {
+    const { files } = await seedWork([
+      { label: 'Cap. 1', pages: 3 },
+      { label: 'Cap. 2', pages: 2 },
+    ]);
+    await openReader(files[0]!, 3);
+
+    press('End');
+    expect(currentPage()).toBe(3);
+    expect(screen.queryByRole('heading', { name: READER_LABELS.nextUp('Cap. 2') })).toBeNull();
+
+    press('ArrowRight');
+    expect(
+      screen.getByRole('heading', { name: READER_LABELS.nextUp('Cap. 2') }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: READER_LABELS.readNext })).toHaveFocus();
+    expect(currentPage()).toBe(3);
+
+    // Going back closes the card first, then the page turns.
+    press('ArrowLeft');
+    expect(screen.queryByRole('heading', { name: READER_LABELS.nextUp('Cap. 2') })).toBeNull();
+    expect(currentPage()).toBe(3);
+    press('ArrowLeft');
+    expect(currentPage()).toBe(2);
+
+    // A tap past the last page opens it too.
+    press('End');
+    tapAt(0.9);
+    expect(
+      screen.getByRole('heading', { name: READER_LABELS.nextUp('Cap. 2') }),
+    ).toBeInTheDocument();
+  });
+
+  it('works across a 3-file work: "Ler próximo" opens the next file, the last one says the work is finished', async () => {
+    const { files } = await seedWork([
+      { label: 'Cap. 1', pages: 3 },
+      { label: 'Cap. 2', pages: 4 },
+      { label: 'Cap. 3', pages: 2 },
+    ]);
+    await openReader(files[0]!, 3);
+
+    press('End');
+    press('ArrowRight');
+    fireEvent.click(screen.getByRole('link', { name: READER_LABELS.readNext }));
+    expect(await screen.findByAltText(READER_LABELS.pageAlt(1, 4))).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: READER_LABELS.nextUp('Cap. 2') })).toBeNull();
+
+    press('End');
+    press('ArrowRight');
+    expect(
+      screen.getByRole('heading', { name: READER_LABELS.nextUp('Cap. 3') }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: READER_LABELS.readNext }));
+    expect(await screen.findByAltText(READER_LABELS.pageAlt(1, 2))).toBeInTheDocument();
+
+    press('End');
+    press('ArrowRight');
+    expect(screen.getByRole('heading', { name: READER_LABELS.finishedWork })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: READER_LABELS.readNext })).toBeNull();
+    expect(screen.getByRole('link', { name: READER_LABELS.backToWork })).toBeInTheDocument();
+  });
+
+  it('long strip: the card is rendered in the flow after the pages', async () => {
+    const { workId, files } = await seedWork([
+      { label: 'Cap. 1', pages: 3 },
+      { label: 'Cap. 2', pages: 2 },
+    ]);
+    await saveVisual(workId, { mode: 'longStrip' });
+    await openReader(files[0]!, 3);
+    await waitFor(() => expect(document.querySelector('[data-index="0"]')).not.toBeNull());
+
+    const card = screen.getByRole('heading', { name: READER_LABELS.nextUp('Cap. 2') });
+    const lastRenderedPage = [...document.querySelectorAll('[data-index]')].at(-1);
+    expect(lastRenderedPage).toBeDefined();
+    expect(
+      lastRenderedPage!.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    // Not focused by itself in the strip (only the single-page overlay takes focus).
+    expect(screen.getByRole('link', { name: READER_LABELS.readNext })).not.toHaveFocus();
+  });
+});
+
+describe('VisualReader states (AC 11)', () => {
+  it('shows a quiet busy stage, without text or spinner, while the file opens', async () => {
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+    vi.spyOn(store, 'get').mockImplementation(() => new Promise<File>(() => undefined));
+
+    renderAppNow(readerPath(files[0]!.id));
+    await waitFor(() => expect(document.querySelector('[data-background]')).not.toBeNull());
+
+    const stage = readerRoot();
+    expect(stage).toHaveAttribute('aria-busy', 'true');
+    expect(stage).toBeEmptyDOMElement();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+
+  it('missing blob: "Este arquivo não está mais neste aparelho." with "Voltar para a obra"', async () => {
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+    vi.spyOn(store, 'get').mockRejectedValue(new DOMException('gone', 'NotFoundError'));
+
+    await renderApp(readerPath(files[0]!.id));
+
+    expect(await screen.findByText(READER_LABELS.missingBlob)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: READER_LABELS.backToWork })).toHaveAttribute(
+      'href',
+      workPath(workId),
+    );
+    expect(screen.queryByRole('slider', { hidden: true })).toBeNull();
+  });
+
+  it('corrupt zip: "Não foi possível abrir este arquivo." with "Voltar para a obra"', async () => {
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+    await store.put(files[0]!.storageKey, new Blob([new Uint8Array(fakeImage(7, 200))]));
+
+    await renderApp(readerPath(files[0]!.id));
+
+    expect(await screen.findByText(READER_LABELS.cannotOpen)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: READER_LABELS.backToWork })).toHaveAttribute(
+      'href',
+      workPath(workId),
+    );
+  });
+
+  it('0-page zip: "Não foi possível abrir este arquivo." with "Voltar para a obra"', async () => {
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+    await store.put(
+      files[0]!.storageKey,
+      await makeZip([
+        { name: 'readme.txt', data: 'nothing to read here' },
+        { name: 'ComicInfo.xml', data: '<ComicInfo/>' },
+      ]),
+    );
+
+    await renderApp(readerPath(files[0]!.id));
+
+    expect(await screen.findByText(READER_LABELS.cannotOpen)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: READER_LABELS.backToWork })).toHaveAttribute(
+      'href',
+      workPath(workId),
+    );
+  });
+});
+
+describe('VisualReader keyboard and panels (AC 12)', () => {
+  it('C, S and ? open the files drawer, the settings sheet and the shortcuts overlay', async () => {
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+    await openReader(files[0]!, 3);
+
+    expect(press('c')).toBe(false);
+    expect(screen.getByRole('dialog', { name: READER_LABELS.files })).toBeInTheDocument();
+    press('Escape');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    press('s');
+    expect(screen.getByRole('dialog', { name: READER_LABELS.settings })).toBeInTheDocument();
+    press('Escape');
+
+    press('?');
+    expect(screen.getByRole('dialog', { name: READER_LABELS.shortcuts })).toBeInTheDocument();
+    press('Escape');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('while a panel is open only Esc is handled: pages do not turn and the HUD does not toggle', async () => {
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 4 }]);
+    await openReader(files[0]!, 4);
+    press('s');
+    expect(screen.getByRole('dialog', { name: READER_LABELS.settings })).toBeInTheDocument();
+
+    expect(press('ArrowRight')).toBe(true);
+    expect(press(' ')).toBe(true);
+    press('x');
+    press('c');
+    expect(currentPage()).toBe(1);
+    expect(hudIsVisible()).toBe(true);
+    expect(screen.queryByRole('dialog', { name: READER_LABELS.files })).toBeNull();
+
+    press('Escape');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    press('ArrowRight');
+    expect(currentPage()).toBe(2);
+  });
+
+  it('Esc closes the topmost thing (panel, then the end card) and then goes back to the work', async () => {
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 2 }]);
+    const router = await openReader(files[0]!, 2);
+
+    press('End');
+    press('ArrowRight');
+    expect(screen.getByRole('heading', { name: READER_LABELS.finishedWork })).toBeInTheDocument();
+    press('c');
+    expect(screen.getByRole('dialog', { name: READER_LABELS.files })).toBeInTheDocument();
+
+    press('Escape'); // the panel first
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('heading', { name: READER_LABELS.finishedWork })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(readerPath(files[0]!.id));
+
+    press('Escape'); // then the end card
+    expect(screen.queryByRole('heading', { name: READER_LABELS.finishedWork })).toBeNull();
+    expect(router.state.location.pathname).toBe(readerPath(files[0]!.id));
+
+    press('Escape'); // then back to the work
+    await waitFor(() => expect(router.state.location.pathname).toBe(workPath(workId)));
+  });
+
+  it('X toggles the HUD, and letters are ignored while a text field has focus', async () => {
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+    await openReader(files[0]!, 3);
+    expect(hudIsVisible()).toBe(true);
+
+    press('x');
+    expect(hudIsVisible()).toBe(false);
+    press('x');
+    expect(hudIsVisible()).toBe(true);
+
+    const field = document.createElement('input');
+    field.type = 'text';
+    document.body.append(field);
+    field.focus();
+    for (const key of ['x', 'c', 's', 'f', '?']) {
+      expect(fireEvent.keyDown(field, { key })).toBe(true);
+    }
+    expect(hudIsVisible()).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    field.remove();
+  });
+
+  it('F toggles the fullscreen when it is enabled, and the control follows fullscreenchange', async () => {
+    const requestFullscreen = vi.fn(() => Promise.resolve());
+    const exitFullscreen = vi.fn(() => Promise.resolve());
+    let fullscreenElement: Element | null = null;
+    Object.defineProperty(document, 'fullscreenEnabled', { value: true, configurable: true });
+    Object.defineProperty(document, 'fullscreenElement', {
+      get: () => fullscreenElement,
+      configurable: true,
+    });
+    Object.defineProperty(document, 'exitFullscreen', {
+      value: exitFullscreen,
+      configurable: true,
+    });
+    Object.defineProperty(document.documentElement, 'requestFullscreen', {
+      value: requestFullscreen,
+      configurable: true,
+    });
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+    await openReader(files[0]!, 3);
+
+    press('f');
+    expect(requestFullscreen).toHaveBeenCalledTimes(1);
+
+    fullscreenElement = document.documentElement;
+    act(() => {
+      document.dispatchEvent(new Event('fullscreenchange'));
+    });
+    const exit = await screen.findByRole('button', { name: READER_LABELS.exitFullscreen });
+    fireEvent.click(exit);
+    expect(exitFullscreen).toHaveBeenCalledTimes(1);
+
+    fullscreenElement = null;
+    act(() => {
+      document.dispatchEvent(new Event('fullscreenchange'));
+    });
+    expect(
+      await screen.findByRole('button', { name: READER_LABELS.fullscreen }),
+    ).toBeInTheDocument();
+  });
+
+  it('swallows a refused fullscreen request quietly', async () => {
+    const requestFullscreen = vi.fn(() => Promise.reject(new TypeError('not allowed')));
+    Object.defineProperty(document, 'fullscreenEnabled', { value: true, configurable: true });
+    Object.defineProperty(document.documentElement, 'requestFullscreen', {
+      value: requestFullscreen,
+      configurable: true,
+    });
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+    await openReader(files[0]!, 3);
+
+    press('f');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(requestFullscreen).toHaveBeenCalledTimes(1);
+    expect(currentPage()).toBe(1);
+  });
+
+  it('hides the fullscreen control and ignores F when the Fullscreen API is not enabled', async () => {
+    const requestFullscreen = vi.fn(() => Promise.resolve());
+    Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true });
+    Object.defineProperty(document.documentElement, 'requestFullscreen', {
+      value: requestFullscreen,
+      configurable: true,
+    });
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+    await openReader(files[0]!, 3);
+
+    expect(screen.queryByRole('button', { name: READER_LABELS.fullscreen })).toBeNull();
+    press('f');
+    expect(requestFullscreen).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['default', styles.bgDefault],
+    ['oled', styles.bgOled],
+    ['white', styles.bgWhite],
+  ] as const)(
+    'paints the %s stage background on the reader root',
+    async (background, className) => {
+      const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+      if (background !== 'default') await saveVisual(workId, { background });
+      await openReader(files[0]!, 3);
+
+      const root = readerRoot();
+      expect(root).toHaveAttribute('data-background', background);
+      expect(root.className).toContain(className);
+      for (const other of [styles.bgDefault, styles.bgOled, styles.bgWhite]) {
+        if (other !== className) expect(root.className).not.toContain(other);
+      }
+    },
+  );
+
+  it('updates the stage background live when the setting changes', async () => {
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+    await openReader(files[0]!, 3);
+    expect(readerRoot()).toHaveAttribute('data-background', 'default');
+
+    await saveVisual(workId, { background: 'white' });
+    await waitFor(() => expect(readerRoot()).toHaveAttribute('data-background', 'white'));
+    await saveVisual(workId, { background: 'oled' });
+    await waitFor(() => expect(readerRoot()).toHaveAttribute('data-background', 'oled'));
+    expect(currentPage()).toBe(1);
+  });
+});

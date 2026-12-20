@@ -7,7 +7,7 @@ import { AppLayout } from './app-layout';
 import { HistoryPage } from './pages/history-page';
 import { NewPage } from './pages/new-page';
 import { NotFoundPage } from './pages/not-found-page';
-import { ReaderPage } from './pages/reader-page';
+import { ReaderRoute } from '../features/reader/reader-route';
 import { WorkPage } from '../features/work/work-page';
 import { ReaderLayout } from './reader-layout';
 import { ROUTES } from './routes';
@@ -28,7 +28,7 @@ export const routes: RouteObject[] = [
   },
   {
     element: <ReaderLayout />,
-    children: [{ path: ROUTES.reader, element: <ReaderPage /> }],
+    children: [{ path: ROUTES.reader, element: <ReaderRoute /> }],
   },
 ];
 

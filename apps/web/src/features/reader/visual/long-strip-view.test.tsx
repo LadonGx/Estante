@@ -1,0 +1,592 @@
+import { createRef } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { READER_LABELS } from '../../../constants/labels';
+import { estimateDefaultPageHeight } from './long-strip-metrics';
+import { LongStripView } from './long-strip-view';
+import type { LongStripHandle, PageSource } from './types';
+
+function makeFakeSource(
+  total: number,
+  options?: {
+    failPages?: ReadonlySet<number>;
+    pendingPages?: ReadonlySet<number>;
+  },
+): {
+  source: PageSource;
+  loadedPages: number[];
+} {
+  const loadedPages: number[] = [];
+  const source: PageSource = {
+    total,
+    load(pageIndex: number, signal: AbortSignal): Promise<Blob> {
+      loadedPages.push(pageIndex);
+      if (options?.pendingPages?.has(pageIndex)) {
+        return new Promise<Blob>((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        });
+      }
+      if (options?.failPages?.has(pageIndex)) {
+        return Promise.reject(new Error(`Failed to decode page ${pageIndex}`));
+      }
+      return Promise.resolve(new Blob([`page-${pageIndex}`], { type: 'image/png' }));
+    },
+  };
+  return { source, loadedPages };
+}
+
+function setWindowMetrics(opts: {
+  innerWidth?: number;
+  innerHeight?: number;
+  scrollY?: number;
+  scrollHeight?: number;
+}): void {
+  if (opts.innerWidth !== undefined) {
+    Object.defineProperty(window, 'innerWidth', { value: opts.innerWidth, configurable: true });
+  }
+  if (opts.innerHeight !== undefined) {
+    Object.defineProperty(window, 'innerHeight', { value: opts.innerHeight, configurable: true });
+  }
+  if (opts.scrollY !== undefined) {
+    Object.defineProperty(window, 'scrollY', { value: opts.scrollY, configurable: true });
+  }
+  if (opts.scrollHeight !== undefined) {
+    Object.defineProperty(document.documentElement, 'scrollHeight', {
+      value: opts.scrollHeight,
+      configurable: true,
+    });
+  }
+}
+
+describe('LongStripView', () => {
+  const originalScrollTo = window.scrollTo;
+  const originalRaf = window.requestAnimationFrame;
+  const originalCancelRaf = window.cancelAnimationFrame;
+  const originalCreateObjectURL = URL.createObjectURL;
+  const originalRevokeObjectURL = URL.revokeObjectURL;
+
+  let createdUrls: string[];
+  let revokedUrls: string[];
+  let scrollToSpy: ReturnType<typeof vi.fn>;
+  let rafCallbacks: Map<number, FrameRequestCallback>;
+  let nextRafId: number;
+
+  function flushRaf(): void {
+    const pending = Array.from(rafCallbacks.values());
+    rafCallbacks.clear();
+    for (const cb of pending) {
+      cb(16);
+    }
+  }
+
+  beforeEach(() => {
+    createdUrls = [];
+    revokedUrls = [];
+    let urlCounter = 0;
+    URL.createObjectURL = vi.fn(() => {
+      const url = `blob:estante-test-${++urlCounter}`;
+      createdUrls.push(url);
+      return url;
+    });
+    URL.revokeObjectURL = vi.fn((url: string) => {
+      revokedUrls.push(url);
+    });
+
+    scrollToSpy = vi.fn((arg?: ScrollToOptions | number, y?: number) => {
+      const top = typeof arg === 'number' ? (y ?? 0) : (arg?.top ?? 0);
+      Object.defineProperty(window, 'scrollY', { value: top, configurable: true });
+    });
+    window.scrollTo = scrollToSpy as unknown as typeof window.scrollTo;
+
+    rafCallbacks = new Map();
+    nextRafId = 1;
+    window.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      const id = nextRafId++;
+      rafCallbacks.set(id, cb);
+      return id;
+    });
+    window.cancelAnimationFrame = vi.fn((id: number) => {
+      rafCallbacks.delete(id);
+    });
+
+    setWindowMetrics({
+      innerWidth: 1200,
+      innerHeight: 800,
+      scrollY: 0,
+      scrollHeight: 0,
+    });
+  });
+
+  afterEach(() => {
+    window.scrollTo = originalScrollTo;
+    window.requestAnimationFrame = originalRaf;
+    window.cancelAnimationFrame = originalCancelRaf;
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+  });
+
+  it('mounts only a bounded window of pages over 300 pages and revokes all object URLs on unmount', async () => {
+    const { source } = makeFakeSource(300);
+
+    const { unmount } = render(
+      <LongStripView
+        source={source}
+        total={300}
+        initialPageIndex={0}
+        fit="screen"
+        onPageChange={vi.fn()}
+        onToggleHud={vi.fn()}
+        endCard={<div>Fim</div>}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByAltText(READER_LABELS.pageAlt(1, 300))).toBeInTheDocument();
+    });
+
+    const mountedImages = screen.getAllByRole('img');
+    // Bounded mounting: viewport + ~2 viewports overscan is only a handful of pages out of 300.
+    expect(mountedImages.length).toBeGreaterThan(0);
+    expect(mountedImages.length).toBeLessThan(15);
+    expect(createdUrls.length).toBe(mountedImages.length);
+
+    unmount();
+
+    expect(revokedUrls).toHaveLength(createdUrls.length);
+    for (const url of createdUrls) {
+      expect(revokedUrls).toContain(url);
+    }
+  });
+
+  it('revokes object URLs of pages that leave the virtualized window when jumping far ahead', async () => {
+    const { source } = makeFakeSource(300);
+    const handleRef = createRef<LongStripHandle>();
+    const estimatedHeight = estimateDefaultPageHeight(900);
+    setWindowMetrics({ scrollHeight: 300 * estimatedHeight + 400 });
+
+    render(
+      <LongStripView
+        ref={handleRef}
+        source={source}
+        total={300}
+        initialPageIndex={0}
+        fit="screen"
+        onPageChange={vi.fn()}
+        onToggleHud={vi.fn()}
+        endCard={<div>Fim</div>}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByAltText(READER_LABELS.pageAlt(1, 300))).toBeInTheDocument();
+    });
+
+    const initialUrls = [...createdUrls];
+    expect(initialUrls.length).toBeGreaterThan(0);
+
+    act(() => {
+      handleRef.current?.scrollToPage(150);
+      window.dispatchEvent(new Event('scroll'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByAltText(READER_LABELS.pageAlt(151, 300))).toBeInTheDocument();
+    });
+
+    expect(screen.queryByAltText(READER_LABELS.pageAlt(1, 300))).not.toBeInTheDocument();
+    for (const url of initialUrls) {
+      expect(revokedUrls).toContain(url);
+    }
+  });
+
+  it('scrolls to initialPageIndex with align=start on mount before any onPageChange and supports scrollToPage(150)', () => {
+    const { source } = makeFakeSource(200);
+    const onPageChange = vi.fn();
+    const handleRef = createRef<LongStripHandle>();
+    const estimatedHeight = estimateDefaultPageHeight(900);
+    setWindowMetrics({ scrollHeight: 200 * estimatedHeight + 400 });
+
+    render(
+      <LongStripView
+        ref={handleRef}
+        source={source}
+        total={200}
+        initialPageIndex={12}
+        fit="screen"
+        onPageChange={onPageChange}
+        onToggleHud={vi.fn()}
+        endCard={<div>Fim</div>}
+      />,
+    );
+
+    // Initial mount scrolled directly to page 12 (start alignment) and never reported page 0 first.
+    expect(scrollToSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ top: 12 * estimatedHeight }),
+    );
+    expect(onPageChange).not.toHaveBeenCalled();
+
+    scrollToSpy.mockClear();
+
+    // Imperative jump to page 150 lands at page 150's exact offset.
+    act(() => {
+      handleRef.current?.scrollToPage(150);
+    });
+    expect(scrollToSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ top: 150 * estimatedHeight }),
+    );
+
+    // After the scroll event settles, onPageChange fires once with 150.
+    setWindowMetrics({
+      scrollY: 150 * estimatedHeight,
+      scrollHeight: 200 * estimatedHeight + 400,
+    });
+    act(() => {
+      window.dispatchEvent(new Event('scroll'));
+      flushRaf();
+    });
+    expect(onPageChange).toHaveBeenCalledTimes(1);
+    expect(onPageChange).toHaveBeenCalledWith(150);
+
+    // Another scroll frame still centered on page 150 does not re-emit onPageChange.
+    act(() => {
+      window.dispatchEvent(new Event('scroll'));
+      flushRaf();
+    });
+    expect(onPageChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the last page when scrolled within 2 px of the bottom of the document', () => {
+    const { source } = makeFakeSource(5);
+    const onPageChange = vi.fn();
+    const estimatedHeight = estimateDefaultPageHeight(900);
+    const totalHeight = 5 * estimatedHeight;
+
+    render(
+      <LongStripView
+        source={source}
+        total={5}
+        initialPageIndex={0}
+        fit="screen"
+        onPageChange={onPageChange}
+        onToggleHud={vi.fn()}
+        endCard={<div>Fim</div>}
+      />,
+    );
+
+    setWindowMetrics({
+      scrollY: totalHeight - 800 - 2,
+      scrollHeight: totalHeight,
+    });
+    act(() => {
+      window.dispatchEvent(new Event('scroll'));
+      flushRaf();
+    });
+
+    expect(onPageChange).toHaveBeenCalledWith(4);
+  });
+
+  it('toggles HUD on tap anywhere (including sides), ignores drags, scrolls, and clicks on end card controls', async () => {
+    const { source } = makeFakeSource(3);
+    const onToggleHud = vi.fn();
+    const onPageChange = vi.fn();
+
+    const { container } = render(
+      <LongStripView
+        source={source}
+        total={3}
+        initialPageIndex={0}
+        fit="screen"
+        onPageChange={onPageChange}
+        onToggleHud={onToggleHud}
+        endCard={
+          <div>
+            <a href="/obra/1">{READER_LABELS.backToWork}</a>
+            <button type="button">{READER_LABELS.readNext}</button>
+          </div>
+        }
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByAltText(READER_LABELS.pageAlt(1, 3))).toBeInTheDocument();
+    });
+
+    const stage = container.firstElementChild as HTMLElement;
+
+    // Tap near left edge -> toggles HUD only, never turns page
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 20, clientY: 300, button: 0 });
+    fireEvent.pointerUp(stage, { pointerId: 1, clientX: 24, clientY: 303, button: 0 });
+    expect(onToggleHud).toHaveBeenCalledTimes(1);
+
+    // Tap near right edge -> toggles HUD only
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 1180, clientY: 300, button: 0 });
+    fireEvent.pointerUp(stage, { pointerId: 1, clientX: 1180, clientY: 300, button: 0 });
+    expect(onToggleHud).toHaveBeenCalledTimes(2);
+    expect(onPageChange).not.toHaveBeenCalled();
+
+    // Drag >= 10 px -> does NOT toggle HUD
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 300, clientY: 300, button: 0 });
+    fireEvent.pointerUp(stage, { pointerId: 1, clientX: 300, clientY: 315, button: 0 });
+    expect(onToggleHud).toHaveBeenCalledTimes(2);
+
+    // Scroll between pointerDown and pointerUp -> does NOT toggle HUD
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 300, clientY: 300, button: 0 });
+    act(() => {
+      window.dispatchEvent(new Event('scroll'));
+    });
+    fireEvent.pointerUp(stage, { pointerId: 1, clientX: 300, clientY: 300, button: 0 });
+    expect(onToggleHud).toHaveBeenCalledTimes(2);
+
+    // Click on link or button inside end card -> does NOT toggle HUD
+    const link = screen.getByRole('link', { name: READER_LABELS.backToWork });
+    fireEvent.pointerDown(link, { pointerId: 1, clientX: 400, clientY: 700, button: 0 });
+    fireEvent.pointerUp(link, { pointerId: 1, clientX: 400, clientY: 700, button: 0 });
+
+    const button = screen.getByRole('button', { name: READER_LABELS.readNext });
+    fireEvent.pointerDown(button, { pointerId: 1, clientX: 500, clientY: 700, button: 0 });
+    fireEvent.pointerUp(button, { pointerId: 1, clientX: 500, clientY: 700, button: 0 });
+
+    expect(onToggleHud).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps estimated height for pending placeholders and shows failure copy for failed pages', async () => {
+    const { source } = makeFakeSource(3, {
+      pendingPages: new Set([0]),
+      failPages: new Set([1]),
+    });
+    const expectedHeight = `${estimateDefaultPageHeight(900)}px`;
+
+    const { container } = render(
+      <LongStripView
+        source={source}
+        total={3}
+        initialPageIndex={0}
+        fit="screen"
+        onPageChange={vi.fn()}
+        onToggleHud={vi.fn()}
+        endCard={<div>Fim</div>}
+      />,
+    );
+
+    // Page 0 stays empty with estimated height while loading (no spinner).
+    const page0 = container.querySelector('[data-index="0"]') as HTMLElement;
+    expect(page0).not.toBeNull();
+    expect(page0.style.height).toBe(expectedHeight);
+    expect(page0.textContent).toBe('');
+
+    // Page 1 failed extraction -> renders pageFailed copy inside an estimated-height box.
+    await waitFor(() => {
+      expect(screen.getByText(READER_LABELS.pageFailed)).toBeInTheDocument();
+    });
+    const page1 = container.querySelector('[data-index="1"]') as HTMLElement;
+    expect(page1.style.height).toBe(expectedHeight);
+
+    // Page 2 loaded blob URL, then <img> error fires -> also renders pageFailed copy.
+    const page2Img = await screen.findByAltText(READER_LABELS.pageAlt(3, 3));
+    fireEvent.error(page2Img);
+    expect(screen.getAllByText(READER_LABELS.pageFailed)).toHaveLength(2);
+  });
+
+  it('renders the end card in the flow after the virtualized pages', () => {
+    const { source } = makeFakeSource(3);
+
+    const { container } = render(
+      <LongStripView
+        source={source}
+        total={3}
+        initialPageIndex={0}
+        fit="screen"
+        onPageChange={vi.fn()}
+        onToggleHud={vi.fn()}
+        endCard={<section data-testid="end-card">Próximo: Capítulo 2</section>}
+      />,
+    );
+
+    const pageItem = container.querySelector('[data-index="0"]') as HTMLElement;
+    const endCard = screen.getByTestId('end-card');
+    expect(pageItem).not.toBeNull();
+    expect(endCard).toBeInTheDocument();
+
+    // End card is not a virtual page (no data-index) and follows the virtual list in DOM order.
+    expect(endCard.closest('[data-index]')).toBeNull();
+    expect(pageItem.compareDocumentPosition(endCard) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(
+      0,
+    );
+  });
+
+  it('never calls preventDefault on native scroll keys', () => {
+    const { source } = makeFakeSource(10);
+    const { container } = render(
+      <LongStripView
+        source={source}
+        total={10}
+        initialPageIndex={0}
+        fit="screen"
+        onPageChange={vi.fn()}
+        onToggleHud={vi.fn()}
+        endCard={<div>Fim</div>}
+      />,
+    );
+
+    const stage = container.firstElementChild as HTMLElement;
+    for (const key of ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', ' ']) {
+      const windowEvent = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      window.dispatchEvent(windowEvent);
+      expect(windowEvent.defaultPrevented).toBe(false);
+
+      const stageEvent = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      stage.dispatchEvent(stageEvent);
+      expect(stageEvent.defaultPrevented).toBe(false);
+    }
+  });
+
+  it('recalculates estimated heights when fit switches between screen and width', () => {
+    const { source } = makeFakeSource(10);
+    const { container, rerender } = render(
+      <LongStripView
+        source={source}
+        total={10}
+        initialPageIndex={0}
+        fit="screen"
+        onPageChange={vi.fn()}
+        onToggleHud={vi.fn()}
+        endCard={<div>Fim</div>}
+      />,
+    );
+
+    const screenHeight = `${estimateDefaultPageHeight(900)}px`;
+    const widthHeight = `${estimateDefaultPageHeight(1200)}px`;
+
+    const page0Before = container.querySelector('[data-index="0"]') as HTMLElement;
+    expect(page0Before.style.height).toBe(screenHeight);
+
+    rerender(
+      <LongStripView
+        source={source}
+        total={10}
+        initialPageIndex={0}
+        fit="width"
+        onPageChange={vi.fn()}
+        onToggleHud={vi.fn()}
+        endCard={<div>Fim</div>}
+      />,
+    );
+
+    const page0After = container.querySelector('[data-index="0"]') as HTMLElement;
+    expect(page0After.style.height).toBe(widthHeight);
+  });
+
+  it('scrolls back to the current page when the column width changes (fit switch), not on mount', () => {
+    // The exact landing offset is proven in a real browser (feature report): jsdom has no layout
+    // and react-virtual's own scroll anchoring makes absolute offsets meaningless here.
+    const { source } = makeFakeSource(200);
+    const onPageChange = vi.fn();
+    setWindowMetrics({ scrollHeight: 200 * estimateDefaultPageHeight(1200) + 400 });
+    const props = {
+      source,
+      total: 200,
+      initialPageIndex: 100,
+      onPageChange,
+      onToggleHud: vi.fn(),
+      endCard: <div>Fim</div>,
+    };
+    const { rerender } = render(<LongStripView {...props} fit="screen" />);
+    // Mount: the initial jump to page 100.
+    expect(scrollToSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ top: 100 * estimateDefaultPageHeight(900) }),
+    );
+    scrollToSpy.mockClear();
+
+    rerender(<LongStripView {...props} fit="screen" />);
+    expect(scrollToSpy).not.toHaveBeenCalled();
+
+    rerender(<LongStripView {...props} fit="width" />);
+    expect(scrollToSpy).toHaveBeenCalled();
+    expect(onPageChange).not.toHaveBeenCalled();
+  });
+
+  it('reuses measured page height after unmount/remount and clears it on width change', async () => {
+    const { source } = makeFakeSource(200);
+    const handleRef = createRef<LongStripHandle>();
+    const estimatedHeight = estimateDefaultPageHeight(900);
+    setWindowMetrics({ scrollHeight: 200 * estimatedHeight + 400 });
+
+    const { container, rerender } = render(
+      <LongStripView
+        ref={handleRef}
+        source={source}
+        total={200}
+        initialPageIndex={0}
+        fit="screen"
+        onPageChange={vi.fn()}
+        onToggleHud={vi.fn()}
+        endCard={<div>Fim</div>}
+      />,
+    );
+
+    const img0 = await screen.findByAltText(READER_LABELS.pageAlt(1, 200));
+    const page0 = container.querySelector('[data-index="0"]') as HTMLElement;
+    vi.spyOn(page0, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 900,
+      bottom: 1600,
+      width: 900,
+      height: 1600,
+      toJSON: () => ({}),
+    });
+
+    fireEvent.load(img0);
+
+    // Page 1 shifts to 1600px (measured height of page 0, not 1260px default).
+    await waitFor(() => {
+      const page1 = container.querySelector('[data-index="1"]') as HTMLElement;
+      expect(page1.style.transform).toBe('translateY(1600px)');
+    });
+
+    // Jump to page 150 (unmounts page 0) -> offset accounts for page 0's measured 1600px.
+    scrollToSpy.mockClear();
+    act(() => {
+      handleRef.current?.scrollToPage(150);
+      window.dispatchEvent(new Event('scroll'));
+    });
+    expect(scrollToSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ top: 1600 + 149 * estimatedHeight }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByAltText(READER_LABELS.pageAlt(1, 200))).not.toBeInTheDocument();
+    });
+
+    // Jump back to page 0: remounted placeholder keeps the 1600px height from the height map.
+    act(() => {
+      handleRef.current?.scrollToPage(0);
+      window.dispatchEvent(new Event('scroll'));
+    });
+    await waitFor(() => {
+      const remountedPage0 = container.querySelector('[data-index="0"]') as HTMLElement | null;
+      expect(remountedPage0).not.toBeNull();
+      expect(remountedPage0?.style.height).toBe('1600px');
+    });
+
+    // Switching fit changes column width -> clears the measured height map -> uses new 5:7 estimate.
+    rerender(
+      <LongStripView
+        ref={handleRef}
+        source={source}
+        total={200}
+        initialPageIndex={0}
+        fit="width"
+        onPageChange={vi.fn()}
+        onToggleHud={vi.fn()}
+        endCard={<div>Fim</div>}
+      />,
+    );
+    const widthEstimate = `${estimateDefaultPageHeight(1200)}px`;
+    const resizedPage0 = container.querySelector('[data-index="0"]') as HTMLElement;
+    expect(resizedPage0.style.height).toBe(widthEstimate);
+  });
+});
