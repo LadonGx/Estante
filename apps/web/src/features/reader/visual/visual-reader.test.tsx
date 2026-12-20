@@ -149,6 +149,17 @@ async function saveVisual(workId: string, patch: Partial<VisualSettings>): Promi
   });
 }
 
+/**
+ * Runs the passive effects React still has pending. A settings write makes the live query re-render
+ * the reader outside `act`, and the DOM appearing does not mean its effects ran yet: the strip's
+ * scroll listener and the single view's page loads are registered by those effects.
+ */
+async function flushEffects(): Promise<void> {
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
 async function openReader(file: WorkFile, totalPages: number): Promise<Router> {
   const router = await renderApp(readerPath(file.id));
   const slider = await screen.findByRole('slider', { hidden: true });
@@ -296,6 +307,7 @@ describe('VisualReader mode switch (AC 6)', () => {
     scrollToSpy.mockClear();
     await saveVisual(workId, { mode: 'longStrip' });
     await waitFor(() => expect(document.querySelector('[data-index="2"]')).not.toBeNull());
+    await flushEffects(); // the strip's scroll listener is registered by a passive effect
     expect(scrollToSpy).toHaveBeenCalledWith(expect.objectContaining({ top: 2 * pageHeight }));
     expect(currentPage()).toBe(3);
 
@@ -309,6 +321,8 @@ describe('VisualReader mode switch (AC 6)', () => {
 
     // Long strip → single: the page shown is the one the strip reached.
     await saveVisual(workId, { mode: 'single' });
+    await waitFor(() => expect(document.querySelector('[data-index]')).toBeNull());
+    await flushEffects(); // the single view loads its pages from passive effects
     expect(await screen.findByAltText(READER_LABELS.pageAlt(4, 5))).toBeInTheDocument();
     expect(currentPage()).toBe(4);
   });
