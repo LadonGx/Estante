@@ -576,4 +576,36 @@ describe('ReaderHud — hidden HUD state', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: READER_LABELS.done }));
     expect(onPanelChange).toHaveBeenCalledWith('none');
   });
+
+  it('moves the focus out of a chip when the HUD hides', () => {
+    const session = makeSession();
+    const props: ReaderHudProps = {
+      visible: true,
+      session,
+      pageIndex: 13,
+      total: 32,
+      onPageChange: vi.fn(),
+      panel: 'none',
+      onPanelChange: vi.fn(),
+      isFullscreen: false,
+      onToggleFullscreen: vi.fn(),
+    };
+    const { rerender } = render(
+      <MemoryRouter>
+        <ReaderHud {...props} />
+      </MemoryRouter>,
+    );
+    const slider = screen.getByRole('slider');
+    slider.focus();
+    expect(slider).toHaveFocus();
+
+    rerender(
+      <MemoryRouter>
+        <ReaderHud {...props} visible={false} />
+      </MemoryRouter>,
+    );
+
+    expect(slider).not.toHaveFocus();
+    expect(screen.getByTestId('reader-hud-chips').contains(document.activeElement)).toBe(false);
+  });
 });

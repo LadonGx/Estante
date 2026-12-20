@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import type { ReactElement } from 'react';
 import { DESKTOP_QUERY, useMediaQuery } from '../../../../app/use-media-query';
 import type { ReaderSession } from '../../../../data/repos';
@@ -35,6 +36,14 @@ export function ReaderHud({
   onToggleFullscreen,
 }: ReaderHudProps): ReactElement {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
+  const chipsRef = useRef<HTMLDivElement>(null);
+
+  // Hiding makes the chips inert: a control inside them must not keep the focus.
+  useLayoutEffect(() => {
+    if (visible) return;
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && chipsRef.current?.contains(focused)) focused.blur();
+  }, [visible]);
   const closePanel = (): void => onPanelChange('none');
 
   const chipsClassName = visible ? styles.chipsLayer : `${styles.chipsLayer} ${styles.chipsHidden}`;
@@ -42,6 +51,7 @@ export function ReaderHud({
   return (
     <>
       <div
+        ref={chipsRef}
         className={chipsClassName}
         inert={!visible}
         aria-hidden={!visible}
