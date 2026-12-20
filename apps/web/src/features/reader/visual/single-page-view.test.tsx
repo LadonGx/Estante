@@ -1,0 +1,384 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SinglePageView, type SinglePageViewProps } from './single-page-view';
+import type { PageSource, ReaderAction } from './types';
+import styles from './single-page-view.module.css';
+
+type Action = Exclude<ReaderAction, null>;
+
+const STAGE_WIDTH = 300;
+const STAGE_HEIGHT = 600;
+
+const pageUrls = new WeakMap<Blob, string>();
+
+class FakeSource implements PageSource {
+  readonly total: number;
+  readonly calls: number[] = [];
+  /** When true, loads stay pending until aborted. */
+  hold = false;
+  private readonly failing = new Set<number>();
+
+  constructor(total = 10) {
+    this.total = total;
+  }
+
+  fail(pageIndex: number): void {
+    this.failing.add(pageIndex);
+  }
+
+  load(pageIndex: number, signal: AbortSignal): Promise<Blob> {
+    this.calls.push(pageIndex);
+    return new Promise<Blob>((resolve, reject) => {
+      const settle = (): void => {
+        if (this.failing.has(pageIndex)) {
+          reject(new Error(`Page ${pageIndex} failed`));
+          return;
+        }
+        const blob = new Blob([`page-${pageIndex}`]);
+        pageUrls.set(blob, `blob:page-${pageIndex + 1}`);
+        resolve(blob);
+      };
+      const abort = (): void => {
+        reject(new DOMException('Aborted', 'AbortError'));
+      };
+      if (signal.aborted) {
+        abort();
+        return;
+      }
+      signal.addEventListener('abort', abort, { once: true });
+      if (!this.hold) settle();
+    });
+  }
+}
+
+let originalCreateObjectURL: PropertyDescriptor | undefined;
+let originalRevokeObjectURL: PropertyDescriptor | undefined;
+let scrollTo: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+  originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+  Object.defineProperty(URL, 'createObjectURL', {
+    configurable: true,
+    writable: true,
+    value: vi.fn((blob: Blob) => pageUrls.get(blob) ?? 'blob:unknown'),
+  });
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    configurable: true,
+    writable: true,
+    value: vi.fn(),
+  });
+  scrollTo = vi.fn();
+  vi.stubGlobal('scrollTo', scrollTo);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  if (originalCreateObjectURL !== undefined) {
+    Object.defineProperty(URL, 'createObjectURL', originalCreateObjectURL);
+  } else {
+    Reflect.deleteProperty(URL, 'createObjectURL');
+  }
+  if (originalRevokeObjectURL !== undefined) {
+    Object.defineProperty(URL, 'revokeObjectURL', originalRevokeObjectURL);
+  } else {
+    Reflect.deleteProperty(URL, 'revokeObjectURL');
+  }
+  vi.restoreAllMocks();
+});
+
+function renderView(overrides: Partial<SinglePageViewProps> = {}) {
+  const onAction = vi.fn<(action: Action) => void>();
+  const props: SinglePageViewProps = {
+    source: new FakeSource(),
+    total: 10,
+    pageIndex: 0,
+    fit: 'screen',
+    direction: 'ltr',
+    onAction,
+    ...overrides,
+  };
+  const view = render(<SinglePageView {...props} />);
+  const stage = view.container.firstElementChild as HTMLElement;
+  vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue({
+    x: 0,
+    y: 0,
+    top: 0,
+    left: 0,
+    right: STAGE_WIDTH,
+    bottom: STAGE_HEIGHT,
+    width: STAGE_WIDTH,
+    height: STAGE_HEIGHT,
+    toJSON: () => ({}),
+  });
+  const rerenderWith = (next: Partial<SinglePageViewProps>): void => {
+    view.rerender(<SinglePageView {...props} {...next} />);
+  };
+  return { ...view, onAction, stage, props, rerenderWith };
+}
+
+const POINTER = { pointerId: 1, button: 0 } as const;
+
+function tap(stage: HTMLElement, clientX: number, moveX = 0, pointerType = 'mouse'): void {
+  fireEvent.pointerDown(stage, {
+    ...POINTER,
+    pointerType,
+    clientX,
+    clientY: STAGE_HEIGHT / 2,
+  });
+  fireEvent.pointerUp(stage, {
+    ...POINTER,
+    pointerType,
+    clientX: clientX + moveX,
+    clientY: STAGE_HEIGHT / 2,
+  });
+}
+
+function drag(
+  stage: HTMLElement,
+  from: [number, number],
+  to: [number, number],
+  pointerType = 'touch',
+): void {
+  fireEvent.pointerDown(stage, {
+    ...POINTER,
+    pointerType,
+    clientX: from[0],
+    clientY: from[1],
+  });
+  fireEvent.pointerUp(stage, {
+    ...POINTER,
+    pointerType,
+    clientX: to[0],
+    clientY: to[1],
+  });
+}
+
+describe('SinglePageView fit', () => {
+  it('fits the whole page to the screen in screen fit', async () => {
+    const { stage } = renderView({ fit: 'screen' });
+
+    expect(stage.className).toContain(styles.stage);
+    expect(stage.className).toContain(styles.screen);
+    expect(stage.className).not.toContain(styles.width);
+
+    const image = await screen.findByRole('img', { name: 'Página 1 de 10' });
+    expect(image.className).toContain(styles.image);
+    expect(image.className).toContain(styles.screenImage);
+    expect(image.className).not.toContain(styles.widthImage);
+  });
+
+  it('fits the page to the viewport width in width fit', async () => {
+    const { stage } = renderView({ fit: 'width' });
+
+    expect(stage.className).toContain(styles.stage);
+    expect(stage.className).toContain(styles.width);
+    expect(stage.className).not.toContain(styles.screen);
+
+    const image = await screen.findByRole('img', { name: 'Página 1 de 10' });
+    expect(image.className).toContain(styles.image);
+    expect(image.className).toContain(styles.widthImage);
+    expect(image.className).not.toContain(styles.screenImage);
+  });
+});
+
+describe('SinglePageView object URL window', () => {
+  it('loads the current page, the next 2 and the previous 1 (clamped)', async () => {
+    const source = new FakeSource();
+    const { rerenderWith } = renderView({ source, pageIndex: 0 });
+    expect(source.calls).toEqual([0, 1, 2]);
+    await screen.findByRole('img', { name: 'Página 1 de 10' });
+
+    rerenderWith({ pageIndex: 5 });
+    expect(source.calls).toEqual([0, 1, 2, 4, 5, 6, 7]);
+    await screen.findByRole('img', { name: 'Página 6 de 10' });
+
+    rerenderWith({ pageIndex: 6 });
+    expect(source.calls).toEqual([0, 1, 2, 4, 5, 6, 7, 8]);
+    await screen.findByRole('img', { name: 'Página 7 de 10' });
+
+    rerenderWith({ pageIndex: 9 });
+    expect(source.calls).toEqual([0, 1, 2, 4, 5, 6, 7, 8, 9]);
+    await screen.findByRole('img', { name: 'Página 10 de 10' });
+  });
+
+  it('shows only the current page and keeps the other window pages hidden', async () => {
+    renderView({ pageIndex: 5 });
+
+    const image = await screen.findByRole('img', { name: 'Página 6 de 10' });
+    expect(image).toHaveAttribute('src', 'blob:page-6');
+    expect(image).not.toHaveAttribute('hidden');
+
+    await waitFor(() => {
+      expect(document.querySelectorAll('img')).toHaveLength(4);
+    });
+
+    const images = Array.from(document.querySelectorAll('img'));
+    expect(images.map((img) => img.getAttribute('src'))).toEqual([
+      'blob:page-5',
+      'blob:page-6',
+      'blob:page-7',
+      'blob:page-8',
+    ]);
+    for (const img of images) {
+      if (img === image) continue;
+      expect(img).toHaveAttribute('hidden');
+      expect(img).toHaveAttribute('aria-hidden', 'true');
+      expect(img).toHaveAttribute('alt', '');
+    }
+  });
+
+  it('shows an empty stage while the current page is loading (no spinner)', () => {
+    const source = new FakeSource();
+    source.hold = true;
+    const { stage } = renderView({ source });
+
+    expect(source.calls).toEqual([0, 1, 2]);
+    expect(stage.querySelectorAll('img')).toHaveLength(0);
+    expect(stage.textContent).toBe('');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText('Página não pôde ser exibida')).toBeNull();
+  });
+});
+
+describe('SinglePageView scroll', () => {
+  it('resets the document scroll to the top only when the page changes', async () => {
+    const source = new FakeSource();
+    const { rerenderWith } = renderView({ source, pageIndex: 2 });
+    await screen.findByRole('img', { name: 'Página 3 de 10' });
+    scrollTo.mockClear();
+
+    rerenderWith({ pageIndex: 2 });
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    rerenderWith({ pageIndex: 3 });
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    await screen.findByRole('img', { name: 'Página 4 de 10' });
+  });
+});
+
+describe('SinglePageView taps', () => {
+  const zones: Array<{ x: number; ltr: Action; rtl: Action }> = [
+    { x: 40, ltr: 'prev', rtl: 'next' },
+    { x: 150, ltr: 'toggleHud', rtl: 'toggleHud' },
+    { x: 260, ltr: 'next', rtl: 'prev' },
+  ];
+
+  for (const direction of ['ltr', 'rtl'] as const) {
+    it(`maps taps in each third (${direction})`, async () => {
+      const { onAction, stage } = renderView({ direction });
+      await screen.findByRole('img', { name: 'Página 1 de 10' });
+
+      for (const zone of zones) {
+        onAction.mockClear();
+        tap(stage, zone.x);
+        expect(onAction).toHaveBeenCalledTimes(1);
+        expect(onAction).toHaveBeenCalledWith(direction === 'ltr' ? zone.ltr : zone.rtl);
+      }
+    });
+  }
+
+  it('treats movement under 10 px as a tap and ignores mouse drags', async () => {
+    const { onAction, stage } = renderView();
+    await screen.findByRole('img', { name: 'Página 1 de 10' });
+
+    tap(stage, 40, 9);
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction).toHaveBeenCalledWith('prev');
+
+    onAction.mockClear();
+    drag(stage, [260, 300], [100, 300], 'mouse');
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it('ignores secondary mouse buttons and cancelled pointers', async () => {
+    const { onAction, stage } = renderView();
+    await screen.findByRole('img', { name: 'Página 1 de 10' });
+
+    fireEvent.pointerDown(stage, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 2,
+      clientX: 260,
+      clientY: 300,
+    });
+    fireEvent.pointerUp(stage, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 2,
+      clientX: 260,
+      clientY: 300,
+    });
+
+    fireEvent.pointerDown(stage, { ...POINTER, pointerType: 'touch', clientX: 260, clientY: 300 });
+    fireEvent.pointerCancel(stage, {
+      ...POINTER,
+      pointerType: 'touch',
+      clientX: 260,
+      clientY: 300,
+    });
+    fireEvent.pointerUp(stage, { ...POINTER, pointerType: 'touch', clientX: 260, clientY: 300 });
+
+    expect(onAction).not.toHaveBeenCalled();
+  });
+});
+
+describe('SinglePageView swipes', () => {
+  const swipes: Array<{ from: number; to: number; ltr: Action; rtl: Action }> = [
+    { from: 240, to: 90, ltr: 'next', rtl: 'prev' },
+    { from: 60, to: 210, ltr: 'prev', rtl: 'next' },
+    { from: 240, to: 190, ltr: 'next', rtl: 'prev' },
+  ];
+
+  for (const direction of ['ltr', 'rtl'] as const) {
+    it(`maps horizontal touch swipes (${direction})`, async () => {
+      const { onAction, stage } = renderView({ direction });
+      await screen.findByRole('img', { name: 'Página 1 de 10' });
+
+      for (const swipe of swipes) {
+        onAction.mockClear();
+        drag(stage, [swipe.from, 300], [swipe.to, 305], 'touch');
+        expect(onAction).toHaveBeenCalledTimes(1);
+        expect(onAction).toHaveBeenCalledWith(direction === 'ltr' ? swipe.ltr : swipe.rtl);
+      }
+    });
+  }
+
+  it('ignores short, vertical and mouse movements', async () => {
+    const { onAction, stage } = renderView();
+    await screen.findByRole('img', { name: 'Página 1 de 10' });
+
+    drag(stage, [240, 300], [200, 300], 'touch');
+    drag(stage, [240, 300], [80, 460], 'touch');
+    drag(stage, [240, 300], [80, 300], 'mouse');
+
+    expect(onAction).not.toHaveBeenCalled();
+  });
+});
+
+describe('SinglePageView failed pages', () => {
+  it('shows the inline placeholder for a failed page and keeps reading', async () => {
+    const source = new FakeSource();
+    source.fail(0);
+    const { rerenderWith } = renderView({ source, pageIndex: 0 });
+
+    expect(await screen.findByText('Página não pôde ser exibida')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Página 1 de 10' })).toBeNull();
+
+    rerenderWith({ pageIndex: 1 });
+    expect(await screen.findByRole('img', { name: 'Página 2 de 10' })).toBeInTheDocument();
+    expect(screen.queryByText('Página não pôde ser exibida')).toBeNull();
+  });
+
+  it('shows the placeholder when the image element fails to decode', async () => {
+    renderView({ pageIndex: 0 });
+
+    const image = await screen.findByRole('img', { name: 'Página 1 de 10' });
+    fireEvent.error(image);
+
+    expect(await screen.findByText('Página não pôde ser exibida')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Página 1 de 10' })).toBeNull();
+  });
+});

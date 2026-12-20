@@ -1,0 +1,55 @@
+.stage {
+  position: relative;
+  width: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y;
+}
+
+.screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.width {
+  display: block;
+  min-height: 100dvh;
+}
+
+.image {
+  display: block;
+  flex: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.image[hidden] {
+  display: none;
+}
+
+.screenImage {
+  width: 100vw;
+  height: 100dvh;
+  max-width: 100vw;
+  max-height: 100dvh;
+  object-fit: contain;
+}
+
+.widthImage {
+  width: 100%;
+  height: auto;
+  max-width: 100vw;
+}
+
+.placeholder {
+  margin: 0;
+  padding: 24px;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  text-align: center;
+}

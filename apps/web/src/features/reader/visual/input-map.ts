@@ -1,0 +1,90 @@
+import type { InputContext, ReaderAction } from './types';
+
+const NON_TEXT_INPUT_TYPES: ReadonlySet<string> = new Set(['checkbox', 'radio', 'range', 'button']);
+
+const LETTER_ACTIONS: Readonly<Record<string, ReaderAction>> = {
+  x: 'toggleHud',
+  c: 'files',
+  s: 'settings',
+  f: 'fullscreen',
+  '?': 'shortcuts',
+};
+
+function isTextEntryTarget(target: EventTarget | null): boolean {
+  if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const editable = target.getAttribute('contenteditable');
+  if (editable !== null && editable.toLowerCase() !== 'false') return true;
+
+  const tag = target.tagName.toLowerCase();
+  if (tag === 'textarea' || tag === 'select') return true;
+  if (tag === 'input') {
+    const type = target.getAttribute('type')?.toLowerCase() ?? 'text';
+    return !NON_TEXT_INPUT_TYPES.has(type);
+  }
+  return false;
+}
+
+function mapHorizontalKey(key: string, direction: InputContext['direction']): ReaderAction {
+  const forward = direction === 'ltr' ? 'ArrowRight' : 'ArrowLeft';
+  const backward = direction === 'ltr' ? 'ArrowLeft' : 'ArrowRight';
+  if (key === forward) return 'next';
+  if (key === backward) return 'prev';
+  return null;
+}
+
+/** Maps a keydown event to a reader action; `null` leaves the key to the browser. */
+export function mapKey(
+  event: Pick<KeyboardEvent, 'key' | 'target' | 'ctrlKey' | 'metaKey' | 'altKey'>,
+  ctx: InputContext,
+): ReaderAction {
+  if (event.key === 'Escape') return 'escape';
+  if (event.ctrlKey || event.metaKey || event.altKey) return null;
+  if (isTextEntryTarget(event.target)) return null;
+
+  const letterAction = LETTER_ACTIONS[event.key.toLowerCase()];
+  if (letterAction) return letterAction;
+
+  if (ctx.mode === 'longStrip') {
+    if (event.key === 'Home') return 'first';
+    if (event.key === 'End') return 'last';
+    return null;
+  }
+
+  switch (event.key) {
+    case 'ArrowLeft':
+    case 'ArrowRight':
+      return mapHorizontalKey(event.key, ctx.direction);
+    case ' ':
+    case 'PageDown':
+      return 'next';
+    case 'PageUp':
+      return 'prev';
+    case 'Home':
+      return 'first';
+    case 'End':
+      return 'last';
+    default:
+      return null;
+  }
+}
+
+/** Maps a tap at `xRatio` (0..1 across the stage) to a reader action. */
+export function mapTap(xRatio: number, ctx: InputContext): ReaderAction {
+  if (ctx.mode === 'longStrip') return 'toggleHud';
+
+  const zone = xRatio < 1 / 3 ? 'left' : xRatio < 2 / 3 ? 'middle' : 'right';
+  if (zone === 'middle') return 'toggleHud';
+
+  const isForward = (zone === 'right') === (ctx.direction === 'ltr');
+  return isForward ? 'next' : 'prev';
+}
+
+/** Maps a horizontal swipe (`deltaX`, positive to the right) to a reader action. */
+export function mapSwipe(deltaX: number, ctx: InputContext): ReaderAction {
+  if (ctx.mode === 'longStrip' || Math.abs(deltaX) < 50) return null;
+
+  const movingLeft = deltaX < 0;
+  const isForward = movingLeft === (ctx.direction === 'ltr');
+  return isForward ? 'next' : 'prev';
+}
