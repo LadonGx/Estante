@@ -12,3 +12,4 @@ export { workFileRepo } from './work-file-repo';
 export { workRepo, type MoveFilesResult, type WorkPatch } from './work-repo';
 export { loadLibrarySnapshot, useLibrarySnapshot, type LibrarySnapshot } from './library-repo';
 export { loadWorkDetails, useWorkDetails, type WorkDetails } from './work-details-repo';
+export { loadReaderSession, useReaderSession, type ReaderSession } from './reader-repo';
