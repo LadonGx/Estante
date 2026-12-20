@@ -156,6 +156,10 @@ export function LongStripView({
   const lastMeasuredWidthRef = useRef<number>(columnWidth);
   const prevSourceRef = useRef<PageSource>(source);
   const didInitialScrollRef = useRef<boolean>(false);
+  // Set when the column width changes after the first layout (fit switch, resize): the reader is
+  // then scrolled back to the page they were on.
+  const layoutMountedRef = useRef<boolean>(false);
+  const reanchorPendingRef = useRef<boolean>(false);
   const lastReportedPageRef = useRef<number>(clampPageIndex(initialPageIndex, total));
   const onPageChangeRef = useRef(onPageChange);
   const onToggleHudRef = useRef(onToggleHud);
@@ -172,10 +176,11 @@ export function LongStripView({
     const columnNode = columnRef.current;
     const listNode = listRef.current;
 
-    function measureLayout(): void {
+    function measureLayout(reanchor = true): void {
       const nextWidth = readColumnWidth(columnRef.current, fit);
       if (syncHeightMapForWidth(measuredHeightsRef.current, prevWidthRef.current, nextWidth)) {
         prevWidthRef.current = nextWidth;
+        if (reanchor) reanchorPendingRef.current = true;
         setColumnWidth(nextWidth);
       }
 
@@ -188,7 +193,9 @@ export function LongStripView({
       }
     }
 
-    measureLayout();
+    // The very first measurement only corrects the initial estimate: nothing to re-anchor yet.
+    measureLayout(layoutMountedRef.current);
+    layoutMountedRef.current = true;
 
     let observer: ResizeObserver | undefined;
     if (typeof ResizeObserver !== 'undefined') {
@@ -245,7 +252,15 @@ export function LongStripView({
     }
     lastMeasuredWidthRef.current = columnWidth;
     virtualizer.measure();
-  }, [columnWidth, source, virtualizer]);
+    // Every height above the viewport changed: keep the reader on the page they were reading
+    // instead of letting the unchanged scroll offset land on another page.
+    if (widthChanged && reanchorPendingRef.current && didInitialScrollRef.current && total > 0) {
+      reanchorPendingRef.current = false;
+      virtualizer.scrollToIndex(clampPageIndex(lastReportedPageRef.current, total), {
+        align: 'start',
+      });
+    }
+  }, [columnWidth, source, virtualizer, total]);
 
   useLayoutEffect(() => {
     if (didInitialScrollRef.current || total <= 0) return;

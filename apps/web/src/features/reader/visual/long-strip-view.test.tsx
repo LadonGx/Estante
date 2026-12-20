@@ -478,6 +478,35 @@ describe('LongStripView', () => {
     expect(page0After.style.height).toBe(widthHeight);
   });
 
+  it('scrolls back to the current page when the column width changes (fit switch), not on mount', () => {
+    // The exact landing offset is proven in a real browser (feature report): jsdom has no layout
+    // and react-virtual's own scroll anchoring makes absolute offsets meaningless here.
+    const { source } = makeFakeSource(200);
+    const onPageChange = vi.fn();
+    setWindowMetrics({ scrollHeight: 200 * estimateDefaultPageHeight(1200) + 400 });
+    const props = {
+      source,
+      total: 200,
+      initialPageIndex: 100,
+      onPageChange,
+      onToggleHud: vi.fn(),
+      endCard: <div>Fim</div>,
+    };
+    const { rerender } = render(<LongStripView {...props} fit="screen" />);
+    // Mount: the initial jump to page 100.
+    expect(scrollToSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ top: 100 * estimateDefaultPageHeight(900) }),
+    );
+    scrollToSpy.mockClear();
+
+    rerender(<LongStripView {...props} fit="screen" />);
+    expect(scrollToSpy).not.toHaveBeenCalled();
+
+    rerender(<LongStripView {...props} fit="width" />);
+    expect(scrollToSpy).toHaveBeenCalled();
+    expect(onPageChange).not.toHaveBeenCalled();
+  });
+
   it('reuses measured page height after unmount/remount and clears it on width change', async () => {
     const { source } = makeFakeSource(200);
     const handleRef = createRef<LongStripHandle>();
