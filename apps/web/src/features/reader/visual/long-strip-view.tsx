@@ -206,10 +206,11 @@ export function LongStripView({
       if (listNode && listNode !== columnNode) observer.observe(listNode);
     }
 
-    window.addEventListener('resize', measureLayout, { passive: true });
+    const onResize = (): void => measureLayout();
+    window.addEventListener('resize', onResize, { passive: true });
     return () => {
       observer?.disconnect();
-      window.removeEventListener('resize', measureLayout);
+      window.removeEventListener('resize', onResize);
     };
   }, [fit]);
 
