@@ -267,3 +267,50 @@ export const READER_SETTINGS_LABELS = {
   columnWidthValue: (ch: number): string => `${ch} ch`,
   restoreDefaults: 'Restaurar padrões',
 } as const;
+
+/** Texts of the visual reader (feature 07). */
+export const READER_LABELS = {
+  loading: 'Carregando…',
+  notFound: 'Arquivo não encontrado ou removido',
+  backToLibrary: BACK_TO_LIBRARY,
+  backToWork: 'Voltar para a obra',
+  epubUnavailable: 'O leitor de EPUB ainda não está disponível.',
+  pdfUnavailable: 'O leitor de PDF ainda não está disponível.',
+  missingBlob: 'Este arquivo não está mais neste aparelho.',
+  cannotOpen: 'Não foi possível abrir este arquivo.',
+  pageFailed: 'Página não pôde ser exibida',
+  pageAlt: (page: number, total: number): string => `Página ${page} de ${total}`,
+  nextUp: (label: string): string => `Próximo: ${label}`,
+  readNext: 'Ler próximo',
+  finishedWork: 'Você terminou esta obra',
+  previousFile: 'Arquivo anterior',
+  nextFile: 'Próximo arquivo',
+  filePosition: (position: number, count: number): string => `${position}/${count}`,
+  pageSlider: 'Página',
+  pagePosition: (page: number, total: number): string => `${page} / ${total}`,
+  tools: 'Ferramentas do leitor',
+  back: 'Voltar',
+  files: 'Arquivos',
+  fullscreen: 'Tela cheia',
+  exitFullscreen: 'Sair da tela cheia',
+  settings: 'Configurações',
+  shortcuts: 'Atalhos',
+  close: 'Fechar',
+  done: 'Concluir',
+  currentFile: 'Arquivo atual',
+} as const;
+
+/** Shortcut cheat sheet of the visual reader (feature 07). */
+export const READER_SHORTCUTS: ReadonlyArray<{ keys: string; description: string }> = [
+  { keys: '← / →', description: 'Página anterior / próxima (segue a direção de leitura)' },
+  { keys: 'Espaço', description: 'Próxima página' },
+  { keys: 'PageUp / PageDown', description: 'Página anterior / próxima' },
+  { keys: 'Home / End', description: 'Primeira / última página' },
+  { keys: '↑ / ↓', description: 'Rolar a página na rolagem contínua' },
+  { keys: 'X', description: 'Mostrar ou ocultar os controles' },
+  { keys: 'C', description: 'Arquivos' },
+  { keys: 'S', description: 'Configurações' },
+  { keys: 'F', description: 'Tela cheia' },
+  { keys: '?', description: 'Atalhos' },
+  { keys: 'Esc', description: 'Fechar o painel aberto ou voltar para a obra' },
+];
