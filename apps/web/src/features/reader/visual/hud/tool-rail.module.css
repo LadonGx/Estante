@@ -1,0 +1,95 @@
+.toolbar {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  box-shadow:
+    0 6px 20px color-mix(in srgb, #000000 26%, transparent),
+    0 1px 3px color-mix(in srgb, #000000 18%, transparent);
+  pointer-events: auto;
+}
+
+.horizontal {
+  flex-direction: row;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--muted);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.item:hover {
+  background-color: var(--elevated);
+  color: var(--text);
+}
+
+.itemActive {
+  background-color: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  color: var(--text);
+}
+
+.tooltip {
+  position: absolute;
+  right: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow:
+    0 4px 14px color-mix(in srgb, #000000 26%, transparent),
+    0 1px 2px color-mix(in srgb, #000000 18%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.horizontal .tooltip {
+  right: auto;
+  top: auto;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  transform: translateX(-50%);
+}
+
+.item:hover .tooltip,
+.item:focus-visible .tooltip {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .item {
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      color 140ms ease;
+  }
+
+  .tooltip {
+    transition: opacity 120ms ease;
+  }
+}

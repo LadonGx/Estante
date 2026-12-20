@@ -1,0 +1,113 @@
+.root {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  pointer-events: auto;
+}
+
+.slider {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 16px;
+  height: 50vh;
+  height: 50dvh;
+  min-height: 180px;
+  max-height: 520px;
+  padding: 4px 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface);
+  box-shadow:
+    0 6px 20px color-mix(in srgb, #000000 26%, transparent),
+    0 1px 3px color-mix(in srgb, #000000 18%, transparent);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.slider:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.segments {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+}
+
+.segment {
+  flex: 1 1 0;
+  min-height: 2px;
+  width: 100%;
+  border-radius: 2px;
+  background-color: var(--elevated);
+  border: 1px solid var(--border);
+}
+
+.segmentFilled {
+  background-color: var(--accent);
+  border-color: transparent;
+}
+
+.segmentCurrent {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, var(--text));
+}
+
+.continuousTrack {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background-color: var(--elevated);
+}
+
+.continuousFill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent);
+}
+
+.tooltip {
+  position: absolute;
+  left: calc(100% + 10px);
+  transform: translateY(-50%);
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow:
+    0 4px 14px color-mix(in srgb, #000000 26%, transparent),
+    0 1px 2px color-mix(in srgb, #000000 18%, transparent);
+  pointer-events: none;
+}
+
+@media (max-width: 767px) {
+  .slider {
+    width: 10px;
+    padding: 3px 2px;
+    height: 44vh;
+    height: 44dvh;
+    min-height: 140px;
+  }
+
+  .tooltip {
+    left: calc(100% + 8px);
+    padding: 3px 7px;
+    font-size: 0.6875rem;
+  }
+}
