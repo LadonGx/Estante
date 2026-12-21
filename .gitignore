@@ -20,3 +20,7 @@ docs/
 AGENTS.md
 CLAUDE.md
 .claude/
+
+# Playwright E2E
+playwright-report/
+test-results/
