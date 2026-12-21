@@ -18,7 +18,7 @@ Todas as capturas abaixo foram feitas no build de produção com o tema padrão 
 
 **Página da obra**
 
-![Página de detalhes da obra Coleção Teste com capa, sinopse, lista de dois capítulos e painel de detalhes técnicos](.github/screenshots/obra.png)
+![Página de detalhes da obra Coleção Teste com capa, sinopse, lista de dois capítulos e ficha de detalhes](.github/screenshots/obra.png)
 
 **Leitor visual (`.cbz`)**
 
@@ -131,6 +131,6 @@ pnpm --filter @estante/web icons
 - **Fase 6 — Fontes externas:** cliente OPDS para catálogos compatíveis e integração com rastreadores de leitura.
 - **Fase 7 — Sincronização pessoal:** biblioteca, arquivos e progresso sincronizados entre os dispositivos do mesmo usuário.
 
-## Licença
+## Licença AGPL-3.0
 
 Este projeto é distribuído sob a licença [AGPL-3.0](LICENSE).
