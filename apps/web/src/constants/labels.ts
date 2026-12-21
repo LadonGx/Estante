@@ -405,3 +405,28 @@ export const ACTIVITY_LABELS = {
   daysAgo: (n: number): string => `há ${n} dias`,
   capNote: (limit: number): string => `Mostrando os ${limit} mais recentes.`,
 } as const;
+
+export const PWA_LABELS = {
+  updateAvailable: 'Nova versão disponível',
+  update: 'Atualizar',
+} as const;
+
+export const UNSUPPORTED_BROWSER_LABELS = {
+  message:
+    'Este navegador (ou a janela anônima) não permite guardar arquivos no aparelho. Use o Chrome, o Edge ou instale o app.',
+} as const;
+
+export const SETTINGS_SECTION_LABELS = {
+  appearance: 'Aparência',
+  library: 'Biblioteca',
+  storage: 'Armazenamento',
+  showContinueReading: 'Mostrar "Continuar lendo"',
+  gridDensity: 'Densidade da grade',
+  storageUsed: 'Espaço usado pela Estante neste aparelho',
+  usageOf: (used: string, quota: string): string => `${used} de ${quota}`,
+  usageBar: 'Espaço usado do total disponível',
+  persisted: 'Armazenamento protegido',
+  notPersisted: 'O navegador pode apagar os arquivos se faltar espaço',
+  persist: 'Proteger armazenamento',
+  persistRefused: 'O navegador ainda não permitiu. Instalar o app costuma liberar.',
+} as const;
