@@ -1,0 +1,161 @@
+import type {
+  EPUB,
+  FoliateTransformDataDetail,
+  FoliateTransformLoadDetail,
+} from '../../../vendor/foliate-js/epub.js';
+import type { View } from '../../../vendor/foliate-js/view.js';
+import { sanitizeBookCss, sanitizeBookDocument } from './sanitize';
+
+const XHTML_TYPE = 'application/xhtml+xml';
+const HTML_TYPE = 'text/html';
+const SVG_TYPE = 'image/svg+xml';
+const CSS_TYPE = 'text/css';
+
+/** Types a browser renders as an XML document although foliate does not know them. */
+const XML_DOCUMENT_ESSENCES: ReadonlySet<string> = new Set([
+  '',
+  'text/xml',
+  'application/xml',
+  'text/xsl',
+]);
+
+const SCRIPT_ESSENCE = /\/(x-)?(javascript|ecmascript|jscript|livescript)$/;
+
+/**
+ * `type` without parameters, trimmed and lowercased: browsers compare MIME types case-insensitively,
+ * foliate (`epub.js` `MIME`) compares them exactly, so the two disagree on `Text/XML` or
+ * `application/xhtml+xml; charset=utf-8`.
+ */
+function mimeEssence(type: unknown): string {
+  return typeof type === 'string' ? (type.split(';')[0] ?? '').trim().toLowerCase() : '';
+}
+
+type Handling =
+  { kind: 'document'; parseAs: string; type: string } | { kind: 'css' } | { kind: 'untouched' };
+
+/**
+ * What the `data` hook does with a resource. Anything a browser could render as a document gets
+ * sanitized, even when foliate itself did not recognize its type (it would otherwise hand the raw
+ * text to the iframe as a `blob:` URL with that type).
+ */
+function handlingOf(essence: string): Handling {
+  if (essence === XHTML_TYPE || essence === HTML_TYPE || essence === SVG_TYPE) {
+    return { kind: 'document', parseAs: essence, type: essence };
+  }
+  if (essence === CSS_TYPE) return { kind: 'css' };
+  if (
+    XML_DOCUMENT_ESSENCES.has(essence) ||
+    essence.endsWith('+xml') ||
+    essence.endsWith('/xhtml') ||
+    essence.includes('html')
+  ) {
+    // Not an XHTML root: `sanitizeBookDocument` answers with its safe page.
+    return { kind: 'document', parseAs: XHTML_TYPE, type: XHTML_TYPE };
+  }
+  return { kind: 'untouched' };
+}
+
+function isScriptType(essence: string): boolean {
+  return essence === 'module' || SCRIPT_ESSENCE.test(essence);
+}
+
+export interface OpenedEpub {
+  book: EPUB;
+  /** `book.destroy()` and the zip reader's `close()`; safe to call more than once. */
+  close(): Promise<void>;
+}
+
+async function textOf(data: unknown): Promise<string> {
+  if (typeof data === 'string') return data;
+  if (data instanceof Blob) return data.text();
+  throw new TypeError('Unexpected book resource data');
+}
+
+/**
+ * Wires foliate's official rewrite hook (`book.transformTarget`, spec 08 › Security) so that book
+ * content never runs code nor touches the network:
+ * - `load`: script items of the manifest are never loaded;
+ * - `data`: documents (XHTML, HTML, SVG) and CSS go through the sanitizer before foliate turns
+ *   them into a `blob:` URL. `detail.data` may be a string, a blob or a promise of either; a
+ *   rejection is kept (foliate handles it).
+ * It has to be installed before `view.open(book)`, so no section is ever loaded unsanitized.
+ */
+export function installBookSecurity(book: Pick<EPUB, 'transformTarget'>): void {
+  const target = book.transformTarget;
+
+  target.addEventListener('load', (event) => {
+    const detail = (event as CustomEvent<FoliateTransformLoadDetail>).detail;
+    // foliate's own script check (`MIME.JS`) is case-sensitive: `Application/JavaScript` passes it.
+    if (detail.isScript || isScriptType(mimeEssence(detail.type))) detail.allow = false;
+  });
+
+  target.addEventListener('data', (event) => {
+    const detail = (event as CustomEvent<FoliateTransformDataDetail>).detail;
+    const handling = handlingOf(mimeEssence(detail.type));
+    if (handling.kind === 'document') {
+      const { parseAs } = handling;
+      detail.data = Promise.resolve(detail.data)
+        .then(textOf)
+        .then((text) => sanitizeBookDocument(text, parseAs));
+      // The blob is created with this type: never a variant the browser renders differently.
+      detail.type = handling.type;
+    } else if (handling.kind === 'css') {
+      detail.data = Promise.resolve(detail.data)
+        .then(textOf)
+        .then((text) => sanitizeBookCss(text));
+      detail.type = CSS_TYPE;
+    }
+  });
+}
+
+/**
+ * Opens an EPUB blob for reading: zip loader of the import → `new EPUB(loader).init()`, with the
+ * security hooks installed. Never `makeBook()` (it builds a second zip reader that nobody closes).
+ * The zip is closed again when `init()` fails or the book has no sections.
+ */
+export async function openEpub(blob: Blob): Promise<OpenedEpub> {
+  // Loaded on demand, like the import does: the EPUB engine stays out of the main bundle.
+  const [{ createZipLoader }, { EPUB: EpubBook }] = await Promise.all([
+    import('../../import/epub'),
+    import('../../../vendor/foliate-js/epub.js'),
+  ]);
+  const { loader, reader } = await createZipLoader(new File([blob], 'book.epub'));
+  const closeZip = (): Promise<void> => reader.close().catch(() => undefined);
+
+  let book: EPUB;
+  try {
+    book = await new EpubBook(loader).init();
+  } catch (error) {
+    await closeZip();
+    throw error;
+  }
+  installBookSecurity(book);
+  if (book.sections.length === 0) {
+    book.destroy();
+    await closeZip();
+    throw new Error('The EPUB has no sections');
+  }
+
+  let closing: Promise<void> | null = null;
+  return {
+    book,
+    close() {
+      closing ??= (async () => {
+        try {
+          book.destroy();
+        } finally {
+          await closeZip();
+        }
+      })();
+      return closing;
+    },
+  };
+}
+
+/** The `<foliate-view>` element, created once its module is loaded (the seam tests mock). */
+export async function createBookView(): Promise<View> {
+  const { View: ViewElement } = await import('../../../vendor/foliate-js/view.js');
+  const element = document.createElement('foliate-view');
+  if (!(element instanceof ViewElement)) throw new Error('foliate-view is not registered');
+  return element;
+}

@@ -39,6 +39,12 @@ vi.mock('./visual/visual-reader', () => ({
   },
 }));
 
+vi.mock('./epub/epub-reader', () => ({
+  EpubReader: function EpubReaderDouble({ session }: ReaderEngineProps): ReactElement {
+    return <div data-testid="epub-reader" data-file-id={session.file.id} />;
+  },
+}));
+
 const MISSING_ID = '0190a000-0000-7000-8000-000000000000';
 
 function renderRoute(workFileId: string): ReturnType<typeof createMemoryRouter> {
@@ -188,23 +194,36 @@ describe('ReaderRoute dispatch', () => {
     expect(lifecycle.log).toEqual([`mount:${files[0]!.id}`]);
   });
 
-  it.each([
-    ['epub', 'O leitor de EPUB ainda não está disponível.'],
-    ['pdf', 'O leitor de PDF ainda não está disponível.'],
-  ] as const)('shows the "%s" placeholder with a link to the work', async (format, message) => {
+  it('renders the EPUB reader for an epub file, keyed by the file', async () => {
     const { work } = await createWorkWithFiles(0);
     const file = await workFileRepo.create(
-      workFileInput(work.id, { format, fileName: `book.${format}`, originalFormat: format }),
+      workFileInput(work.id, { format: 'epub', fileName: 'book.epub', originalFormat: 'epub' }),
     );
 
     renderRoute(file.id);
 
-    expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Voltar para a obra' })).toHaveAttribute(
-      'href',
-      workPath(work.id),
-    );
-    expect(screen.queryByText('Arquivo não encontrado ou removido')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('visual-reader')).not.toBeInTheDocument();
+    const reader = await screen.findByTestId('epub-reader');
+    expect(reader).toHaveAttribute('data-file-id', file.id);
+    expect(screen.queryByText('O leitor de EPUB ainda não está disponível.')).toBeNull();
   });
+
+  it.each([['pdf', 'O leitor de PDF ainda não está disponível.']] as const)(
+    'shows the "%s" placeholder with a link to the work',
+    async (format, message) => {
+      const { work } = await createWorkWithFiles(0);
+      const file = await workFileRepo.create(
+        workFileInput(work.id, { format, fileName: `book.${format}`, originalFormat: format }),
+      );
+
+      renderRoute(file.id);
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Voltar para a obra' })).toHaveAttribute(
+        'href',
+        workPath(work.id),
+      );
+      expect(screen.queryByText('Arquivo não encontrado ou removido')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('visual-reader')).not.toBeInTheDocument();
+    },
+  );
 });
