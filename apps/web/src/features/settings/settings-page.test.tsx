@@ -19,6 +19,9 @@ describe('SettingsPage', () => {
   it('shows the three themes with the current one checked', async () => {
     await renderApp('/configuracoes');
     expect(screen.getByRole('heading', { level: 1, name: 'Configurações' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Aparência' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Biblioteca' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Armazenamento' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Dark Matte' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'OLED' })).not.toBeChecked();
     expect(screen.getByRole('radio', { name: 'Claro' })).not.toBeChecked();
@@ -56,5 +59,30 @@ describe('SettingsPage', () => {
     await waitFor(() =>
       expect(screen.queryByRole('navigation', { name: 'Barra lateral' })).not.toBeInTheDocument(),
     );
+  });
+
+  it('saves "Continuar lendo" and the grid density', async () => {
+    await appSettingsRepo.createIfMissing({
+      theme: 'matte',
+      sidebar: false,
+      gridDensity: 'comfortable',
+      showContinueReading: true,
+      librarySort: 'title',
+    });
+    await renderApp('/configuracoes');
+
+    const continueSwitch = screen.getByRole('switch', { name: /Mostrar .*Continuar lendo/ });
+    await waitFor(() => expect(continueSwitch).toBeEnabled());
+    expect(continueSwitch).toBeChecked();
+
+    fireEvent.click(continueSwitch);
+    await waitFor(async () =>
+      expect((await appSettingsRepo.get())?.showContinueReading).toBe(false),
+    );
+    await waitFor(() => expect(continueSwitch).not.toBeChecked());
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Compacta' }));
+    await waitFor(async () => expect((await appSettingsRepo.get())?.gridDensity).toBe('compact'));
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Compacta' })).toBeChecked());
   });
 });

@@ -12,22 +12,37 @@
   letter-spacing: -0.01em;
 }
 
-.group {
-  margin: 0;
-  padding: 20px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background-color: var(--surface);
+/* Sections are separated by spacing and a hairline, never by cards. */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
 }
 
-.legend {
-  padding: 0 8px;
-  margin-left: -8px;
-  color: var(--muted);
-  font-size: 0.8125rem;
+.section + .section {
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 1.125rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: -0.01em;
+}
+
+.field {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.fieldLabel {
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
 .options {
@@ -95,6 +110,27 @@
   background-color: var(--accent);
 }
 
+/* Groups the library controls so both can be disabled while settings are still loading. */
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.controls:disabled {
+  opacity: 0.55;
+}
+
+.densityField {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .toggle {
   display: flex;
   align-items: center;
@@ -154,13 +190,46 @@
   transform: translateX(18px);
 }
 
+.usage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.usageLabel {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+/* Sizes read as data: mono with tabular figures. */
+.usageValue {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.persistence {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.persistenceText {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .option,
   .switch,
   .switch::before {
     transition:
-      border-color 140ms ease,
-      background-color 140ms ease,
-      transform 140ms ease;
+      background-color 140ms ease-out,
+      transform 140ms ease-out;
   }
 }

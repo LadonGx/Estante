@@ -1,0 +1,213 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FileStore, FileStoreUsage } from '../../data/file-store';
+import { SETTINGS_SECTION_LABELS } from '../../constants/labels';
+import { formatSize } from '../work/format-size';
+import { readStorageInfo, StorageSection } from './storage-section';
+
+const MB = 1024 * 1024;
+const GB = 1024 * 1024 * 1024;
+
+function createStore(usage: () => Promise<FileStoreUsage>) {
+  const usageMock = vi.fn(usage);
+  const store: FileStore = {
+    put: async () => undefined,
+    get: async () => {
+      throw new Error('unused in this test');
+    },
+    delete: async () => undefined,
+    usage: usageMock,
+  };
+  return { store, usage: usageMock };
+}
+
+function storageDouble(overrides: {
+  persisted?: () => Promise<boolean>;
+  persist?: () => Promise<boolean>;
+}): StorageManager {
+  return overrides as unknown as StorageManager;
+}
+
+describe('readStorageInfo', () => {
+  it('reads usage and the quota', async () => {
+    const { store } = createStore(async () => ({
+      usedBytes: 812 * MB,
+      quotaBytes: 120 * GB,
+    }));
+
+    await expect(readStorageInfo(store, storageDouble({}))).resolves.toEqual({
+      usedBytes: 812 * MB,
+      quotaBytes: 120 * GB,
+      persisted: null,
+      canRequest: false,
+    });
+  });
+
+  it('reports a null quota when the browser does not provide one', async () => {
+    const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: null }));
+
+    await expect(readStorageInfo(store)).resolves.toEqual({
+      usedBytes: 812 * MB,
+      quotaBytes: null,
+      persisted: null,
+      canRequest: false,
+    });
+  });
+
+  it('reports persisted storage and does not offer to request it', async () => {
+    const { store } = createStore(async () => ({ usedBytes: 1, quotaBytes: null }));
+
+    const info = await readStorageInfo(
+      store,
+      storageDouble({ persisted: async () => true, persist: async () => true }),
+    );
+
+    expect(info.persisted).toBe(true);
+    expect(info.canRequest).toBe(false);
+  });
+
+  it('reports not persisted storage and offers to request it', async () => {
+    const { store } = createStore(async () => ({ usedBytes: 1, quotaBytes: null }));
+
+    const info = await readStorageInfo(
+      store,
+      storageDouble({ persisted: async () => false, persist: async () => true }),
+    );
+
+    expect(info.persisted).toBe(false);
+    expect(info.canRequest).toBe(true);
+  });
+
+  it('treats a missing persisted() as unknown', async () => {
+    const { store } = createStore(async () => ({ usedBytes: 1, quotaBytes: null }));
+
+    const info = await readStorageInfo(store, storageDouble({ persist: async () => true }));
+
+    expect(info.persisted).toBeNull();
+    expect(info.canRequest).toBe(false);
+  });
+
+  it('does not offer persistence when persist() is missing', async () => {
+    const { store } = createStore(async () => ({ usedBytes: 1, quotaBytes: null }));
+
+    const info = await readStorageInfo(store, storageDouble({ persisted: async () => false }));
+
+    expect(info.persisted).toBe(false);
+    expect(info.canRequest).toBe(false);
+  });
+
+  it('does not throw without a StorageManager', async () => {
+    const { store } = createStore(async () => ({ usedBytes: 1, quotaBytes: null }));
+
+    await expect(readStorageInfo(store)).resolves.toEqual({
+      usedBytes: 1,
+      quotaBytes: null,
+      persisted: null,
+      canRequest: false,
+    });
+  });
+});
+
+describe('StorageSection', () => {
+  beforeEach(() => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+  });
+
+  it('shows the usage and a progress bar when there is a quota', async () => {
+    const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: 120 * GB }));
+
+    render(<StorageSection store={store} storage={storageDouble({})} />);
+
+    expect(
+      await screen.findByText(`${formatSize(812 * MB)} de ${formatSize(120 * GB)}`),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('progressbar', { name: SETTINGS_SECTION_LABELS.usageBar }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows only the usage without a quota', async () => {
+    const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: null }));
+
+    render(<StorageSection store={store} storage={storageDouble({})} />);
+
+    expect(await screen.findByText(formatSize(812 * MB))).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  });
+
+  it('shows the label without a number before the first read resolves', () => {
+    const { store } = createStore(() => new Promise<FileStoreUsage>(() => {}));
+
+    render(<StorageSection store={store} storage={storageDouble({})} />);
+
+    expect(screen.getByText(SETTINGS_SECTION_LABELS.storageUsed)).toBeInTheDocument();
+    expect(screen.queryByText('0 B')).not.toBeInTheDocument();
+  });
+
+  it('requests persistence and re-reads the state', async () => {
+    let persisted = false;
+    const { store, usage } = createStore(async () => ({
+      usedBytes: 812 * MB,
+      quotaBytes: null,
+    }));
+    const persist = vi.fn(async () => {
+      persisted = true;
+      return true;
+    });
+    const storage = storageDouble({ persisted: async () => persisted, persist });
+
+    render(<StorageSection store={store} storage={storage} />);
+
+    expect(await screen.findByText(SETTINGS_SECTION_LABELS.notPersisted)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: SETTINGS_SECTION_LABELS.persist }));
+
+    expect(await screen.findByText(SETTINGS_SECTION_LABELS.persisted)).toBeInTheDocument();
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(usage).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the button and shows a hint when persistence is refused', async () => {
+    const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: null }));
+    const persist = vi.fn(async () => false);
+    const storage = storageDouble({ persisted: async () => false, persist });
+
+    render(<StorageSection store={store} storage={storage} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_SECTION_LABELS.persist }));
+
+    expect(await screen.findByText(SETTINGS_SECTION_LABELS.persistRefused)).toBeInTheDocument();
+    expect(screen.getByText(SETTINGS_SECTION_LABELS.notPersisted)).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: SETTINGS_SECTION_LABELS.persist }),
+    ).toBeInTheDocument();
+  });
+
+  it('re-reads the usage when the page becomes visible again', async () => {
+    let usedBytes = 100 * MB;
+    const { store } = createStore(async () => ({ usedBytes, quotaBytes: null }));
+
+    render(<StorageSection store={store} storage={storageDouble({})} />);
+    expect(await screen.findByText(formatSize(100 * MB))).toBeInTheDocument();
+
+    usedBytes = 200 * MB;
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    expect(await screen.findByText(formatSize(200 * MB))).toBeInTheDocument();
+  });
+
+  it('shows only the usage on Tier 2 browsers without persistence APIs', async () => {
+    const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: null }));
+
+    render(<StorageSection store={store} storage={storageDouble({})} />);
+
+    expect(await screen.findByText(formatSize(812 * MB))).toBeInTheDocument();
+    expect(screen.queryByText(SETTINGS_SECTION_LABELS.persisted)).not.toBeInTheDocument();
+    expect(screen.queryByText(SETTINGS_SECTION_LABELS.notPersisted)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: SETTINGS_SECTION_LABELS.persist }),
+    ).not.toBeInTheDocument();
+  });
+});
