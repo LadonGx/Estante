@@ -64,7 +64,7 @@ function listPdfjsAssets(dir: string): string[] {
  * non-embedded CMaps), `standard_fonts/` (non-embedded base fonts) and `wasm/` (JPEG 2000, JBIG2
  * and colour-management decoders). Without them scanned PDFs and CJK text render blank. They are
  * emitted to `assets/pdfjs/<dir>/<file>` (the dev server serves the same URLs), without the
- * `quickjs*` files. Feature 11 must precache `wasm/` + `standard_fonts/` and runtime-cache `cmaps/`.
+ * `quickjs*` files. The service worker (feature 11) precaches all three folders.
  */
 function pdfjsAssets(): Plugin {
   let base = '/';
@@ -167,17 +167,12 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,mjs,css,html,webmanifest,woff2,wasm,svg,png,ico,pfb,ttf}'],
+        // `bcmap` precaches the PDF.js CMaps (~1.5 MB) so a PDF that needs one opens offline on its
+        // first read, even if that CMap was never fetched while online.
+        globPatterns: ['**/*.{js,mjs,css,html,webmanifest,woff2,wasm,svg,png,ico,pfb,ttf,bcmap}'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         // The plugin always adds `manifest.webmanifest` itself; keep the glob from adding it twice.
         globIgnores: ['manifest.webmanifest'],
-        runtimeCaching: [
-          {
-            urlPattern: ({ url }) => url.pathname.startsWith('/assets/pdfjs/cmaps/'),
-            handler: 'CacheFirst',
-            options: { cacheName: 'estante-pdfjs-cmaps' },
-          },
-        ],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/assets\//],
         cleanupOutdatedCaches: true,
