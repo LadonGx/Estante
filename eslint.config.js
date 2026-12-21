@@ -6,7 +6,14 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist', '**/coverage', '**/node_modules', 'apps/web/src/vendor/**'],
+    ignores: [
+      '**/dist',
+      '**/coverage',
+      '**/node_modules',
+      '**/playwright-report',
+      '**/test-results',
+      'apps/web/src/vendor/**',
+    ],
   },
   js.configs.recommended,
   tseslint.configs.recommended,
@@ -16,6 +23,14 @@ export default tseslint.config(
   },
   {
     files: ['**/*.js', '**/*.mjs', '**/*.cjs'],
+    languageOptions: {
+      globals: {
+        ...globals.node,
+      },
+    },
+  },
+  {
+    files: ['e2e/**/*.ts', 'playwright.config.ts'],
     languageOptions: {
       globals: {
         ...globals.node,
