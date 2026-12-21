@@ -46,7 +46,7 @@ interface FakePage {
   tasks: FakeRenderTask[];
 }
 
-function makePage(width = 612, height = 792, rotation = 0): FakePage {
+function makePage(width = 612, height = 792, rotation = 0, userUnit = 1): FakePage {
   const tasks: FakeRenderTask[] = [];
   const render = vi.fn((params: { canvas: HTMLCanvasElement }) => {
     void params;
@@ -65,6 +65,7 @@ function makePage(width = 612, height = 792, rotation = 0): FakePage {
     getViewport: vi.fn(({ scale }: { scale: number }) => ({
       scale,
       rotation,
+      userUnit,
       width: width * scale,
       height: height * scale,
     })),
@@ -216,6 +217,15 @@ describe('PdfPageView', () => {
       expect(container.className).not.toBe('');
     },
   );
+
+  it('scales the text layer by scale × userUnit (/UserUnit pages)', async () => {
+    const page = makePage(612, 792, 0, 2);
+    renderView(page, { scaleFor: () => 1.5 });
+
+    await waitFor(() => expect(mocks.textLayers).toHaveLength(1));
+    const container = mocks.textLayers[0]!.options.container;
+    expect(container.style.getPropertyValue('--total-scale-factor')).toBe('3');
+  });
 
   it('ships the CSS rules that rotate the text layer back over the canvas', () => {
     const css = readFileSync(path.resolve(import.meta.dirname, 'pdf-page-view.module.css'), 'utf8');

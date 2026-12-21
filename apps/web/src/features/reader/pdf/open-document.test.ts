@@ -258,6 +258,27 @@ describe('usePdfDocument', () => {
     expect(pdf.getPage).toHaveBeenCalledTimes(2);
   });
 
+  it('does not cache a rejected getPage: the page can load again', async () => {
+    await seed();
+    const pdf = makePdf(300);
+    mockOpen(pdf);
+
+    const view = renderHook(() => usePdfDocument(FILE_A, null));
+    await waitFor(() => expect(view.result.current.status).toBe('ready'));
+    if (view.result.current.status !== 'ready') throw new Error('not ready');
+    const { getPage } = view.result.current;
+
+    pdf.getPage.mockRejectedValueOnce(new Error('network hiccup'));
+    await expect(getPage(7)).rejects.toThrow('network hiccup');
+
+    const page = await getPage(7);
+    expect(page).toMatchObject({ pageNumber: 7 });
+    expect(pdf.getPage.mock.calls.filter(([n]) => n === 7)).toHaveLength(2);
+    // Once loaded it is memoized again.
+    expect(await getPage(7)).toBe(page);
+    expect(pdf.getPage.mock.calls.filter(([n]) => n === 7)).toHaveLength(2);
+  });
+
   it('cleans every loaded page, then destroys the loading task, on unmount', async () => {
     await seed();
     const pdf = makePdf(300);

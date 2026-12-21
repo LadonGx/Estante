@@ -32,6 +32,14 @@ function isPdfjsAssetAllowed(fileName: string): boolean {
   return !fileName.toLowerCase().includes('quickjs');
 }
 
+/** `*_nowasm_fallback.js` is `import()`ed by PDF.js when WebAssembly fails, so it needs a JS type. */
+function pdfjsAssetContentType(fileName: string): string {
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith('.wasm')) return 'application/wasm';
+  if (lower.endsWith('.js') || lower.endsWith('.mjs')) return 'text/javascript; charset=utf-8';
+  return 'application/octet-stream';
+}
+
 /** Throws when the folder cannot be read. */
 function readPdfjsAssetDir(dir: string): string[] {
   return readdirSync(new URL(`./node_modules/pdfjs-dist/${dir}/`, import.meta.url), {
@@ -101,21 +109,24 @@ function pdfjsAssets(): Plugin {
           return;
         }
         const [dir, name, ...rest] = pathname.slice(urlPrefix.length).split('/');
+        let fileName: string;
+        try {
+          fileName = decodeURIComponent(name ?? '');
+        } catch {
+          // Malformed escape (`%E0%A4%A`): not one of ours.
+          next();
+          return;
+        }
         if (
           rest.length > 0 ||
           dir === undefined ||
-          name === undefined ||
           !(PDFJS_ASSET_DIRS as readonly string[]).includes(dir) ||
-          !listPdfjsAssets(dir).includes(decodeURIComponent(name))
+          !listPdfjsAssets(dir).includes(fileName)
         ) {
           next();
           return;
         }
-        const fileName = decodeURIComponent(name);
-        res.setHeader(
-          'Content-Type',
-          fileName.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream',
-        );
+        res.setHeader('Content-Type', pdfjsAssetContentType(fileName));
         res.end(
           readFileSync(new URL(`./node_modules/pdfjs-dist/${dir}/${fileName}`, import.meta.url)),
         );

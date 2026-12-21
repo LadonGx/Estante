@@ -120,10 +120,17 @@ export function usePdfDocument(
         const getPage = (pageNumber: number): Promise<PDFPageProxy> => {
           let promise = pages.get(pageNumber);
           if (!promise) {
-            promise = pdf.getPage(pageNumber).then((page) => {
-              if (!cancelled) loadedPages.add(page);
-              return page;
-            });
+            promise = pdf.getPage(pageNumber).then(
+              (page) => {
+                if (!cancelled) loadedPages.add(page);
+                return page;
+              },
+              (error: unknown) => {
+                // A failure is not cached: the page can be requested again when it remounts.
+                pages.delete(pageNumber);
+                throw error;
+              },
+            );
             pages.set(pageNumber, promise);
           }
           return promise;

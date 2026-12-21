@@ -105,7 +105,8 @@ export function PdfPageView({
     canvas.style.height = `${viewport.height}px`;
     canvasHost.append(canvas);
 
-    textHost.style.setProperty('--total-scale-factor', String(viewport.scale));
+    // `viewport.scale` is the raw scale; the canvas box is sized with `scale × userUnit` (/UserUnit).
+    textHost.style.setProperty('--total-scale-factor', String(viewport.scale * viewport.userUnit));
 
     const renderTask = page.render({
       canvas,
