@@ -10,6 +10,15 @@ export { readerSettingsRepo, type ReaderSettingsValues } from './reader-settings
 export { workCategoryRepo } from './work-category-repo';
 export { workFileRepo } from './work-file-repo';
 export { workRepo, type MoveFilesResult, type WorkPatch } from './work-repo';
+export {
+  ACTIVITY_LIMIT,
+  loadHistorySnapshot,
+  loadNewFilesSnapshot,
+  useHistorySnapshot,
+  useNewFilesSnapshot,
+  type HistorySnapshot,
+  type NewFilesSnapshot,
+} from './activity-repo';
 export { loadLibrarySnapshot, useLibrarySnapshot, type LibrarySnapshot } from './library-repo';
 export { loadWorkDetails, useWorkDetails, type WorkDetails } from './work-details-repo';
 export { loadReaderSession, useReaderSession, type ReaderSession } from './reader-repo';
