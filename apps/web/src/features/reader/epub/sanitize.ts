@@ -249,49 +249,443 @@ export function sanitizeBookDocument(text: string, type: string): string {
   return new XMLSerializer().serializeToString(doc);
 }
 
-// `@import` + (`url(...)` or a string) + optional media list, through `;` (or the end of the rule
-// block / the text for a missing semicolon). Quoted parts may contain `;`.
-const CSS_IMPORT =
-  /@import(?![\w-])(?:\s*url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)|\s*"[^"]*"|\s*'[^']*')?[^;{}]*(?:;|(?=\})|$)/gi;
-const CSS_URL_FUNCTION =
-  /url\(\s*(?:"((?:[^"\\]|\\[\s\S])*)"|'((?:[^'\\]|\\[\s\S])*)'|((?:[^)\\]|\\[\s\S])*))\s*\)/gi;
-const CSS_IMAGE_SET = /(?:-webkit-)?image-set\((?:[^()"']|"[^"]*"|'[^']*'|\([^()]*\))*\)/gi;
-const CSS_STRING = /"((?:[^"\\]|\\[\s\S])*)"|'((?:[^'\\]|\\[\s\S])*)'/g;
+// --- CSS ---
+//
+// Regexes cannot sanitize CSS: the browser decodes escapes in at-keywords and function names
+// (`@\69mport`, `u\72l(`), skips comments between tokens (`@import/**/"…"`), and so on. So the
+// text is tokenized following CSS Syntax Level 3 §4, decisions are taken on the decoded token
+// names and values, and the output is rebuilt from slices of the original text: anything that is
+// not touched stays byte-identical.
 
-function decodeCssEscapes(value: string): string {
-  return value.replace(/\\(?:([0-9a-f]{1,6})[ \t\n\r\f]?|([\s\S]))/gi, (_match, hex, other) => {
-    if (typeof hex === 'string') {
-      const code = parseInt(hex, 16);
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '\ufffd';
+type CssTokenType =
+  | 'whitespace'
+  | 'comment'
+  | 'ident'
+  | 'function'
+  | 'at-keyword'
+  | 'hash'
+  | 'string'
+  | 'bad-string'
+  | 'url'
+  | 'bad-url'
+  | 'number'
+  | 'delim'
+  | 'cdo'
+  | 'cdc'
+  | '('
+  | ')'
+  | '['
+  | ']'
+  | '{'
+  | '}'
+  | ';'
+  | ','
+  | ':';
+
+/** `value` is the decoded name (ident, function, at-keyword, hash), string or url. */
+export interface CssToken {
+  type: CssTokenType;
+  start: number;
+  end: number;
+  value: string;
+}
+
+const HEX_DIGIT = /[0-9a-f]/i;
+const ASCII_UPPER = /[A-Z]/g;
+
+function asciiLower(text: string): string {
+  return text.replace(ASCII_UPPER, (letter) => letter.toLowerCase());
+}
+
+function isCssNewline(char: string): boolean {
+  return char === '\n' || char === '\r' || char === '\f';
+}
+
+function isCssWhitespace(char: string): boolean {
+  return char === ' ' || char === '\t' || isCssNewline(char);
+}
+
+function isCssDigit(char: string): boolean {
+  return char >= '0' && char <= '9' && char.length === 1;
+}
+
+function isCssIdentStart(char: string): boolean {
+  if (char === '') return false;
+  return /[A-Za-z_]/.test(char) || char.charCodeAt(0) >= 0x80 || char === '\0';
+}
+
+function isCssIdentChar(char: string): boolean {
+  return isCssIdentStart(char) || isCssDigit(char) || char === '-';
+}
+
+function isCssNonPrintable(char: string): boolean {
+  const code = char.charCodeAt(0);
+  return (
+    (code <= 0x08 && char !== '') ||
+    code === 0x0b ||
+    (code >= 0x0e && code <= 0x1f) ||
+    code === 0x7f
+  );
+}
+
+/** Exported for tests. Tokens cover the whole text, in order, with no gaps. */
+export function tokenizeCss(css: string): CssToken[] {
+  const tokens: CssToken[] = [];
+  const length = css.length;
+  let pos = 0;
+
+  // '' stands for EOF.
+  const at = (index: number): string => (index < length ? css.charAt(index) : '');
+
+  const validEscape = (index: number): boolean =>
+    at(index) === '\\' && !isCssNewline(at(index + 1));
+
+  const wouldStartIdent = (index: number): boolean => {
+    const first = at(index);
+    if (first === '-') {
+      const second = at(index + 1);
+      return isCssIdentStart(second) || second === '-' || validEscape(index + 1);
     }
-    return /[\n\r\f]/.test(String(other)) ? '' : String(other);
-  });
+    if (isCssIdentStart(first)) return true;
+    return first === '\\' && validEscape(index);
+  };
+
+  const wouldStartNumber = (index: number): boolean => {
+    const first = at(index);
+    if (first === '+' || first === '-') {
+      return isCssDigit(at(index + 1)) || (at(index + 1) === '.' && isCssDigit(at(index + 2)));
+    }
+    if (first === '.') return isCssDigit(at(index + 1));
+    return isCssDigit(first);
+  };
+
+  // `pos` is just after the backslash.
+  const consumeEscape = (): string => {
+    const char = at(pos);
+    if (char === '') return '\ufffd';
+    if (HEX_DIGIT.test(char)) {
+      let hex = '';
+      while (hex.length < 6 && HEX_DIGIT.test(at(pos))) {
+        hex += at(pos);
+        pos += 1;
+      }
+      if (at(pos) === '\r' && at(pos + 1) === '\n') pos += 2;
+      else if (isCssWhitespace(at(pos))) pos += 1;
+      const code = parseInt(hex, 16);
+      const invalid = code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff);
+      return invalid ? '\ufffd' : String.fromCodePoint(code);
+    }
+    pos += 1;
+    return char;
+  };
+
+  const consumeName = (): string => {
+    let name = '';
+    for (;;) {
+      const char = at(pos);
+      if (isCssIdentChar(char)) {
+        name += char;
+        pos += 1;
+      } else if (validEscape(pos)) {
+        pos += 1;
+        name += consumeEscape();
+      } else {
+        return name;
+      }
+    }
+  };
+
+  const consumeNumber = (): void => {
+    if (at(pos) === '+' || at(pos) === '-') pos += 1;
+    while (isCssDigit(at(pos))) pos += 1;
+    if (at(pos) === '.' && isCssDigit(at(pos + 1))) {
+      pos += 1;
+      while (isCssDigit(at(pos))) pos += 1;
+    }
+    const exponent = at(pos);
+    if (exponent === 'e' || exponent === 'E') {
+      const next = at(pos + 1);
+      if (isCssDigit(next) || ((next === '+' || next === '-') && isCssDigit(at(pos + 2)))) {
+        pos += 2;
+        while (isCssDigit(at(pos))) pos += 1;
+      }
+    }
+  };
+
+  // `pos` is on the opening quote.
+  const consumeString = (): { value: string; bad: boolean } => {
+    const quote = at(pos);
+    pos += 1;
+    let value = '';
+    for (;;) {
+      const char = at(pos);
+      if (char === '') return { value, bad: false };
+      if (char === quote) {
+        pos += 1;
+        return { value, bad: false };
+      }
+      if (isCssNewline(char)) return { value, bad: true };
+      if (char === '\\') {
+        const next = at(pos + 1);
+        if (next === '') {
+          pos += 1;
+        } else if (isCssNewline(next)) {
+          pos += next === '\r' && at(pos + 2) === '\n' ? 3 : 2;
+        } else {
+          pos += 1;
+          value += consumeEscape();
+        }
+      } else {
+        value += char;
+        pos += 1;
+      }
+    }
+  };
+
+  const consumeBadUrlRemnants = (): void => {
+    for (;;) {
+      const char = at(pos);
+      if (char === ')') {
+        pos += 1;
+        return;
+      }
+      if (char === '') return;
+      if (validEscape(pos)) {
+        pos += 1;
+        consumeEscape();
+      } else {
+        pos += 1;
+      }
+    }
+  };
+
+  // `pos` is after `url(` and its leading whitespace.
+  const consumeUrl = (): { value: string; bad: boolean } => {
+    let value = '';
+    for (;;) {
+      const char = at(pos);
+      if (char === ')') {
+        pos += 1;
+        return { value, bad: false };
+      }
+      if (char === '') return { value, bad: false };
+      if (isCssWhitespace(char)) {
+        while (isCssWhitespace(at(pos))) pos += 1;
+        if (at(pos) === ')') {
+          pos += 1;
+          return { value, bad: false };
+        }
+        if (at(pos) === '') return { value, bad: false };
+        consumeBadUrlRemnants();
+        return { value, bad: true };
+      }
+      if (char === '"' || char === "'" || char === '(' || isCssNonPrintable(char)) {
+        consumeBadUrlRemnants();
+        return { value, bad: true };
+      }
+      if (char === '\\') {
+        if (!validEscape(pos)) {
+          consumeBadUrlRemnants();
+          return { value, bad: true };
+        }
+        pos += 1;
+        value += consumeEscape();
+      } else {
+        value += char;
+        pos += 1;
+      }
+    }
+  };
+
+  const push = (type: CssTokenType, start: number, value = ''): void => {
+    tokens.push({ type, start, end: pos, value });
+  };
+
+  const consumeIdentLike = (start: number): void => {
+    const name = consumeName();
+    if (asciiLower(name) === 'url' && at(pos) === '(') {
+      pos += 1;
+      while (isCssWhitespace(at(pos)) && isCssWhitespace(at(pos + 1))) pos += 1;
+      const first = at(pos);
+      const second = at(pos + 1);
+      const quoted = first === '"' || first === "'";
+      if (quoted || (isCssWhitespace(first) && (second === '"' || second === "'"))) {
+        push('function', start, name);
+        return;
+      }
+      while (isCssWhitespace(at(pos))) pos += 1;
+      const url = consumeUrl();
+      push(url.bad ? 'bad-url' : 'url', start, url.value);
+    } else if (at(pos) === '(') {
+      pos += 1;
+      push('function', start, name);
+    } else {
+      push('ident', start, name);
+    }
+  };
+
+  const SINGLE_CHAR_TOKENS = '()[]{};,:';
+
+  while (pos < length) {
+    const start = pos;
+    const char = at(pos);
+
+    if (char === '/' && at(pos + 1) === '*') {
+      const close = css.indexOf('*/', pos + 2);
+      pos = close === -1 ? length : close + 2;
+      push('comment', start);
+    } else if (isCssWhitespace(char)) {
+      while (isCssWhitespace(at(pos))) pos += 1;
+      push('whitespace', start);
+    } else if (char === '"' || char === "'") {
+      const string = consumeString();
+      push(string.bad ? 'bad-string' : 'string', start, string.value);
+    } else if (char === '#') {
+      pos += 1;
+      if (isCssIdentChar(at(pos)) || validEscape(pos)) {
+        push('hash', start, consumeName());
+      } else {
+        push('delim', start);
+      }
+    } else if (SINGLE_CHAR_TOKENS.includes(char)) {
+      pos += 1;
+      push(char as CssTokenType, start);
+    } else if (
+      isCssDigit(char) ||
+      ((char === '+' || char === '-' || char === '.') && wouldStartNumber(pos))
+    ) {
+      consumeNumber();
+      if (wouldStartIdent(pos)) consumeName();
+      else if (at(pos) === '%') pos += 1;
+      push('number', start);
+    } else if (char === '-' && css.startsWith('-->', pos)) {
+      pos += 3;
+      push('cdc', start);
+    } else if (char === '<' && css.startsWith('<!--', pos)) {
+      pos += 4;
+      push('cdo', start);
+    } else if (char === '@') {
+      pos += 1;
+      if (wouldStartIdent(pos)) push('at-keyword', start, consumeName());
+      else push('delim', start);
+    } else if (
+      isCssIdentStart(char) ||
+      (char === '-' && wouldStartIdent(pos)) ||
+      validEscape(pos)
+    ) {
+      consumeIdentLike(start);
+    } else {
+      pos += 1;
+      push('delim', start);
+    }
+  }
+  return tokens;
 }
 
-function isExternalCssUrl(value: string): boolean {
-  return /^(?:https?:|\/\/)/i.test(normalizeUrl(decodeCssEscapes(value)));
+/** Index of the token that closes the block opened at `index` (`tokens.length` if unclosed). */
+function findCssClose(tokens: readonly CssToken[], index: number): number {
+  const closers: string[] = [];
+  for (let i = index; i < tokens.length; i += 1) {
+    const type = tokens[i]?.type;
+    if (type === 'function' || type === '(') closers.push(')');
+    else if (type === '[') closers.push(']');
+    else if (type === '{') closers.push('}');
+    else if (type === closers[closers.length - 1]) {
+      closers.pop();
+      if (closers.length === 0) return i;
+    }
+  }
+  return tokens.length;
 }
 
+/** Index of the first token after the at-rule that starts at `index` (`;` or `{}` block). */
+function cssAtRuleEnd(tokens: readonly CssToken[], index: number): number {
+  let i = index + 1;
+  while (i < tokens.length) {
+    const type = tokens[i]?.type;
+    if (type === ';') return i + 1;
+    if (type === '{') return findCssClose(tokens, i) + 1;
+    if (type === '}') return i; // closes the enclosing block: not part of this rule
+    if (type === 'function' || type === '(' || type === '[') i = findCssClose(tokens, i) + 1;
+    else i += 1;
+  }
+  return i;
+}
+
+function isExternalCssUrl(decoded: string): boolean {
+  return /^(?:https?:|\/\/)/i.test(normalizeUrl(decoded));
+}
+
+function hasExternalCssReference(tokens: readonly CssToken[], from: number, to: number): boolean {
+  for (let i = from; i < to; i += 1) {
+    const token = tokens[i];
+    if (!token) continue;
+    if (token.type === 'bad-url') return true;
+    if ((token.type === 'string' || token.type === 'url') && isExternalCssUrl(token.value)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Functions whose strings are fetched: `url("…")`, `src("…")`, `image-set(…)`. */
+const CSS_FETCHING_FUNCTIONS: ReadonlySet<string> = new Set([
+  'url',
+  'src',
+  'image-set',
+  '-webkit-image-set',
+]);
+
+function processCss(css: string, removeImports: boolean): string {
+  const tokens = tokenizeCss(css);
+  let out = '';
+  let i = 0;
+  while (i < tokens.length) {
+    const token = tokens[i];
+    if (!token) break;
+
+    if (removeImports && token.type === 'at-keyword' && asciiLower(token.value) === 'import') {
+      i = cssAtRuleEnd(tokens, i);
+    } else if (token.type === 'at-keyword' && asciiLower(token.value) === 'namespace') {
+      // The namespace of `@namespace svg url(http://www.w3.org/2000/svg)` is a name, not a fetch.
+      const end = cssAtRuleEnd(tokens, i);
+      out += css.slice(token.start, tokens[end]?.start ?? css.length);
+      i = end;
+    } else if (
+      token.type === 'bad-url' ||
+      (token.type === 'url' && isExternalCssUrl(token.value))
+    ) {
+      out += 'none';
+      i += 1;
+    } else if (token.type === 'function' && CSS_FETCHING_FUNCTIONS.has(asciiLower(token.value))) {
+      const close = findCssClose(tokens, i);
+      if (hasExternalCssReference(tokens, i + 1, close)) {
+        out += 'none';
+        i = close + 1;
+      } else {
+        out += css.slice(token.start, token.end);
+        i += 1;
+      }
+    } else {
+      out += css.slice(token.start, token.end);
+      i += 1;
+    }
+  }
+  return out;
+}
+
+/** Remote `url()` / `src()` / `image-set()` only: attribute values are not style sheets. */
 function replaceExternalCssUrls(css: string): string {
-  return css
-    .replace(CSS_URL_FUNCTION, (match, double, single, bare) =>
-      isExternalCssUrl(String(double ?? single ?? bare ?? '')) ? 'none' : match,
-    )
-    .replace(CSS_IMAGE_SET, (match) =>
-      Array.from(match.matchAll(CSS_STRING)).some((string) =>
-        isExternalCssUrl(string[1] ?? string[2] ?? ''),
-      )
-        ? 'none'
-        : match,
-    );
+  return css.includes('(') ? processCss(css, false) : css;
 }
 
 /**
- * Removes `@import` rules and turns `url(...)` values (and `image-set("…")` strings) that point to
- * `http:`, `https:` or `//` into `none`, seeing through CSS escapes, tabs and newlines. Local,
- * `blob:` and `data:` URLs stay. (The CSP blocks them anyway in XHTML/HTML; an SVG document has no
- * CSP, so there this is the only barrier.)
+ * Removes `@import` rules and turns `url(...)`, `src("…")` and `image-set(…)` values that point to
+ * `http:`, `https:` or `//` into `none`, whatever the escapes, comments, tabs or newlines used to
+ * hide them (decisions are taken on decoded CSS tokens). Local, `blob:` and `data:` URLs and all
+ * other CSS stay byte-identical. (The CSP blocks remote loads anyway in XHTML/HTML; an SVG
+ * document has no CSP, so there this is the only barrier.)
  */
 export function sanitizeBookCss(text: string): string {
-  return replaceExternalCssUrls(text.replace(CSS_IMPORT, ''));
+  return processCss(text, true);
 }

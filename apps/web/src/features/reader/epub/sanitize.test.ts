@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { EPUB_LABELS } from '../../../constants/labels';
 import { EPUB, type FoliateLoader } from '../../../vendor/foliate-js/epub.js';
-import { BOOK_CSP, sanitizeBookCss, sanitizeBookDocument } from './sanitize';
+import { BOOK_CSP, sanitizeBookCss, sanitizeBookDocument, tokenizeCss } from './sanitize';
 
 const XHTML = 'application/xhtml+xml';
 const HTML = 'text/html';
@@ -683,6 +683,209 @@ describe('sanitizeBookCss › hidden remote URLs', () => {
   });
 });
 
+const EXTERNAL_CSS_VALUE = /^(?:https?:|\/\/)/i;
+
+function decodeAllCssEscapes(css: string): string {
+  return css.replace(/\\(?:([0-9a-f]{1,6})[ \t\n\r\f]?|([\s\S]))/gi, (_match, hex, other) =>
+    typeof hex === 'string' ? String.fromCodePoint(parseInt(hex, 16) || 0xfffd) : String(other),
+  );
+}
+
+/**
+ * Property check: re-tokenizing sanitized CSS finds no `import` at-keyword, no external string,
+ * url token or bad url, and a naive decode of every escape finds no `@import` / remote url().
+ */
+function expectNoRemoteCss(css: string, where: string): void {
+  const tokens = tokenizeCss(css);
+  expect(tokens.map((token) => css.slice(token.start, token.end)).join(''), where).toBe(css);
+  for (const token of tokens) {
+    const label = `${where}: ${token.type} ${token.value}`;
+    expect(token.type === 'at-keyword' && token.value.toLowerCase() === 'import', label).toBe(
+      false,
+    );
+    expect(token.type, label).not.toBe('bad-url');
+    if (token.type === 'string' || token.type === 'url') {
+      expect(EXTERNAL_CSS_VALUE.test(token.value.replace(/[\t\n\r]/g, '').trim()), label).toBe(
+        false,
+      );
+    }
+  }
+  const decoded = decodeAllCssEscapes(css).toLowerCase();
+  expect(decoded, where).not.toContain('@import');
+  expect(decoded, where).not.toMatch(/(?:url|src|image-set)\(\s*["']?\s*(?:https?:|\/\/)/);
+}
+
+describe('sanitizeBookCss › escaped and hidden forms (tokenizer)', () => {
+  // [label, css, expected output]
+  const HIDDEN: [string, string, string][] = [
+    ['escaped at-keyword', '@\\69mport "https://example.invalid/track.css";', ''],
+    ['mixed-case escaped at-keyword', '@IMP\\4fRT url(https://example.invalid/track.css);', ''],
+    ['six-digit escape', '@\\000069mport "https://example.invalid/a.css";', ''],
+    ['escape ended by a space', '@im\\70 ort "https://example.invalid/a.css";', ''],
+    ['comment after the at-keyword', '@import/**/"https://example.invalid/a.css";', ''],
+    [
+      'comment inside the prelude',
+      '@import /* x */ url(/* y */ "https://example.invalid/a.css") screen;',
+      '',
+    ],
+    [
+      'import inside a block',
+      '@media print { @\\69mport url("https://example.invalid/a.css"); p { color: red } }',
+      '@media print {  p { color: red } }',
+    ],
+    [
+      'import ended by the block end',
+      '@media print { @import "https://example.invalid/a.css" }',
+      '@media print { }',
+    ],
+    ['import without a semicolon', '@import "https://example.invalid/a.css"', ''],
+    [
+      'escaped function name',
+      'a { background: u\\72l(https://example.invalid/a.png) }',
+      'a { background: none }',
+    ],
+    [
+      'escaped name ended by a space',
+      'a { background: \\75 rl("https://example.invalid/a.png") }',
+      'a { background: none }',
+    ],
+    [
+      'escaped scheme',
+      'a { background: url(ht\\74ps://example.invalid/a.png) }',
+      'a { background: none }',
+    ],
+    [
+      'escaped slashes',
+      'a { background: url("\\2f \\2f example.invalid/a.png") }',
+      'a { background: none }',
+    ],
+    [
+      'quoted with spaces',
+      'a { background: url(  "https://example.invalid/a.png"  ) }',
+      'a { background: none }',
+    ],
+    ['uppercase name', 'a { background: URL(//example.invalid/a.png) }', 'a { background: none }'],
+    ['bad url', 'a { background: url(https://example.invalid/a b.png) }', 'a { background: none }'],
+    [
+      'escaped colon in image-set',
+      'a { background: image-set("https\\3a//example.invalid/a.png" 1x) }',
+      'a { background: none }',
+    ],
+    [
+      'image-set url()',
+      'a { background: IMAGE-SET(url(https://example.invalid/a.png) 1x) }',
+      'a { background: none }',
+    ],
+    [
+      'prefixed image-set',
+      'a { background: -webkit-image-set("//example.invalid/a.png" 1x) }',
+      'a { background: none }',
+    ],
+    [
+      'escaped image-set name',
+      'a { background: image\\2d set("https://example.invalid/a.png" 1x) }',
+      'a { background: none }',
+    ],
+    ['src()', 'a { background: src("https://example.invalid/a.png") }', 'a { background: none }'],
+    [
+      'escaped src()',
+      'a { background: \\73 rc("//example.invalid/a.png") }',
+      'a { background: none }',
+    ],
+  ];
+
+  const svg = (inner: string): string =>
+    `<svg xmlns="${SVG_NS}" xmlns:xlink="${XLINK_NS}" width="10" height="10">${inner}</svg>`;
+  const escapeText = (css: string): string =>
+    css.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const escapeAttribute = (css: string): string => escapeText(css).replace(/"/g, '&quot;');
+
+  it.each(HIDDEN)('text/css resource: %s', (_label, css, expected) => {
+    const out = sanitizeBookCss(css);
+    expect(out).toBe(expected);
+    expect(out).not.toContain('example.invalid');
+    expectNoRemoteCss(out, css);
+  });
+
+  it.each(HIDDEN)('<style> of an SVG document: %s', (_label, css, expected) => {
+    const out = sanitizeBookDocument(svg(`<style>${escapeText(css)}</style>`), SVG);
+    expect(out).not.toContain('example.invalid');
+    const text = first(parse(out, SVG), 'style').textContent ?? '';
+    expect(text).toBe(expected);
+    expectNoRemoteCss(text, css);
+  });
+
+  it.each(HIDDEN)('style attribute: %s', (_label, css, expected) => {
+    const out = sanitizeBookDocument(svg(`<rect style="${escapeAttribute(css)}"/>`), SVG);
+    expect(out).not.toContain('example.invalid');
+    const value = first(parse(out, SVG), 'rect').getAttribute('style') ?? '';
+    expect(value).toBe(expected);
+    expectNoRemoteCss(value, css);
+  });
+
+  it('keeps everything else byte-identical', () => {
+    const untouched = [
+      'p::before { content: "\\201C"; }',
+      'p::after { content: "she said \\"hi\\" and left"; }',
+      "q { content: 'it\\'s'; font-family: \"A\\ B\", serif }",
+      'a { background: url(im\\61ge.png) }',
+      'a { background: url( "local.png" ) no-repeat }',
+      '@media (min-width: 600px) { p { color: red; margin: 0 .5em 1e3px -2% } }',
+      '@font-face { font-family: X; src: url(blob:https://app.example/9f) format("woff2"); }',
+      '@font-face { font-family: Y; src: url("blob:https://app.example/9f"), url(data:font/woff2;base64,AAAA); }',
+      'p { background: url(data:image/png;base64,AAAA) }',
+      'a { background: image-set("local.png" 1x, url(local2.png) 2x) }',
+      '/* @import "https://example.invalid/x.css" and url(https://example.invalid/y.png) */ p { color: red }',
+      'p { content: "@import url(https://example.invalid/x.css)" }',
+      'p { content: "https://example.invalid/not-a-fetch" }',
+      '@charset "utf-8";\n@namespace svg url(http://www.w3.org/2000/svg);\nsvg|a { color: red }',
+      'a:not(.b)[href^="https://example.invalid"] { color: #abc }',
+      '.\\31 0 { color: red } #\\#id { color: blue } p { width: calc(1px + (2px * 3)) }',
+      'p { color: red ',
+      'p { content: "unterminated',
+      '<!-- p { color: red } -->',
+    ];
+    for (const css of untouched) {
+      expect(sanitizeBookCss(css), css).toBe(css);
+    }
+    const style = sanitizeBookDocument(
+      svg(`<style>${escapeText(untouched[5] ?? '')}</style>`),
+      SVG,
+    );
+    expect(first(parse(style, SVG), 'style').textContent).toBe(untouched[5]);
+  });
+
+  it('keeps the rules that follow a removed @import', () => {
+    expect(sanitizeBookCss('@\\69mport "https://example.invalid/a.css";\nh1 { color: red }')).toBe(
+      '\nh1 { color: red }',
+    );
+    expect(
+      sanitizeBookCss('@import url("a;b") screen;p{margin:0}@import "c.css" print{}q{top:0}'),
+    ).toBe('p{margin:0}q{top:0}');
+  });
+
+  it('does not treat attribute text that is not a style sheet as CSS to rewrite', () => {
+    const out = sanitizeBookDocument(
+      svg('<text title="@import is a rule; u\\72l(x) too">t</text>'),
+      SVG,
+    );
+    expect(first(parse(out, SVG), 'text').getAttribute('title')).toBe(
+      '@import is a rule; u\\72l(x) too',
+    );
+  });
+
+  it('tokenizes into contiguous tokens that cover the whole text', () => {
+    for (const [, css] of HIDDEN) {
+      const tokens = tokenizeCss(css);
+      expect(tokens[0]?.start).toBe(0);
+      expect(tokens[tokens.length - 1]?.end).toBe(css.length);
+      tokens.slice(1).forEach((token, index) => {
+        expect(token.start).toBe(tokens[index]?.end);
+      });
+    }
+  });
+});
+
 describe('sanitizeBookDocument › data: URLs', () => {
   it('removes data: text/html targets from <area href> and from SVG <a> / <use> / <link>', () => {
     const body =
@@ -933,6 +1136,7 @@ describe.each(['malicious.epub', 'no-toc.epub', 'fixed-layout.epub'])('fixture %
         const css = sanitizeBookCss(text);
         expect(css, name).not.toMatch(/@import/i);
         expect(css, name).not.toMatch(/url\(\s*["']?\s*(?:https?:|\/\/)/i);
+        expectNoRemoteCss(css, name);
       }
     }
     expect(documents).toBeGreaterThan(1);
@@ -1041,6 +1245,8 @@ describe('malicious.epub', () => {
       '<?xml-stylesheet type="text/css" href="https://example.invalid/pi.css"?>',
       '@import "https://example.invalid/leak.css"',
       'fill: url(https://example.invalid/p.svg#x)',
+      '@\\69mport "https://example.invalid/escaped.css";',
+      'fill: u\\72l(https://example.invalid/escaped.svg#x)',
       'style="fill:url(https://example.invalid/q.svg#x)"',
       'filter="url(https://example.invalid/f.svg#x)"',
       '<a xlink:href="data:text/html,',
@@ -1059,6 +1265,10 @@ describe('malicious.epub', () => {
     expect(first(doc, 'rect').getAttribute('style')).toBe('fill:none');
     expect(first(doc, 'rect').hasAttribute('filter')).toBe(false);
     expect(first(doc, 'text').textContent).toBe('Página SVG de teste');
+    // the escaped @import and u\72l() are gone too; the sheet left is only harmless CSS
+    const style = first(doc, 'style').textContent ?? '';
+    expectNoRemoteCss(style, 'page-svg.svg <style>');
+    expect(style.replace(/\s+/g, ' ').trim()).toBe('rect { fill: none } rect { fill: none }');
   });
 
   it('local CSS: remote @import and url() are gone, local url() stays', async () => {

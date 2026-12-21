@@ -243,7 +243,9 @@ const evilChapter = chapterXhtml(
 const evilPageSvg = `<?xml version="1.0" encoding="utf-8"?>
 <?xml-stylesheet type="text/css" href="https://example.invalid/pi.css"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="300" height="200" viewBox="0 0 300 200">
-  <style>@import "https://example.invalid/leak.css"; rect { fill: url(https://example.invalid/p.svg#x) }</style>
+  <style>@import "https://example.invalid/leak.css"; rect { fill: url(https://example.invalid/p.svg#x) }
+@\\69mport "https://example.invalid/escaped.css";
+rect { fill: u\\72l(https://example.invalid/escaped.svg#x) }</style>
   <script>parent.document.title = 'pwned';</script>
   <rect width="300" height="200" fill="#466e96" style="fill:url(https://example.invalid/q.svg#x)" filter="url(https://example.invalid/f.svg#x)"/>
   <a xlink:href="data:text/html,%3Cscript%3Eparent.document.title%3D1%3C%2Fscript%3E"><text x="20" y="100" fill="#ffffff">Página SVG de teste</text></a>
