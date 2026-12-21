@@ -113,9 +113,9 @@ function navXhtml(items) {
 `;
 }
 
-function chapterXhtml(title, paragraphs, { head = '', bodyAttrs = '', extra = '' } = {}) {
+function chapterXhtml(title, paragraphs, { head = '', bodyAttrs = '', extra = '', prolog = '' } = {}) {
   return `<?xml version="1.0" encoding="utf-8"?>
-<!DOCTYPE html>
+<!DOCTYPE html>${prolog}
 <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="pt-BR" lang="pt-BR">
 <head>
   <meta charset="utf-8"/>
@@ -205,6 +205,9 @@ const evilChapter = chapterXhtml(
     '<img src="art.svg" alt="Imagem local"/>',
   ],
   {
+    // A root-level processing instruction is fetched before any CSP applies.
+    prolog: `
+<?xml-stylesheet href="https://example.invalid/pi.css"?>`,
     bodyAttrs: ` onload="localStorage.setItem('pwned', '1')" background="https://example.invalid/bg.png"`,
     head: `
   <meta http-equiv="refresh" content="0;url=https://example.invalid/"/>
@@ -223,6 +226,8 @@ const evilChapter = chapterXhtml(
   <embed src="https://example.invalid/e.swf"/>
   <form action="https://example.invalid/post"><input type="text" name="q"/></form>
   <video poster="https://example.invalid/poster.png" src="https://example.invalid/v.mp4"></video>
+  <img src="data:text/html,%3Cscript%3Eparent.document.title%3D1%3C%2Fscript%3E" usemap="#mapa" alt="Imagem com mapa"/>
+  <map name="mapa"><area shape="rect" coords="0,0,10,10" href="data:text/html,%3Cscript%3Eparent.document.title%3D1%3C%2Fscript%3E" alt="Área perigosa"/></map>
   <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="80" viewBox="0 0 120 80">
     <script>parent.document.title = 'pwned';</script>
     <rect width="120" height="80" fill="#966e46" onclick="parent.document.title = 'pwned'"/>
@@ -232,6 +237,18 @@ const evilChapter = chapterXhtml(
   </svg>`,
   },
 );
+
+// An SVG document placed directly in the spine: it is loaded into the iframe with no CSP at all,
+// so the sanitizer is the only barrier.
+const evilPageSvg = `<?xml version="1.0" encoding="utf-8"?>
+<?xml-stylesheet type="text/css" href="https://example.invalid/pi.css"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="300" height="200" viewBox="0 0 300 200">
+  <style>@import "https://example.invalid/leak.css"; rect { fill: url(https://example.invalid/p.svg#x) }</style>
+  <script>parent.document.title = 'pwned';</script>
+  <rect width="300" height="200" fill="#466e96" style="fill:url(https://example.invalid/q.svg#x)" filter="url(https://example.invalid/f.svg#x)"/>
+  <a xlink:href="data:text/html,%3Cscript%3Eparent.document.title%3D1%3C%2Fscript%3E"><text x="20" y="100" fill="#ffffff">Página SVG de teste</text></a>
+</svg>
+`;
 
 // Spine items whose manifest media type is not the exact lowercase `application/xhtml+xml`
 // (`text/xml`, mixed case): foliate compares types exactly, so these skip its replacement path
@@ -266,12 +283,13 @@ function createMalicious() {
           '<item id="chapter1" href="chapter1.xhtml" media-type="application/xhtml+xml" properties="scripted"/>',
           '<item id="chapter2" href="chapter2.xml" media-type="text/xml"/>',
           '<item id="chapter3" href="chapter3.xhtml" media-type="Application/XHTML+XML"/>',
+          '<item id="page-svg" href="page-svg.svg" media-type="image/svg+xml"/>',
           '<item id="css" href="style.css" media-type="text/css"/>',
           '<item id="extra" href="style-extra.css" media-type="text/css"/>',
           '<item id="art" href="art.svg" media-type="image/svg+xml"/>',
           '<item id="evil" href="scripts/evil.js" media-type="application/javascript"/>',
         ],
-        spine: ['chapter1', 'chapter2', 'chapter3'],
+        spine: ['chapter1', 'chapter2', 'chapter3', 'page-svg'],
       }),
     },
     {
@@ -280,8 +298,10 @@ function createMalicious() {
         { href: 'chapter1.xhtml', label: 'Capítulo malicioso' },
         { href: 'chapter2.xml', label: 'Capítulo malicioso (text/xml)' },
         { href: 'chapter3.xhtml', label: 'Capítulo malicioso (tipo em maiúsculas)' },
+        { href: 'page-svg.svg', label: 'Página SVG maliciosa' },
       ]),
     },
+    { name: 'page-svg.svg', data: evilPageSvg },
     { name: 'chapter1.xhtml', data: evilChapter },
     {
       name: 'chapter2.xml',
