@@ -92,10 +92,27 @@ describe('buildNewEntries', () => {
     const alpha = makeWork('alpha', 'alpha');
     const beta = makeWork('beta', 'beta');
     const files = [
-      makeFile('b-v1', 'beta', T2, { fileName: 'beta v1.cbz', volume: 1, sortIndex: 1 }),
-      makeFile('a-v10', 'alpha', T2, { fileName: 'alpha v10.cbz', volume: 10, sortIndex: 10 }),
-      makeFile('a-v2', 'alpha', T2, { fileName: 'alpha v2.cbz', volume: 2, sortIndex: 2 }),
-      makeFile('a-v1', 'alpha', T2, { fileName: 'alpha v1.cbz', volume: 1, sortIndex: 1 }),
+      // A real batch stamps each file a few milliseconds apart within the same second.
+      makeFile('b-v1', 'beta', '2026-03-01T10:00:01.999Z', {
+        fileName: 'beta v1.cbz',
+        volume: 1,
+        sortIndex: 1,
+      }),
+      makeFile('a-v10', 'alpha', '2026-03-01T10:00:01.240Z', {
+        fileName: 'alpha v10.cbz',
+        volume: 10,
+        sortIndex: 10,
+      }),
+      makeFile('a-v2', 'alpha', '2026-03-01T10:00:01.780Z', {
+        fileName: 'alpha v2.cbz',
+        volume: 2,
+        sortIndex: 2,
+      }),
+      makeFile('a-v1', 'alpha', '2026-03-01T10:00:01.050Z', {
+        fileName: 'alpha v1.cbz',
+        volume: 1,
+        sortIndex: 1,
+      }),
       makeFile('newer', 'beta', T3),
     ];
 

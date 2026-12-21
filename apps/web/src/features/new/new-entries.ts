@@ -11,10 +11,12 @@ function compareSortTitle(a: string, b: string): number {
   return a < b ? -1 : 1;
 }
 
-/** ISO timestamps sort lexicographically, so they are compared as strings. Newest first. */
+/**
+ * Newest first, by whole second: a batch stamps each file a few milliseconds apart, and files
+ * imported in the same second must tie so the tie-breakers decide their order (spec 10).
+ */
 function compareImportedAtDesc(a: string, b: string): number {
-  if (a === b) return 0;
-  return a < b ? 1 : -1;
+  return Math.floor(Date.parse(b) / 1000) - Math.floor(Date.parse(a) / 1000);
 }
 
 /**

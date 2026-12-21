@@ -49,8 +49,15 @@ export function HistoryPage(): ReactElement {
   // The live query drops a hidden row asynchronously. Once it is gone, move focus to the row
   // that took its place (next, else previous), or to the heading when the list became empty.
   useLayoutEffect(() => {
+    if (entries === null) return;
+    // A removal stays guarded until its row is really gone, so a fast second click on the same
+    // button cannot hide the work twice or show the toast twice.
+    for (const workId of removingRef.current) {
+      if (!entries.some((entry) => entry.work.id === workId)) removingRef.current.delete(workId);
+    }
+
     const pending = pendingFocusRef.current;
-    if (pending === null || entries === null) return;
+    if (pending === null) return;
     if (entries.some((entry) => entry.work.id === pending.removedWorkId)) return;
     pendingFocusRef.current = null;
 
@@ -77,10 +84,9 @@ export function HistoryPage(): ReactElement {
           await workRepo.hideFromHistory(workId);
           toast.show({ message: HISTORY_LABELS.removed });
         } catch {
-          pendingFocusRef.current = null;
-          toast.show({ message: WORK_LABELS.actionFailed });
-        } finally {
           removingRef.current.delete(workId);
+          if (pendingFocusRef.current?.removedWorkId === workId) pendingFocusRef.current = null;
+          toast.show({ message: WORK_LABELS.actionFailed });
         }
       })();
     },

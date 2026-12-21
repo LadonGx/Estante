@@ -38,13 +38,15 @@ function groupByWorkId<T extends { workId: string }>(rows: readonly T[]): Map<st
 function findLastRead(
   orderedFiles: readonly WorkFile[],
   progressByFileId: ReadonlyMap<string, Progress>,
-): { file: WorkFile; progress: Progress; lastReadAt: string } | null {
-  let best: { file: WorkFile; progress: Progress; lastReadAt: string } | null = null;
+): { file: WorkFile; progress: Progress } | null {
+  let best: { file: WorkFile; progress: Progress; time: number } | null = null;
   for (const file of orderedFiles) {
     const progress = progressByFileId.get(file.id);
     if (progress === undefined || progress.lastReadAt === null) continue;
-    if (best === null || progress.lastReadAt > best.lastReadAt) {
-      best = { file, progress, lastReadAt: progress.lastReadAt };
+    // Parsed like `resolveCurrentWorkFile` does, so both agree on any valid ISO form.
+    const time = Date.parse(progress.lastReadAt);
+    if (best === null || time > best.time) {
+      best = { file, progress, time };
     }
   }
   return best;

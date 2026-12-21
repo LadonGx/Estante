@@ -131,11 +131,13 @@ async function seedNewFixture(): Promise<NewFixture> {
     { label: 'Alvorada', importedAt: new Date(2026, 3, 20, 17, 30) },
   ]);
 
-  // Today 15:00: a batch imported in the same second, with work sortTitle as the tie-breaker.
+  // Today 14:59:59: a batch imported in the same second, stamped a few milliseconds apart like
+  // the import queue does (newest last), with work sortTitle as the tie-breaker.
   const bruma = await seedWork('Bruma', 'comic', [
-    { label: 'Bruma', importedAt: new Date(2026, 3, 20, 15, 0) },
+    { label: 'Bruma', importedAt: new Date(2026, 3, 20, 14, 59, 59, 40) },
   ]);
-  const batchTime = new Date(2026, 3, 20, 15, 0);
+  const batchTime = new Date(2026, 3, 20, 14, 59, 59, 420);
+  const lastInBatch = new Date(2026, 3, 20, 14, 59, 59, 910);
   // Created out of reading order (Cap. 2 first) so the test proves compareWorkFiles sorts them.
   const zefiroCap2 = await seedWork('Zéfiro', 'manga', [
     {
@@ -150,7 +152,7 @@ async function seedNewFixture(): Promise<NewFixture> {
       fileName: 'zefiro-cap-1.cbz',
       label: 'Cap. 1',
       sortIndex: 1,
-      importedAt: batchTime.toISOString(),
+      importedAt: lastInBatch.toISOString(),
       sourceSha256: nextHash(),
       sha256: nextHash(),
       storageKey: `files/${zefiroCap2.work.id}-1.cbz`,
@@ -281,7 +283,7 @@ describe('NewPage (/novos)', () => {
     const todayItems = within(today).getAllByRole('listitem');
     const todayLinks = todayItems.map((item) => within(item).getByRole('link'));
 
-    // Alvorada 17:30, then the 15:00 batch ordered by work.sortTitle (Bruma, Zéfiro) and
+    // Alvorada 17:30, then the 14:59:59 batch ordered by work.sortTitle (Bruma, Zéfiro) and
     // compareWorkFiles (Cap. 1 before Cap. 2, despite creation order).
     expect(todayLinks.map((link) => link.getAttribute('href'))).toEqual([
       workPath(fixture.alvorada.work.id),

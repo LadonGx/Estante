@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import {
@@ -507,6 +507,55 @@ describe('HistoryPage (/historico)', () => {
     expect(await screen.findByText('Nenhuma leitura recente')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Histórico' })).toHaveFocus();
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('hides the work once when the button is clicked again before the row disappears', async () => {
+    await seedThreeSimpleWorks();
+    const spy = vi.spyOn(workRepo, 'hideFromHistory');
+
+    try {
+      freezeNow(NOW);
+      renderHistoryPage();
+      await screen.findByRole('heading', { level: 2, name: 'Hoje' });
+
+      const button = screen.getByRole('button', { name: 'Remover Segunda Obra do histórico' });
+      fireEvent.click(button);
+      // The write has committed, but the live query has not re-rendered the list yet.
+      await spy.mock.results[0]!.value;
+      fireEvent.click(button);
+
+      await waitFor(() => {
+        expect(screen.queryByRole('link', { name: /Segunda Obra/ })).not.toBeInTheDocument();
+      });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(screen.getAllByText('Removido do histórico')).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('moves a mounted list to Ontem when the minute tick crosses midnight', () => {
+    const readAt = new Date(2026, 2, 10, 23, 50, 0).toISOString();
+    const snapshot = buildSnapshot(1);
+    vi.mocked(useHistorySnapshot).mockReturnValue({
+      works: snapshot.works.map((work) => ({ ...work, lastReadAt: readAt })),
+      files: snapshot.files,
+      progress: snapshot.progress.map((row) => ({ ...row, lastReadAt: readAt })),
+    });
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(new Date(2026, 2, 10, 23, 59, 30));
+    renderHistoryPage();
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Hoje' })).toBeInTheDocument();
+    expect(screen.getByText('há 9 min')).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Ontem' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Hoje' })).not.toBeInTheDocument();
+    expect(screen.getByText('ontem')).toBeInTheDocument();
   });
 
   it('keeps the row and shows the failure toast when hiding fails', async () => {

@@ -111,6 +111,25 @@ describe('buildHistoryEntries', () => {
     expect(entries[0]!.destinationNote).toBeNull();
   });
 
+  it('compares lastReadAt as instants, not strings, like resolveCurrentWorkFile', () => {
+    const work = makeWork('a');
+    const [f1, f2] = [makeFile('a', 1), makeFile('a', 2)] as [WorkFile, WorkFile];
+    // As strings '…00Z' > '…00.500Z' ('Z' > '.'), but 10:00:00.500 is the later instant.
+    const entries = buildHistoryEntries(
+      snapshotOf(
+        [work],
+        [f1, f2],
+        [
+          makeProgress(f1, { lastReadAt: '2026-03-03T10:00:00Z', fraction: 0.3 }),
+          makeProgress(f2, { lastReadAt: '2026-03-03T10:00:00.500Z', fraction: 0.6 }),
+        ],
+      ),
+    );
+
+    expect(entries[0]!.lastFile.id).toBe(f2.id);
+    expect(entries[0]!.destination.id).toBe(f2.id);
+  });
+
   it('shows the finished last file and opens the next unread one', () => {
     const work = makeWork('a');
     const [f1, f2, f3] = [makeFile('a', 1), makeFile('a', 2), makeFile('a', 3)] as [
