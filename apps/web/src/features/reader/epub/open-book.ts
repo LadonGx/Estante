@@ -11,52 +11,73 @@ const HTML_TYPE = 'text/html';
 const SVG_TYPE = 'image/svg+xml';
 const CSS_TYPE = 'text/css';
 
-/** Types a browser renders as an XML document although foliate does not know them. */
-const XML_DOCUMENT_ESSENCES: ReadonlySet<string> = new Set([
-  '',
-  'text/xml',
-  'application/xml',
-  'text/xsl',
-]);
+// Loose on purpose (not anchored): any spelling that mentions a script language is refused.
+const SCRIPT_TYPE = /\/(x-)?(javascript|ecmascript|jscript|livescript)/;
 
-const SCRIPT_ESSENCE = /\/(x-)?(javascript|ecmascript|jscript|livescript)$/;
+/** A well-formed `type/subtype` made of RFC 2045 token characters only. */
+const MIME_ESSENCE = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/;
+
+/** Passive types besides `image/*` (but SVG), `font/*`, `audio/*` and `video/*`. */
+const PASSIVE_ESSENCES: ReadonlySet<string> = new Set([
+  'text/plain',
+  'application/octet-stream',
+  'application/font-woff',
+  'application/font-woff2',
+  'application/font-sfnt',
+  'application/vnd.ms-opentype',
+  'application/x-font-ttf',
+  'application/x-font-otf',
+  'application/x-font-truetype',
+  'application/x-font-opentype',
+]);
+const PASSIVE_KINDS: ReadonlySet<string> = new Set(['image', 'font', 'audio', 'video']);
 
 /**
- * `type` without parameters, trimmed and lowercased: browsers compare MIME types case-insensitively,
- * foliate (`epub.js` `MIME`) compares them exactly, so the two disagree on `Text/XML` or
- * `application/xhtml+xml; charset=utf-8`.
+ * `type` without parameters, surrounding spaces and case: browsers compare MIME types
+ * case-insensitively, foliate (`epub.js` `MIME`) compares them exactly, so the two disagree on
+ * `Text/XML` or `application/xhtml+xml; charset=utf-8`. Other whitespace is kept, so a type with
+ * a tab or a control character does not look well-formed.
  */
 function mimeEssence(type: unknown): string {
-  return typeof type === 'string' ? (type.split(';')[0] ?? '').trim().toLowerCase() : '';
+  if (typeof type !== 'string') return '';
+  // `new Blob([data], { type })` turns a type with any character outside U+0020-U+007E (parameters
+  // included) into "", which the browser then sniffs: such a type is not trusted as anything.
+  if (/[^\u0020-\u007e]/.test(type)) return '';
+  return (type.split(';')[0] ?? '').replace(/^ +| +$/g, '').toLowerCase();
+}
+
+function isPassiveType(essence: string): boolean {
+  if (!MIME_ESSENCE.test(essence) || essence === SVG_TYPE) return false;
+  const [kind = ''] = essence.split('/');
+  return PASSIVE_KINDS.has(kind) || PASSIVE_ESSENCES.has(essence);
 }
 
 type Handling =
-  { kind: 'document'; parseAs: string; type: string } | { kind: 'css' } | { kind: 'untouched' };
+  | { kind: 'document'; parseAs: string; type: string }
+  | { kind: 'css' }
+  | { kind: 'passive'; type: string };
 
 /**
- * What the `data` hook does with a resource. Anything a browser could render as a document gets
- * sanitized, even when foliate itself did not recognize its type (it would otherwise hand the raw
- * text to the iframe as a `blob:` URL with that type).
+ * What the `data` hook does with a resource. An allowlist: only a well-formed passive type
+ * (images, fonts, audio, video, plain text, octet-stream) is left alone. Everything else is
+ * treated as a document and sanitized, because `new Blob([data], { type })` turns an invalid type
+ * into `""` and the browser then sniffs the blob (`unknown/unknown`, `*` / `*`, `application/unknown`
+ * and the like are sniffed as HTML too), which would run script without our CSP.
  */
 function handlingOf(essence: string): Handling {
   if (essence === XHTML_TYPE || essence === HTML_TYPE || essence === SVG_TYPE) {
     return { kind: 'document', parseAs: essence, type: essence };
   }
   if (essence === CSS_TYPE) return { kind: 'css' };
-  if (
-    XML_DOCUMENT_ESSENCES.has(essence) ||
-    essence.endsWith('+xml') ||
-    essence.endsWith('/xhtml') ||
-    essence.includes('html')
-  ) {
-    // Not an XHTML root: `sanitizeBookDocument` answers with its safe page.
-    return { kind: 'document', parseAs: XHTML_TYPE, type: XHTML_TYPE };
-  }
-  return { kind: 'untouched' };
+  if (isPassiveType(essence)) return { kind: 'passive', type: essence };
+  // Not an XHTML root, or not a document at all: `sanitizeBookDocument` answers with its safe page.
+  return { kind: 'document', parseAs: XHTML_TYPE, type: XHTML_TYPE };
 }
 
-function isScriptType(essence: string): boolean {
-  return essence === 'module' || SCRIPT_ESSENCE.test(essence);
+function isScriptType(type: unknown): boolean {
+  if (typeof type !== 'string') return false;
+  const lower = type.toLowerCase();
+  return SCRIPT_TYPE.test(lower) || mimeEssence(lower) === 'module';
 }
 
 export interface OpenedEpub {
@@ -86,7 +107,7 @@ export function installBookSecurity(book: Pick<EPUB, 'transformTarget'>): void {
   target.addEventListener('load', (event) => {
     const detail = (event as CustomEvent<FoliateTransformLoadDetail>).detail;
     // foliate's own script check (`MIME.JS`) is case-sensitive: `Application/JavaScript` passes it.
-    if (detail.isScript || isScriptType(mimeEssence(detail.type))) detail.allow = false;
+    if (detail.isScript || isScriptType(detail.type)) detail.allow = false;
   });
 
   target.addEventListener('data', (event) => {
@@ -104,6 +125,9 @@ export function installBookSecurity(book: Pick<EPUB, 'transformTarget'>): void {
         .then(textOf)
         .then((text) => sanitizeBookCss(text));
       detail.type = CSS_TYPE;
+    } else {
+      // Canonical, so the blob never gets a type the browser reads differently from us.
+      detail.type = handling.type;
     }
   });
 }

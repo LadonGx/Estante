@@ -283,25 +283,79 @@ describe('installBookSecurity: data hook', () => {
     },
   );
 
-  it('leaves images, fonts, audio, video and plain text untouched, type included', () => {
+  it.each([
+    ['image/png', 'image/png'],
+    ['image/jpeg', 'image/jpeg'],
+    ['IMAGE/JPEG', 'image/jpeg'],
+    ['image/png; foo=bar', 'image/png'],
+    ['font/woff2', 'font/woff2'],
+    ['application/vnd.ms-opentype', 'application/vnd.ms-opentype'],
+    ['Application/Font-Woff', 'application/font-woff'],
+    ['application/x-font-ttf', 'application/x-font-ttf'],
+    ['audio/mpeg', 'audio/mpeg'],
+    ['video/mp4', 'video/mp4'],
+    ['text/plain', 'text/plain'],
+    ['text/plain; charset=utf-8', 'text/plain'],
+    ['application/octet-stream', 'application/octet-stream'],
+  ])(
+    'leaves the data of the passive type %j untouched, with the canonical type',
+    (type, canonical) => {
+      const { target, book } = fakeTarget();
+      installBookSecurity(book);
+
+      const data = Promise.resolve(new Blob(['x']));
+      const detail = dispatchData(target, type, data);
+
+      expect(detail.data).toBe(data);
+      expect(detail.type).toBe(canonical);
+    },
+  );
+
+  // `new Blob([data], { type })` turns a type with a character outside U+0020-U+007E into "", and
+  // the browser sniffs `unknown/unknown`, `*/*` and friends as HTML: allowlist, not denylist.
+  it.each([
+    'image/png\t',
+    'image/png\u00e9',
+    'text/plain; x=\u00e9',
+    'unknown/unknown',
+    'application/unknown',
+    'application/pdf',
+    'application/x-unknown',
+    '*/*',
+    'image/*',
+    'unknown/*',
+    'image',
+    'image/',
+    '/png',
+    'image/png/extra',
+    'image/pn g',
+    'image/png\n',
+    'font/woff2\u0000',
+    'application/json',
+    'text/markdown',
+  ])('treats the non-passive or malformed type %j as a document', async (type) => {
     const { target, book } = fakeTarget();
     installBookSecurity(book);
 
-    for (const type of [
-      'image/png',
-      'IMAGE/JPEG',
-      'font/woff2',
-      'application/vnd.ms-opentype',
-      'audio/mpeg',
-      'video/mp4',
-      'text/plain',
-      'application/octet-stream',
-    ]) {
-      const data = Promise.resolve(new Blob(['x']));
-      const detail = dispatchData(target, type, data);
-      expect(detail.data).toBe(data);
-      expect(detail.type).toBe(type);
-    }
+    const detail = dispatchData(target, type, Promise.resolve(evilHtmlRoot));
+    const out = String(await detail.data);
+
+    expect(detail.type).toBe('application/xhtml+xml');
+    expect(out).toContain(BOOK_CSP);
+    expect(out).toContain('Texto');
+    expect(out).not.toContain('<script');
+    expect(out).not.toMatch(/\son\w+=/);
+  });
+
+  it('sanitizes data that is not a string or blob type-safely: a missing type is a document', async () => {
+    const { target, book } = fakeTarget();
+    installBookSecurity(book);
+    const detail = { data: evilHtmlRoot } as { type?: string; data: unknown };
+
+    target.dispatchEvent(new CustomEvent('data', { detail }));
+
+    expect(detail.type).toBe('application/xhtml+xml');
+    expect(String(await detail.data)).toContain(BOOK_CSP);
   });
 
   it('turns a document that is not parseable into the safe page, never the original', async () => {
@@ -405,9 +459,10 @@ describe('openEpub', () => {
     // foliate compares media types exactly, so it does not replace these two itself: without the
     // reader's hooks they would reach the iframe as raw blobs, scripts included.
     const opened = await openEpub(readerFixture('malicious.epub'));
-    expect(opened.book.sections).toHaveLength(3);
+    expect(opened.book.sections.length).toBeGreaterThanOrEqual(3);
 
-    for (const section of opened.book.sections.slice(1)) {
+    // Sections 1 and 2: `text/xml` and `Application/XHTML+XML` (later ones are other cases).
+    for (const section of opened.book.sections.slice(1, 3)) {
       const load = (section as unknown as { load(): Promise<string> }).load;
       const url = await load.call(section);
       const blob = blobs[Number(url.replace('blob:book-', '')) - 1];

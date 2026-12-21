@@ -70,8 +70,12 @@ declare module '*vendor/foliate-js/view.js' {
     firstSection?(): Promise<void>;
     /** Paginator only. */
     lastSection?(): Promise<void>;
+    /** Both renderers: `anchor` is a fraction (0..1), a Range/Element or a `(doc) => …` function. */
+    goTo?(target: { index: number; anchor?: unknown }): Promise<void>;
     /** Fixed layout only: the spread (and side) a section is shown in. */
     getSpreadOf?(section: FoliateViewSection): { index: number; side: string } | undefined;
+    /** Fixed layout only: `rendition:spread` of the book (`none`, `landscape`, `portrait`, `both`…). */
+    readonly spread?: string;
   }
 
   export interface FoliateRelocateDetail {
@@ -112,6 +116,7 @@ declare module '*vendor/foliate-js/view.js' {
     goRight(): Promise<void>;
     next(distance?: number): Promise<void>;
     prev(distance?: number): Promise<void>;
-    resolveNavigation(target: string | number): FoliateResolvedTarget | undefined;
+    /** `null` for a string that is no CFI and no known href; `undefined` when resolving failed. */
+    resolveNavigation(target: string | number): FoliateResolvedTarget | null | undefined;
   }
 }

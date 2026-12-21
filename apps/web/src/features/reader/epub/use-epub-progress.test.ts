@@ -372,4 +372,39 @@ describe('isAtBookEnd', () => {
     expect(isAtBookEnd(probe, 2)).toBe(true);
     expect(isAtBookEnd(probe, 1)).toBe(false);
   });
+
+  describe('fixed layout, spread of two sections [2,3] last', () => {
+    const spreadOf = (section: object): { index: number } | undefined => {
+      const index = fixedSections.indexOf(section);
+      return index < 0 ? undefined : { index: Math.floor(index / 2) };
+    };
+    const probeWith = (viewport: { width: number; height: number }, spread?: string): EndProbe => ({
+      isFixedLayout: true,
+      sections: fixedSections,
+      renderer: { getSpreadOf: spreadOf, spread, getBoundingClientRect: () => viewport },
+    });
+
+    it('landscape: both pages are on screen, so the first page of the last spread is the end', () => {
+      const probe = probeWith({ width: 1200, height: 800 });
+      expect(isAtBookEnd(probe, 2)).toBe(true);
+      expect(isAtBookEnd(probe, 3)).toBe(true);
+      expect(isAtBookEnd(probe, 1)).toBe(false);
+    });
+
+    it('portrait: one page at a time, only the last section itself is the end', () => {
+      const probe = probeWith({ width: 600, height: 900 });
+      expect(isAtBookEnd(probe, 2)).toBe(false);
+      expect(isAtBookEnd(probe, 3)).toBe(true);
+    });
+
+    it('portrait viewport with spread "both" or "portrait" still shows both pages', () => {
+      expect(isAtBookEnd(probeWith({ width: 600, height: 900 }, 'both'), 2)).toBe(true);
+      expect(isAtBookEnd(probeWith({ width: 600, height: 900 }, 'portrait'), 2)).toBe(true);
+      expect(isAtBookEnd(probeWith({ width: 600, height: 900 }, 'none'), 2)).toBe(false);
+    });
+
+    it('a square viewport is not portrait (foliate needs height > width)', () => {
+      expect(isAtBookEnd(probeWith({ width: 800, height: 800 }), 2)).toBe(true);
+    });
+  });
 });

@@ -133,8 +133,13 @@ function applyTextSettings(engine: Engine, text: BookText): void {
 
 /** Does the saved CFI point to a section of this book? (A stale one resolves to index -1.) */
 function resolvesToSection(view: View, book: EPUB, cfi: string): boolean {
-  const target = view.resolveNavigation(cfi);
-  return target !== undefined && target.index >= 0 && target.index < book.sections.length;
+  try {
+    // `null` (not `undefined`) for a string that is no CFI (`resolveHref` finds no item).
+    const target = view.resolveNavigation(cfi);
+    return target != null && target.index >= 0 && target.index < book.sections.length;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -163,14 +168,21 @@ async function openAtSavedPosition(view: View, book: EPUB, cfi: string | null): 
 function goToEdge(engine: Engine, edge: 'first' | 'last'): Promise<unknown> | undefined {
   const { view, book } = engine;
   const { renderer } = view;
-  if (!view.isFixedLayout) {
-    const pending = edge === 'first' ? renderer.firstSection?.() : renderer.lastSection?.();
-    if (pending) return pending;
-  }
   const index =
     edge === 'first'
       ? book.sections.findIndex((section) => section.linear !== 'no')
       : lastLinearIndex(book.sections);
+
+  if (!view.isFixedLayout) {
+    if (edge === 'first') {
+      const pending = renderer.firstSection?.();
+      if (pending) return pending;
+    } else if (index >= 0 && renderer.goTo) {
+      // End = the last page of the last section: `lastSection()` would stop on its first page.
+      // `anchor: () => 1` is what the paginator itself uses when it enters a section from the end.
+      return renderer.goTo({ index, anchor: () => 1 });
+    }
+  }
   return view.goTo(Math.max(0, index));
 }
 
@@ -310,7 +322,15 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
 
     onKeyDownRef.current = (event) => {
       // The dialog and the form controls handle (and consume) their own keys.
-      if (event.defaultPrevented || pendingHref !== null) return;
+      if (event.defaultPrevented) return;
+      if (pendingHref !== null) {
+        // The dialog consumes its own Esc; with the focus still in the book frame it is ours.
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          setPendingHref(null);
+        }
+        return;
+      }
       const action = mapEpubKey(event);
       if (action === null) return;
       if (panel !== 'none' && action !== 'escape') return;

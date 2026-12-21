@@ -61,6 +61,9 @@ function makeFakeView(opts: { fixed?: boolean } = {}) {
     setAttribute: vi.fn(),
     firstSection: vi.fn(async () => undefined),
     lastSection: vi.fn(async () => undefined),
+    goTo: vi.fn<(target: { index: number; anchor?: unknown }) => Promise<void>>(
+      async () => undefined,
+    ),
     get atEnd(): boolean {
       atEndRead();
       return atEnd;
@@ -83,7 +86,7 @@ function makeFakeView(opts: { fixed?: boolean } = {}) {
     next: vi.fn(async () => undefined),
     prev: vi.fn(async () => undefined),
     resolveNavigation: vi.fn<
-      (target: string | number) => { index: number; anchor: unknown } | undefined
+      (target: string | number) => { index: number; anchor: unknown } | null | undefined
     >(() => ({ index: 0, anchor: undefined })),
   });
   return fake;
@@ -369,6 +372,30 @@ describe('opening and restoring', () => {
     expect(fake.init).toHaveBeenCalledWith({});
   });
 
+  it('opens at the start, with no error, when a saved string is no CFI (resolves to null)', async () => {
+    fake.resolveNavigation.mockReturnValue(null);
+
+    await openReader(makeSession({ locator: { type: 'epub', cfi: 'lixo', fraction: 0.4 } }));
+
+    expect(fake.init).toHaveBeenCalledTimes(1);
+    expect(fake.init).toHaveBeenCalledWith({});
+    expect(screen.queryByText(READER_LABELS.cannotOpen)).not.toBeInTheDocument();
+    expect(screen.getByTestId('epub-hud-chips')).toBeInTheDocument();
+  });
+
+  it('opens at the start, with no error, when resolving the saved CFI throws', async () => {
+    fake.resolveNavigation.mockImplementation(() => {
+      throw new Error('bad cfi');
+    });
+
+    await openReader(makeSession({ locator: { type: 'epub', cfi: CFI, fraction: 0.4 } }));
+
+    expect(fake.init).toHaveBeenCalledTimes(1);
+    expect(fake.init).toHaveBeenCalledWith({});
+    expect(screen.queryByText(READER_LABELS.cannotOpen)).not.toBeInTheDocument();
+    expect(screen.getByTestId('epub-hud-chips')).toBeInTheDocument();
+  });
+
   it('falls back to the first section, with no error, when restoring throws', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     fake.init.mockRejectedValueOnce(new Error('could not display the anchor'));
@@ -429,7 +456,10 @@ describe('opening and restoring', () => {
       section: { current: 0, total: 2 },
       tocItem: { label: first!.label, href: first!.href },
     });
-    expect(screen.getByText(EPUB_LABELS.progressChip(first!.label, 42))).toBeInTheDocument();
+    // (The chip splits the chapter and the percentage into spans: match the text of the layer.)
+    expect(screen.getByTestId('epub-hud-chips')).toHaveTextContent(
+      EPUB_LABELS.progressChip(first!.label, 42),
+    );
 
     pressInApp('t');
     expect(
@@ -656,6 +686,26 @@ describe('external links', () => {
     expect(open).not.toHaveBeenCalled();
   });
 
+  it('Escape pressed in the book frame closes the dialog and does nothing else', async () => {
+    vi.spyOn(window, 'open').mockImplementation(() => null);
+    const session = makeSession();
+    await openReader(session);
+    const doc = loadBookDocument();
+    emitExternalLink('https://exemplo.org/');
+    expect(screen.getByRole('dialog', { name: EPUB_LABELS.externalLinkTitle })).toBeInTheDocument();
+
+    const event = pressInBook(doc, 'Escape');
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(screen.queryByRole('dialog', { name: EPUB_LABELS.externalLinkTitle })).toBeNull();
+    expect(pathOf()).toBe('/ler/atual');
+    expect(window.open).not.toHaveBeenCalled();
+
+    // The next Escape is the usual one: it leaves the reader.
+    pressInBook(doc, 'Escape');
+    expect(pathOf()).toBe(workPath(session.work.id));
+  });
+
   it('keeps the page keys quiet while the dialog is open', async () => {
     vi.spyOn(window, 'open').mockImplementation(() => null);
     await openReader(makeSession());
@@ -684,7 +734,7 @@ describe('input inside the book', () => {
     pressInBook(doc, 'Home');
     expect(fake.renderer.firstSection).toHaveBeenCalledTimes(1);
     pressInBook(doc, 'End');
-    expect(fake.renderer.lastSection).toHaveBeenCalledTimes(1);
+    expect(fake.renderer.goTo).toHaveBeenCalledTimes(1);
 
     pressInBook(doc, 'x');
     expect(chipsHidden()).toBe(true);
@@ -693,6 +743,33 @@ describe('input inside the book', () => {
 
     pressInBook(doc, 't');
     expect(screen.getByRole('navigation', { name: EPUB_LABELS.toc })).toBeInTheDocument();
+  });
+
+  it('End goes to the last page of the last linear section, not to its first page', async () => {
+    await openReader(makeSession());
+    const doc = loadBookDocument();
+
+    pressInBook(doc, 'End');
+
+    expect(fake.renderer.lastSection).not.toHaveBeenCalled();
+    expect(fake.goTo).not.toHaveBeenCalled();
+    expect(fake.renderer.goTo).toHaveBeenCalledTimes(1);
+    const target = fake.renderer.goTo.mock.calls[0]?.[0];
+    expect(target?.index).toBeGreaterThanOrEqual(0);
+    expect(typeof target?.anchor).toBe('function');
+    expect((target?.anchor as () => number)()).toBe(1);
+  });
+
+  it('End on a fixed-layout book goes to the last linear section by index', async () => {
+    fake = makeFakeView({ fixed: true });
+    await openReader(makeSession(), { blob: fixture('fixed-layout.epub') });
+    const doc = loadBookDocument();
+
+    pressInBook(doc, 'End');
+
+    expect(fake.renderer.goTo).not.toHaveBeenCalled();
+    expect(fake.goTo).toHaveBeenCalledTimes(1);
+    expect(fake.goTo).toHaveBeenCalledWith(expect.any(Number));
   });
 
   it('the same keys work from the app window', async () => {

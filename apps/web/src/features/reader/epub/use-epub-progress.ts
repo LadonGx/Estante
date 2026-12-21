@@ -14,6 +14,9 @@ export interface EndProbe {
     readonly atEnd?: boolean;
     /** Fixed layout: the spread a section is shown in. */
     getSpreadOf?(section: { linear?: string }): { index: number } | undefined;
+    /** Fixed layout: `rendition:spread`, one of the inputs of foliate's portrait rule. */
+    readonly spread?: string;
+    getBoundingClientRect?(): { width: number; height: number };
   } | null;
 }
 
@@ -35,10 +38,19 @@ export function lastLinearIndex(sections: ReadonlyArray<{ linear?: string }>): n
   return -1;
 }
 
+/** Foliate's own rule (`fixed-layout.js` `#render`): one page at a time on a tall viewport. */
+function isPortrait(renderer: EndProbe['renderer']): boolean {
+  if (renderer?.spread === 'both' || renderer?.spread === 'portrait') return false;
+  const size = renderer?.getBoundingClientRect?.();
+  return size !== undefined && size.height > size.width;
+}
+
 /**
  * True on the last page of the last linear section. Reflowable: the paginator's `atEnd`. Fixed
- * layout: the current section is the last linear one, or shares its spread (a two-page spread
- * reports one of its two sections). Never a fraction threshold.
+ * layout: the current section is the last linear one, or shares its spread when both pages of the
+ * spread are on screen (a two-page spread reports one of its two sections). In portrait foliate
+ * shows one page of the spread at a time and reports that page's section, so only the last
+ * section itself is the end. Never a fraction threshold.
  */
 export function isAtBookEnd(probe: EndProbe, sectionIndex: number | null): boolean {
   const { renderer } = probe;
@@ -47,6 +59,7 @@ export function isAtBookEnd(probe: EndProbe, sectionIndex: number | null): boole
   const last = lastLinearIndex(probe.sections);
   if (sectionIndex === null || last < 0) return false;
   if (sectionIndex === last) return true;
+  if (isPortrait(renderer)) return false;
 
   const current = probe.sections[sectionIndex];
   const lastSection = probe.sections[last];
