@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import type { ReactElement } from 'react';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readerPath, workPath } from '../../app/routes';
+import { readerPath } from '../../app/routes';
 import { resetDbForTests } from '../../data/db';
 import { readerSettingsRepo } from '../../data/repos';
 import { createWorkWithFiles, workFileInput } from '../../data/repos/test-fixtures';
@@ -42,6 +42,12 @@ vi.mock('./visual/visual-reader', () => ({
 vi.mock('./epub/epub-reader', () => ({
   EpubReader: function EpubReaderDouble({ session }: ReaderEngineProps): ReactElement {
     return <div data-testid="epub-reader" data-file-id={session.file.id} />;
+  },
+}));
+
+vi.mock('./pdf/pdf-reader', () => ({
+  PdfReader: function PdfReaderDouble({ session }: ReaderEngineProps): ReactElement {
+    return <div data-testid="pdf-reader" data-file-id={session.file.id} />;
   },
 }));
 
@@ -207,23 +213,17 @@ describe('ReaderRoute dispatch', () => {
     expect(screen.queryByText('O leitor de EPUB ainda não está disponível.')).toBeNull();
   });
 
-  it.each([['pdf', 'O leitor de PDF ainda não está disponível.']] as const)(
-    'shows the "%s" placeholder with a link to the work',
-    async (format, message) => {
-      const { work } = await createWorkWithFiles(0);
-      const file = await workFileRepo.create(
-        workFileInput(work.id, { format, fileName: `book.${format}`, originalFormat: format }),
-      );
+  it('renders the PDF reader for a pdf file, keyed by the file', async () => {
+    const { work } = await createWorkWithFiles(0);
+    const file = await workFileRepo.create(
+      workFileInput(work.id, { format: 'pdf', fileName: 'book.pdf', originalFormat: 'pdf' }),
+    );
 
-      renderRoute(file.id);
+    renderRoute(file.id);
 
-      expect(await screen.findByText(message)).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Voltar para a obra' })).toHaveAttribute(
-        'href',
-        workPath(work.id),
-      );
-      expect(screen.queryByText('Arquivo não encontrado ou removido')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('visual-reader')).not.toBeInTheDocument();
-    },
-  );
+    const reader = await screen.findByTestId('pdf-reader');
+    expect(reader).toHaveAttribute('data-file-id', file.id);
+    expect(screen.queryByText('O leitor de PDF ainda não está disponível.')).toBeNull();
+    expect(screen.queryByTestId('visual-reader')).not.toBeInTheDocument();
+  });
 });
