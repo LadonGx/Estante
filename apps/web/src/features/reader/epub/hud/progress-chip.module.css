@@ -15,11 +15,30 @@
   pointer-events: auto;
 }
 
-.text {
+.chapter {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.separator {
+  flex: none;
+  white-space: pre;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  line-height: 1.25;
+}
+
+.percent {
+  flex: none;
+  white-space: nowrap;
+  font-family: var(--font-mono);
   font-size: 0.8125rem;
   font-weight: 500;
   line-height: 1.25;

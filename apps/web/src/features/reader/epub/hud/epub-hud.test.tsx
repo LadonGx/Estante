@@ -17,6 +17,7 @@ import { EPUB_LABELS, EPUB_SHORTCUTS, READER_LABELS } from '../../../../constant
 import type { ReaderSession } from '../../../../data/repos';
 import type { EpubPanel, EpubTocItem } from '../types';
 import { EpubHud, type EpubHudProps } from './epub-hud';
+import progressChipStyles from './progress-chip.module.css';
 
 const NOW = '2026-01-01T12:00:00.000Z';
 const HASH = '0'.repeat(64);
@@ -490,32 +491,44 @@ describe('EpubHud — AppearanceSheet and EpubShortcutsOverlay', () => {
 });
 
 describe('EpubHud — ProgressChip', () => {
-  it('renders chapter + rounded percentage with aria-label and no live region', () => {
+  it('renders chapter + rounded percentage with mono percent span, aria-label and no live region', () => {
     renderHud({ chapterLabel: 'Capítulo 1', fraction: 0.426 });
 
-    const chip = screen.getByText('Capítulo 1 · 43%').parentElement!;
-    expect(chip).toHaveAttribute('aria-label', EPUB_LABELS.progress);
+    const chip = document.querySelector(`[aria-label="${EPUB_LABELS.progress}"]`);
+    expect(chip).not.toBeNull();
+    expect(chip).toHaveTextContent('Capítulo 1 · 43%');
     expect(chip).not.toHaveAttribute('role', 'status');
     expect(chip).not.toHaveAttribute('aria-live');
+
+    const chapterEl = within(chip as HTMLElement).getByText('Capítulo 1');
+    const percentEl = within(chip as HTMLElement).getByText('43%');
+    expect(progressChipStyles.chapter).toBeDefined();
+    expect(progressChipStyles.percent).toBeDefined();
+    expect(chapterEl).toHaveClass(progressChipStyles.chapter!);
+    expect(percentEl).toHaveClass(progressChipStyles.percent!);
   });
 
   it('omits chapter when chapterLabel is null and clamps out-of-range fractions', () => {
     const { rerender, props } = renderHud({ chapterLabel: null, fraction: -0.25 });
-    expect(screen.getByText('0%')).toBeInTheDocument();
+    const chip = document.querySelector(`[aria-label="${EPUB_LABELS.progress}"]`);
+    expect(chip).toHaveTextContent('0%');
+    expect(within(chip as HTMLElement).getByText('0%')).toHaveClass(progressChipStyles.percent!);
 
     rerender(
       <MemoryRouter>
         <EpubHud {...props} chapterLabel="Epílogo" fraction={1.34} />
       </MemoryRouter>,
     );
-    expect(screen.getByText('Epílogo · 100%')).toBeInTheDocument();
+    expect(chip).toHaveTextContent('Epílogo · 100%');
+    expect(within(chip as HTMLElement).getByText('100%')).toHaveClass(progressChipStyles.percent!);
 
     rerender(
       <MemoryRouter>
         <EpubHud {...props} chapterLabel="   " fraction={Number.NaN} />
       </MemoryRouter>,
     );
-    expect(screen.getByText('0%')).toBeInTheDocument();
+    expect(chip).toHaveTextContent('0%');
+    expect(within(chip as HTMLElement).getByText('0%')).toHaveClass(progressChipStyles.percent!);
   });
 });
 
