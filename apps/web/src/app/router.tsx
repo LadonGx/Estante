@@ -1,11 +1,11 @@
 import { createBrowserRouter } from 'react-router';
 import type { RouteObject } from 'react-router';
+import { HistoryPage } from '../features/history/history-page';
 import { ImportPage } from '../features/import/import-page';
 import { LibraryPage } from '../features/library/library-page';
+import { NewPage } from '../features/new/new-page';
 import { SettingsPage } from '../features/settings/settings-page';
 import { AppLayout } from './app-layout';
-import { HistoryPage } from './pages/history-page';
-import { NewPage } from './pages/new-page';
 import { NotFoundPage } from './pages/not-found-page';
 import { ReaderRoute } from '../features/reader/reader-route';
 import { WorkPage } from '../features/work/work-page';

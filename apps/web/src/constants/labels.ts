@@ -377,3 +377,31 @@ export const PDF_SHORTCUTS: ReadonlyArray<{ keys: string; description: string }>
   { keys: '?', description: 'Atalhos' },
   { keys: 'Esc', description: 'Fechar o painel aberto ou voltar para a obra' },
 ];
+
+/** Texts of the History page (feature 10). */
+export const HISTORY_LABELS = {
+  empty: 'Nenhuma leitura recente',
+  goToLibrary: 'Ir para a Biblioteca',
+  remove: (title: string): string => `Remover ${title} do histórico`,
+  removed: 'Removido do histórico',
+  next: (label: string): string => `Próximo: ${label}`,
+  reread: 'Ler novamente',
+} as const;
+
+/** Texts of the "Novos" page (feature 10). */
+export const NEW_LABELS = {
+  empty: 'Nenhum arquivo importado ainda',
+  importFiles: 'Importar arquivos',
+} as const;
+
+/** Day headings and relative times shared by the History and "Novos" pages (feature 10). */
+export const ACTIVITY_LABELS = {
+  today: 'Hoje',
+  yesterday: 'Ontem',
+  justNow: 'agora',
+  minutesAgo: (n: number): string => `há ${n} min`,
+  hoursAgo: (n: number): string => `há ${n} h`,
+  yesterdayRelative: 'ontem',
+  daysAgo: (n: number): string => `há ${n} dias`,
+  capNote: (limit: number): string => `Mostrando os ${limit} mais recentes.`,
+} as const;
