@@ -314,3 +314,33 @@ export const READER_SHORTCUTS: ReadonlyArray<{ keys: string; description: string
   { keys: '?', description: 'Atalhos' },
   { keys: 'Esc', description: 'Fechar o painel aberto ou voltar para a obra' },
 ];
+
+/** Texts of the EPUB reader (feature 08). */
+export const EPUB_LABELS = {
+  toc: 'Sumário',
+  appearance: 'Aparência',
+  appearanceIcon: 'Aa',
+  emptyToc: 'Este livro não possui sumário.',
+  progress: 'Progresso no livro',
+  progressChip: (chapter: string | null, percent: number): string =>
+    chapter ? `${chapter} · ${percent}%` : `${percent}%`,
+  externalLinkTitle: 'Abrir link externo?',
+  openLink: 'Abrir',
+  cancel: 'Cancelar',
+  sectionUnavailable: 'Não foi possível exibir esta parte do livro.',
+  book: 'Conteúdo do livro',
+} as const;
+
+/** Shortcut cheat sheet of the EPUB reader (feature 08). */
+export const EPUB_SHORTCUTS: ReadonlyArray<{ keys: string; description: string }> = [
+  { keys: '← / →', description: 'Página anterior / próxima (segue a direção do livro)' },
+  { keys: 'Espaço', description: 'Próxima página' },
+  { keys: 'Home / End', description: 'Início / fim do livro' },
+  { keys: 'X', description: 'Mostrar ou ocultar os controles' },
+  { keys: 'T', description: 'Sumário' },
+  { keys: 'C', description: 'Arquivos' },
+  { keys: 'S', description: 'Aparência' },
+  { keys: 'F', description: 'Tela cheia' },
+  { keys: '?', description: 'Atalhos' },
+  { keys: 'Esc', description: 'Fechar o painel aberto ou voltar para a obra' },
+];
