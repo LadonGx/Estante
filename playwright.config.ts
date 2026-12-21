@@ -39,6 +39,7 @@ export default defineConfig({
   webServer: {
     command: `pnpm --filter @estante/web exec vite preview --port ${PORT} --strictPort`,
     url: BASE_URL,
-    reuseExistingServer: !IS_CI,
+    // Always a fresh preview of the current build: never reuse a stale server on the port.
+    reuseExistingServer: false,
   },
 });

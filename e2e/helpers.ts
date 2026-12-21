@@ -134,7 +134,7 @@ export async function expectEpubReaderContent(page: Page): Promise<void> {
     .toBe(true);
 }
 
-/** Waits for the PDF reader to render a non-zero sized canvas on the first page. */
+/** Waits for the PDF reader to paint the first page's canvas. */
 export async function expectPdfReaderContent(page: Page): Promise<void> {
   const firstPage = page.getByRole('group', { name: PDF_FIRST_PAGE_LABEL });
   await expect(firstPage).toBeVisible();
@@ -146,7 +146,18 @@ export async function expectPdfReaderContent(page: Page): Promise<void> {
       canvas.evaluate((el) => {
         if (!(el instanceof HTMLCanvasElement)) return false;
         const rect = el.getBoundingClientRect();
-        return el.width > 0 && el.height > 0 && rect.width > 0 && rect.height > 0;
+        if (el.width === 0 || el.height === 0 || rect.width === 0 || rect.height === 0) {
+          return false;
+        }
+        // The canvas is sized before PDF.js paints: wait for real pixels (the fixture's first page
+        // is a blue rectangle on white; an unpainted canvas is fully transparent).
+        const context = el.getContext('2d');
+        if (!context) return false;
+        const { data } = context.getImageData(0, 0, el.width, el.height);
+        for (let i = 3; i < data.length; i += 4 * 97) {
+          if ((data[i] ?? 0) > 0) return true;
+        }
+        return false;
       }),
     )
     .toBe(true);
