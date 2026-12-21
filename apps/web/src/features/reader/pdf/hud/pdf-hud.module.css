@@ -1,0 +1,109 @@
+.chipsLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  opacity: 1;
+  pointer-events: none;
+}
+
+.chipsHidden {
+  opacity: 0;
+}
+
+.chipsHidden * {
+  pointer-events: none;
+}
+
+.topRow {
+  position: fixed;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  left: calc(16px + env(safe-area-inset-left, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  transform: translateY(0);
+  pointer-events: none;
+}
+
+.titleSlot {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+}
+
+.railRight {
+  position: fixed;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.railBottom {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.bottomSlot {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  display: flex;
+  justify-content: center;
+  max-width: calc(100vw - 144px);
+  pointer-events: none;
+}
+
+.chipsHidden .topRow {
+  transform: translateY(-6px);
+}
+
+.chipsHidden .railRight {
+  transform: translate(6px, -50%);
+}
+
+.chipsHidden .railBottom {
+  transform: translate(-50%, 6px);
+}
+
+.chipsHidden .bottomSlot {
+  transform: translate(-50%, 6px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chipsLayer {
+    transition: opacity 180ms ease-out;
+  }
+
+  .topRow,
+  .railRight,
+  .railBottom,
+  .bottomSlot {
+    transition: transform 180ms ease-out;
+  }
+}
+
+@media (max-width: 767px) {
+  .topRow {
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    left: calc(12px + env(safe-area-inset-left, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    gap: 8px;
+  }
+
+  .titleSlot {
+    max-width: none;
+  }
+
+  .bottomSlot {
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 24px);
+  }
+}

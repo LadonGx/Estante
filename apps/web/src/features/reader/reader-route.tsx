@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Link, useParams } from 'react-router';
-import { ROUTES, workPath } from '../../app/routes';
+import { ROUTES } from '../../app/routes';
 import { READER_LABELS } from '../../constants/labels';
 import { useReaderSession, type ReaderSession } from '../../data/repos';
 import { EmptyState, IconBook } from '../../ui';
@@ -48,21 +48,8 @@ function NotFoundStage(): ReactElement {
   );
 }
 
-function UnavailableStage({ message, workId }: { message: string; workId: string }): ReactElement {
-  return (
-    <div className={styles.stage}>
-      <EmptyState
-        icon={<IconBook size={28} />}
-        title={message}
-        action={
-          <Link to={workPath(workId)} className={styles.linkButton}>
-            {READER_LABELS.backToWork}
-          </Link>
-        }
-      />
-    </div>
-  );
-}
+// Lazy: PDF.js must not be part of the initial bundle (it is only needed to read a PDF).
+const PdfReader = lazy(() => import('./pdf/pdf-reader').then((m) => ({ default: m.PdfReader })));
 
 function ReaderEngine({ session }: ReaderEngineProps): ReactElement {
   switch (session.file.format) {
@@ -71,7 +58,11 @@ function ReaderEngine({ session }: ReaderEngineProps): ReactElement {
     case 'epub':
       return <EpubReader session={session} key={session.file.id} />;
     case 'pdf':
-      return <UnavailableStage message={READER_LABELS.pdfUnavailable} workId={session.work.id} />;
+      return (
+        <Suspense fallback={<LoadingStage />}>
+          <PdfReader session={session} key={session.file.id} />
+        </Suspense>
+      );
   }
 }
 

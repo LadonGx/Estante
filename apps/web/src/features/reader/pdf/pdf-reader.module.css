@@ -1,0 +1,43 @@
+/*
+ * The page scrolls the document (vertically and, with wide pages, horizontally): no overflow
+ * clipping anywhere, and the HUD is fixed. `width: max-content` lets the background follow a list
+ * that is wider than the viewport.
+ */
+.root {
+  min-height: 100dvh;
+  min-width: 100%;
+  width: max-content;
+  background: var(--reader-bg);
+  color: var(--text);
+}
+
+.stage {
+  min-height: 100dvh;
+  background: var(--reader-bg);
+}
+
+.errorRoot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 24px;
+  background: var(--reader-bg);
+  color: var(--text);
+}
+
+.loadingStage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 24px;
+  background: var(--reader-bg);
+  color: var(--text);
+}
+
+.loading {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}

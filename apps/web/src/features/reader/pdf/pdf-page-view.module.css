@@ -1,0 +1,149 @@
+/* One PDF page: white paper, a canvas, and PDF.js's invisible-but-selectable text layer on top. */
+.page {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  background: #fff; /* page paper: stays white in every theme */
+  color-scheme: only light;
+  /* Read by PDF.js's `setLayerDimensions` (CSS `round()` steps, 1px = no rounding). */
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+}
+
+.canvasHost {
+  position: absolute;
+  inset: 0;
+}
+
+.canvasHost canvas {
+  display: block;
+}
+
+.failed {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 0 16px;
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+/*
+ * Text layer: the `.textLayer` rules below are copied from pdfjs-dist 6.5.438
+ * (`web/pdf_viewer.css`), scoped to the page box. `pdf_viewer.css` itself is not imported (it
+ * declares thousands of global `:root` variables). The container sets `--total-scale-factor`
+ * (the viewport scale), `--min-font-size` is set by PDF.js's `TextLayer`. Highlight rules are
+ * not needed: there is no search in Phase 1.
+ */
+.textLayer {
+  color-scheme: only light;
+
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  -moz-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+/*
+ * Rotated pages (/Rotate 90, 180, 270): `setLayerDimensions` sizes the layer with the unrotated
+ * page dimensions and sets `data-main-rotation`; these rules (copied from pdfjs-dist 6.5.438
+ * `web/pdf_viewer.css`, where they are generic `[data-main-rotation]` selectors) rotate it back
+ * over the canvas. They rely on `transform-origin: 0 0` above.
+ */
+.textLayer[data-main-rotation='90'] {
+  transform: rotate(90deg) translateY(-100%);
+}
+
+.textLayer[data-main-rotation='180'] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+
+.textLayer[data-main-rotation='270'] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
+.textLayer :global(span),
+.textLayer :global(br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  user-select: text;
+}
+
+.textLayer > :global(:not(.markedContent)),
+.textLayer :global(.markedContent) :global(span:not(.markedContent)) {
+  z-index: 1;
+
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.textLayer :global(.markedContent) {
+  display: contents;
+}
+
+.textLayer :global(span[role='img']) {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+.textLayer ::-moz-selection {
+  background: rgba(0 0 255 / 0.25);
+  background: color-mix(in srgb, AccentColor, transparent 50%);
+  color: transparent;
+}
+
+.textLayer ::selection {
+  background: rgba(0 0 255 / 0.25);
+  background: color-mix(in srgb, AccentColor, transparent 50%);
+  color: transparent;
+}
+
+.textLayer :global(br)::-moz-selection {
+  background: transparent;
+}
+
+.textLayer :global(br)::selection {
+  background: transparent;
+}
+
+.textLayer :global(.endOfContent) {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  user-select: none;
+}

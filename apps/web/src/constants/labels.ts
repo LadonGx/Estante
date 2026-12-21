@@ -344,3 +344,36 @@ export const EPUB_SHORTCUTS: ReadonlyArray<{ keys: string; description: string }
   { keys: '?', description: 'Atalhos' },
   { keys: 'Esc', description: 'Fechar o painel aberto ou voltar para a obra' },
 ];
+
+/** Texts of the PDF reader (feature 09). */
+export const PDF_LABELS = {
+  passwordProtected: 'Este PDF é protegido por senha e não pode ser aberto.',
+  document: 'Páginas do PDF',
+  pageControls: 'Página e zoom',
+  pageIndicator: (page: number, total: number): string =>
+    `Página ${page} de ${total}. Editar página`,
+  pageInput: 'Ir para a página',
+  pageOf: (total: number): string => `/ ${total}`,
+  zoomIn: 'Aumentar zoom',
+  zoomOut: 'Diminuir zoom',
+  fitWidth: 'Ajustar',
+  fitWidthFull: 'Ajustar à largura',
+  zoomPercent: (percent: number): string => `${percent} %`,
+  zoomReset: (percent: number): string => `Zoom em ${percent} %. Voltar para Ajustar à largura`,
+  outlineUnavailable: 'Destino indisponível',
+} as const;
+
+/** Shortcut cheat sheet of the PDF reader (feature 09). */
+export const PDF_SHORTCUTS: ReadonlyArray<{ keys: string; description: string }> = [
+  { keys: 'PageUp / PageDown', description: 'Página anterior / próxima' },
+  { keys: 'Home / End', description: 'Primeira / última página' },
+  { keys: '↑ / ↓ / Espaço', description: 'Rolar o documento' },
+  { keys: '+ / −', description: 'Aumentar / diminuir o zoom' },
+  { keys: '0', description: 'Ajustar à largura' },
+  { keys: 'X', description: 'Mostrar ou ocultar os controles' },
+  { keys: 'T', description: 'Sumário' },
+  { keys: 'C', description: 'Arquivos' },
+  { keys: 'F', description: 'Tela cheia' },
+  { keys: '?', description: 'Atalhos' },
+  { keys: 'Esc', description: 'Fechar o painel aberto ou voltar para a obra' },
+];
