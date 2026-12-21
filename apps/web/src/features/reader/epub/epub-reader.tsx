@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ReactElement } from 'react';
+import type { MouseEvent as ReactMouseEvent, ReactElement } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { DEFAULT_READER_SETTINGS, type ReaderSettings } from '@estante/shared';
 import { workPath } from '../../../app/routes';
@@ -491,6 +491,17 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
     applyTextSettings(engine, { theme, font, fontSize, columnWidthCh });
   }, [status, theme, font, fontSize, columnWidthCh]);
 
+  // Taps on the margins around the column never reach the book iframe: they land on the stage.
+  // Same screen-thirds model as the taps inside the frame. Anything that is not the stage or the
+  // view itself (an overlay, a control) is not a page tap.
+  const handleStageClick = (event: ReactMouseEvent<HTMLDivElement>): void => {
+    const view = engineRef.current?.view;
+    if (!view || (event.target !== event.currentTarget && event.target !== view)) return;
+    if (panel !== 'none' || pendingHref !== null) return;
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    runAction(mapEpubTap(event.clientX - left, width));
+  };
+
   const selectToc = (href: string): void => {
     setEndCardOpen(false);
     fire(engineRef.current?.view.goTo(href));
@@ -519,7 +530,13 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
       data-testid="epub-reader"
       aria-busy={!ready}
     >
-      <div ref={stageRef} className={styles.stage} role="region" aria-label={EPUB_LABELS.book} />
+      <div
+        ref={stageRef}
+        className={styles.stage}
+        role="region"
+        aria-label={EPUB_LABELS.book}
+        onClick={handleStageClick}
+      />
 
       {ready && endCardOpen ? (
         <div className={styles.endOverlay}>

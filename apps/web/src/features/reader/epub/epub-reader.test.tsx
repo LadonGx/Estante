@@ -826,6 +826,126 @@ describe('input inside the book', () => {
     expect(chipsHidden()).toBe(false);
   });
 
+  describe('taps on the stage around the column (the margins never reach the book iframe)', () => {
+    const STAGE_WIDTH = 1440;
+
+    function stageElement(): HTMLElement {
+      const stage = screen.getByRole('region', { name: EPUB_LABELS.book });
+      stage.getBoundingClientRect = () =>
+        ({
+          left: 0,
+          right: STAGE_WIDTH,
+          width: STAGE_WIDTH,
+          top: 0,
+          bottom: 900,
+          height: 900,
+        }) as DOMRect;
+      return stage;
+    }
+
+    function clickStage(target: Element, clientX: number): void {
+      fireEvent.click(target, { clientX });
+    }
+
+    it('left margin goes left, right margin goes right, the center toggles the HUD', async () => {
+      await openReader(makeSession());
+      const stage = stageElement();
+
+      // The margins of a wide screen: the column sits between x=456 and x=984.
+      clickStage(fake, 300);
+      expect(fake.goLeft).toHaveBeenCalledTimes(1);
+      clickStage(fake, 1300);
+      expect(fake.goRight).toHaveBeenCalledTimes(1);
+      clickStage(fake, 720);
+      expect(chipsHidden()).toBe(true);
+      clickStage(stage, 720);
+      expect(chipsHidden()).toBe(false);
+
+      expect(fake.goLeft).toHaveBeenCalledTimes(1);
+      expect(fake.goRight).toHaveBeenCalledTimes(1);
+    });
+
+    it('maps the thirds of the stage, measured from its left edge', async () => {
+      await openReader(makeSession());
+      const stage = stageElement();
+      stage.getBoundingClientRect = () =>
+        ({ left: 100, right: 1100, width: 1000, top: 0, bottom: 900, height: 900 }) as DOMRect;
+
+      clickStage(fake, 100 + 332);
+      expect(fake.goLeft).toHaveBeenCalledTimes(1);
+      clickStage(fake, 100 + 668);
+      expect(fake.goRight).toHaveBeenCalledTimes(1);
+      expect(chipsHidden()).toBe(false);
+    });
+
+    it('forward from the right margin at the end shows the end card', async () => {
+      await openReader(makeSession());
+      stageElement();
+      fake.renderer.atEnd = true;
+
+      clickStage(fake, 1300);
+
+      expect(fake.goRight).not.toHaveBeenCalled();
+      expect(
+        screen.getByRole('heading', { name: READER_LABELS.nextUp('Vol. 2') }),
+      ).toBeInTheDocument();
+    });
+
+    it('a click on a HUD control does not turn the page', async () => {
+      await openReader(makeSession());
+      stageElement();
+
+      fireEvent.click(screen.getByRole('button', { name: EPUB_LABELS.toc }), { clientX: 1300 });
+      fireEvent.click(screen.getByText('Caderno do Farol'), { clientX: 100 });
+
+      expect(fake.goLeft).not.toHaveBeenCalled();
+      expect(fake.goRight).not.toHaveBeenCalled();
+    });
+
+    it('ignores a click whose target is neither the stage nor the view', async () => {
+      await openReader(makeSession());
+      stageElement();
+      const inner = document.createElement('span');
+      fake.append(inner);
+
+      clickStage(inner, 1300);
+
+      expect(fake.goRight).not.toHaveBeenCalled();
+    });
+
+    it('does nothing while a panel is open', async () => {
+      await openReader(makeSession());
+      stageElement();
+      pressInApp('t');
+
+      clickStage(fake, 1300);
+      clickStage(fake, 300);
+      clickStage(fake, 720);
+
+      expect(fake.goLeft).not.toHaveBeenCalled();
+      expect(fake.goRight).not.toHaveBeenCalled();
+      expect(chipsHidden()).toBe(false);
+    });
+
+    it('does nothing while the external link dialog is open', async () => {
+      vi.spyOn(window, 'open').mockImplementation(() => null);
+      await openReader(makeSession());
+      stageElement();
+      act(() => {
+        fake.dispatchEvent(
+          new CustomEvent('external-link', {
+            detail: { a: document.createElement('a'), href_: 'https://exemplo.org/' },
+            cancelable: true,
+          }),
+        );
+      });
+
+      clickStage(fake, 1300);
+
+      expect(fake.goRight).not.toHaveBeenCalled();
+    });
+  });
+
   it('stops listening to the book and the window after unmount', async () => {
     const closeSpy = vi.spyOn(ZipReader.prototype, 'close');
     const { unmount } = await openReader(makeSession());
