@@ -28,6 +28,16 @@ const MONOSPACE_STACK =
 const BODY_TEXT_SELECTOR = 'body, body :not(code, pre, kbd, samp, code *, pre *, kbd *, samp *)';
 const CODE_SELECTOR = 'code, pre, kbd, samp';
 
+// Publisher CSS commonly sets `p { color: #222 }`, which would make text unreadable on the dark
+// themes. The theme colors are therefore forced with `!important` on body and every descendant,
+// except links (own rule) and replaced/media content (`img`, `svg`, video, audio, picture, canvas,
+// MathML descendants) that keeps its own colors. Backgrounds are forced only on `html, body` so
+// publisher boxes and figures keep theirs.
+const BACKGROUND_SELECTOR = 'html, body';
+const THEME_TEXT_SELECTOR =
+  'body, body :not(a, a *, img, svg, svg *, video, audio, picture, canvas, math *)';
+const LINK_COLOR_SELECTOR = 'a, a:link, a:visited, a *';
+
 interface FontFaceRule {
   family: string;
   style: 'normal' | 'italic';
@@ -49,8 +59,9 @@ function fontFaceRule({ family, style, weight, url }: FontFaceRule): string {
 
 /**
  * Stylesheet handed to foliate's `renderer.setStyles()`: the four book fonts as `@font-face`
- * rules, the theme colors, root font size, body font stack (keeping code elements monospace) and
- * link color. Every interpolated value is an enum, a finite number or a `blob:` URL.
+ * rules, root font size, theme background/colors (forced with `!important` over publisher CSS,
+ * except media and links), body font stack (keeping code elements monospace) and link color.
+ * Every interpolated value is an enum, a finite number or a `blob:` URL.
  */
 export function textSettingsToCss(text: BookText, fonts: BookFontUrls): string {
   const { theme, font, fontSize } = text;
@@ -96,9 +107,11 @@ export function textSettingsToCss(text: BookText, fonts: BookFontUrls): string {
       `  color-scheme: ${colorScheme};`,
       '}',
     ].join('\n'),
+    [`${BACKGROUND_SELECTOR} {`, `  background: ${palette.background} !important;`, '}'].join('\n'),
     [`${BODY_TEXT_SELECTOR} {`, `  font-family: ${bodyFontFamily} !important;`, '}'].join('\n'),
     [`${CODE_SELECTOR} {`, `  font-family: ${MONOSPACE_STACK} !important;`, '}'].join('\n'),
-    ['a, a:link, a:visited {', `  color: ${palette.link};`, '}'].join('\n'),
+    [`${THEME_TEXT_SELECTOR} {`, `  color: ${palette.text} !important;`, '}'].join('\n'),
+    [`${LINK_COLOR_SELECTOR} {`, `  color: ${palette.link} !important;`, '}'].join('\n'),
   ].join('\n');
 }
 

@@ -18,6 +18,9 @@ const TEXT: ReaderSettings['text'] = {
 };
 
 const BODY_TEXT_SELECTOR = 'body, body :not(code, pre, kbd, samp, code *, pre *, kbd *, samp *)';
+const THEME_TEXT_SELECTOR =
+  'body, body :not(a, a *, img, svg, svg *, video, audio, picture, canvas, math *)';
+const LINK_COLOR_SELECTOR = 'a, a:link, a:visited, a *';
 
 /** Body of the first CSS rule whose selector is exactly `selector`. */
 function ruleBody(css: string, selector: string): string {
@@ -58,9 +61,62 @@ describe('textSettingsToCss', () => {
         colorScheme === 'dark' ? 'color-scheme: light;' : 'color-scheme: dark;',
       );
 
-      expect(ruleBody(css, 'a, a:link, a:visited')).toContain(`color: ${linkColor};`);
+      expect(ruleBody(css, 'html, body')).toContain(`background: ${background} !important;`);
+      expect(ruleBody(css, THEME_TEXT_SELECTOR)).toContain(`color: ${textColor} !important;`);
+      expect(ruleBody(css, LINK_COLOR_SELECTOR)).toContain(`color: ${linkColor} !important;`);
     },
   );
+
+  it('forces the theme text color over publisher CSS, excluding links and media', () => {
+    const css = textSettingsToCss({ ...TEXT, theme: 'dark' }, FONTS);
+
+    expect(css).toContain(`${THEME_TEXT_SELECTOR} {`);
+    expect(THEME_TEXT_SELECTOR).toContain(
+      ':not(a, a *, img, svg, svg *, video, audio, picture, canvas, math *)',
+    );
+    expect(ruleBody(css, THEME_TEXT_SELECTOR)).toBe('\n  color: #E6E8F0 !important;\n');
+
+    // Media and MathML content are excluded from the forced color; no rule targets them directly.
+    for (const excluded of [
+      'a',
+      'a *',
+      'img',
+      'svg',
+      'svg *',
+      'video',
+      'audio',
+      'picture',
+      'canvas',
+      'math *',
+    ]) {
+      expect(THEME_TEXT_SELECTOR).toContain(excluded);
+    }
+    // Media names appear only inside the `:not()` exclusion list, never as rule targets.
+    const selectors = [...css.matchAll(/([^{}]+)\{/g)].map((match) => match[1]!.trim());
+    const mediaSelectors = selectors.filter((selector) =>
+      /\b(img|svg|video|audio|picture|canvas|math)\b/.test(selector),
+    );
+    expect(mediaSelectors.length).toBeGreaterThan(0);
+    for (const selector of mediaSelectors) {
+      expect(selector).toContain(':not(');
+    }
+  });
+
+  it('forces the theme background only on html and body, never on other elements', () => {
+    const css = textSettingsToCss({ ...TEXT, theme: 'oled' }, FONTS);
+
+    expect(ruleBody(css, 'html')).toContain('background: #000000;');
+    expect(ruleBody(css, 'html, body')).toBe('\n  background: #000000 !important;\n');
+    // Only the `html` and `html, body` rules declare a background.
+    expect(css.match(/background:/g)).toHaveLength(2);
+  });
+
+  it('colors links and their descendants with the theme link color using !important', () => {
+    const css = textSettingsToCss({ ...TEXT, theme: 'sepia' }, FONTS);
+
+    expect(css).toContain(`${LINK_COLOR_SELECTOR} {`);
+    expect(ruleBody(css, LINK_COLOR_SELECTOR)).toBe('\n  color: #8B4513 !important;\n');
+  });
 
   it('declares four @font-face rules with the blob URLs, weights and font-display', () => {
     expect(BOOK_FONT_FAMILY).toEqual({ serif: 'Estante Literata', sans: 'Estante Jakarta' });
