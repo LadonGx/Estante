@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FileStore, FileStoreUsage } from '../../data/file-store';
 import { SETTINGS_SECTION_LABELS } from '../../constants/labels';
@@ -96,6 +96,25 @@ describe('readStorageInfo', () => {
     expect(info.canRequest).toBe(false);
   });
 
+  it('still reports the usage when persisted() rejects', async () => {
+    const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: 120 * GB }));
+
+    const info = await readStorageInfo(
+      store,
+      storageDouble({
+        persisted: () => Promise.reject(new DOMException('denied', 'SecurityError')),
+        persist: async () => true,
+      }),
+    );
+
+    expect(info).toEqual({
+      usedBytes: 812 * MB,
+      quotaBytes: 120 * GB,
+      persisted: null,
+      canRequest: false,
+    });
+  });
+
   it('does not throw without a StorageManager', async () => {
     const { store } = createStore(async () => ({ usedBytes: 1, quotaBytes: null }));
 
@@ -183,6 +202,49 @@ describe('StorageSection', () => {
     expect(
       screen.getByRole('button', { name: SETTINGS_SECTION_LABELS.persist }),
     ).toBeInTheDocument();
+  });
+
+  it('drops the refusal hint once persistence is granted elsewhere', async () => {
+    let persisted = false;
+    const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: null }));
+    const storage = storageDouble({
+      persisted: async () => persisted,
+      persist: async () => false,
+    });
+
+    render(<StorageSection store={store} storage={storage} />);
+    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_SECTION_LABELS.persist }));
+    expect(await screen.findByText(SETTINGS_SECTION_LABELS.persistRefused)).toBeInTheDocument();
+
+    // The user installs the app (or allows it in the site settings) and comes back to the tab.
+    persisted = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    expect(await screen.findByText(SETTINGS_SECTION_LABELS.persisted)).toBeInTheDocument();
+    expect(screen.queryByText(SETTINGS_SECTION_LABELS.persistRefused)).not.toBeInTheDocument();
+  });
+
+  it('asks the browser only once while a request is pending', async () => {
+    const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: null }));
+    let resolvePersist: (granted: boolean) => void = () => undefined;
+    const persist = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolvePersist = resolve;
+        }),
+    );
+    const storage = storageDouble({ persisted: async () => false, persist });
+
+    render(<StorageSection store={store} storage={storage} />);
+    const button = await screen.findByRole('button', { name: SETTINGS_SECTION_LABELS.persist });
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    fireEvent.click(button);
+    expect(persist).toHaveBeenCalledTimes(1);
+
+    resolvePersist(false);
+    expect(await screen.findByText(SETTINGS_SECTION_LABELS.persistRefused)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: SETTINGS_SECTION_LABELS.persist })).toBeEnabled();
   });
 
   it('re-reads the usage when the page becomes visible again', async () => {

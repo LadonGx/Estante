@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { SETTINGS_SECTION_LABELS } from '../../constants/labels';
 import { getFileStore } from '../../data/file-store';
@@ -25,7 +25,12 @@ export async function readStorageInfo(
   const usage = await store.usage();
   let persisted: boolean | null = null;
   if (storage && typeof storage.persisted === 'function') {
-    persisted = await storage.persisted();
+    try {
+      persisted = await storage.persisted();
+    } catch {
+      // A browser that exposes `persisted()` but rejects it: show only the usage.
+      persisted = null;
+    }
   }
   const canRequest =
     Boolean(storage && typeof storage.persist === 'function') && persisted === false;
@@ -46,6 +51,15 @@ export function StorageSection({
 }: StorageSectionProps = {}): ReactElement {
   const [info, setInfo] = useState<StorageInfo | null>(null);
   const [persistRefused, setPersistRefused] = useState(false);
+  const [requesting, setRequesting] = useState(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -53,7 +67,10 @@ export function StorageSection({
     function refresh(): void {
       void readStorageInfo(store, storage)
         .then((next) => {
-          if (active) setInfo(next);
+          if (!active) return;
+          setInfo(next);
+          // Granted elsewhere (e.g. after installing the app): the refusal hint no longer applies.
+          if (next.persisted === true) setPersistRefused(false);
         })
         .catch(() => {
           // Leave the label without a number when the browser cannot estimate; the next
@@ -85,15 +102,21 @@ export function StorageSection({
     info !== null && hasQuota && quotaBytes !== null ? info.usedBytes / quotaBytes : 0;
 
   function handlePersist(): void {
-    if (!storage || typeof storage.persist !== 'function') return;
+    if (requesting || !storage || typeof storage.persist !== 'function') return;
 
+    setRequesting(true);
     void storage
       .persist()
       .then(async (granted) => {
-        setPersistRefused(!granted);
-        setInfo(await readStorageInfo(store, storage));
+        const next = await readStorageInfo(store, storage);
+        if (!mountedRef.current) return;
+        setPersistRefused(!granted && next.persisted !== true);
+        setInfo(next);
       })
-      .catch((error: unknown) => console.error('Could not persist storage', error));
+      .catch((error: unknown) => console.error('Could not persist storage', error))
+      .finally(() => {
+        if (mountedRef.current) setRequesting(false);
+      });
   }
 
   return (
@@ -116,11 +139,11 @@ export function StorageSection({
               : SETTINGS_SECTION_LABELS.notPersisted}
           </p>
           {!info.persisted && info.canRequest ? (
-            <Button size="sm" onClick={handlePersist}>
+            <Button size="sm" onClick={handlePersist} disabled={requesting}>
               {SETTINGS_SECTION_LABELS.persist}
             </Button>
           ) : null}
-          {persistRefused ? (
+          {!info.persisted && persistRefused ? (
             <p className={styles.hint}>{SETTINGS_SECTION_LABELS.persistRefused}</p>
           ) : null}
         </div>

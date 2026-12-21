@@ -85,4 +85,17 @@ describe('SettingsPage', () => {
     await waitFor(async () => expect((await appSettingsRepo.get())?.gridDensity).toBe('compact'));
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Compacta' })).toBeChecked());
   });
+
+  it('saves the library settings even before the settings row exists', async () => {
+    await renderApp('/configuracoes');
+    expect(await appSettingsRepo.get()).toBeUndefined();
+
+    const continueSwitch = screen.getByRole('switch', { name: /Mostrar .*Continuar lendo/ });
+    await waitFor(() => expect(continueSwitch).toBeEnabled());
+
+    fireEvent.click(continueSwitch);
+    await waitFor(async () =>
+      expect((await appSettingsRepo.get())?.showContinueReading).toBe(false),
+    );
+  });
 });
