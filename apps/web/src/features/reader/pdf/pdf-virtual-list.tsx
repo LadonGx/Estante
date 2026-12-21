@@ -106,6 +106,7 @@ interface LayoutSnapshot {
   viewportWidth: number;
   viewportHeight: number;
   contentWidth: number;
+  scrollMargin: number;
 }
 
 function getViewportWidth(): number {
@@ -305,6 +306,7 @@ export function PdfVirtualList({
     viewportWidth,
     viewportHeight,
     contentWidth,
+    scrollMargin,
   });
 
   // Keep the contentWidth snapshot fresh when only page sizes change without zoom/resize.
@@ -319,9 +321,10 @@ export function PdfVirtualList({
         viewportWidth,
         viewportHeight,
         contentWidth,
+        scrollMargin,
       };
     }
-  }, [stableZoom, zoomKey, viewportWidth, viewportHeight, contentWidth, pageSizes]);
+  }, [stableZoom, zoomKey, viewportWidth, viewportHeight, contentWidth, scrollMargin, pageSizes]);
 
   // Re-measure and restore scroll anchor when zoom or viewport width changes.
   useLayoutEffect(() => {
@@ -350,7 +353,7 @@ export function PdfVirtualList({
         viewportHeight: prev.viewportHeight,
         scrollHeight: getDocumentScrollHeight(),
         contentWidth: prev.contentWidth,
-        listOffsetTop: scrollMargin,
+        listOffsetTop: prev.scrollMargin,
       });
     }
 
@@ -381,6 +384,7 @@ export function PdfVirtualList({
       viewportWidth,
       viewportHeight,
       contentWidth: nextContentWidth,
+      scrollMargin,
     };
 
     if (listRef.current) {

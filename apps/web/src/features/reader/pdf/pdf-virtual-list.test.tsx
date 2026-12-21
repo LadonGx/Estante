@@ -417,6 +417,68 @@ describe('PdfVirtualList', () => {
     expect(stride100).toBeLessThan(stride200);
   });
 
+  it('restores the anchored page and offset ratio in fit-width mode when the window resizes', () => {
+    const onEffectivePercentChange = vi.fn();
+    const widePage = computePageCssSize(defaultPageSize, FIT_WIDTH, 1200);
+    const wideStride = widePage.height + PAGE_GAP_PX;
+    setWindowMetrics({
+      innerWidth: 1200,
+      clientWidth: 1200,
+      innerHeight: 800,
+      scrollHeight: 50 * wideStride + 400,
+    });
+
+    render(
+      <PdfVirtualList
+        numPages={50}
+        initialPageNumber={10}
+        initialPageSize={defaultPageSize}
+        zoom={FIT_WIDTH}
+        renderPage={(slot) => <div>{slot.pageNumber}</div>}
+        endCard={<div>Fim</div>}
+        onInitialJumpDone={vi.fn()}
+        onCurrentPageChange={vi.fn()}
+        onEffectivePercentChange={onEffectivePercentChange}
+      />,
+    );
+    settleInitialJump();
+
+    // Scroll to 45% down page 10 at 1200x800 in fit-width (page width 960, height 1280)
+    const oldSpan10 = computePageSpan(10, 50, new Map(), defaultPageSize, FIT_WIDTH, 1200);
+    const scrollYBefore = Math.round(oldSpan10.start + 0.45 * widePage.height - 800 / 2);
+    setWindowMetrics({ scrollY: scrollYBefore, scrollX: 0 });
+    act(() => {
+      window.dispatchEvent(new Event('scroll'));
+      flushRaf();
+    });
+    scrollToSpy.mockClear();
+
+    // Resize viewport narrower (648x700 -> fit-width page width 600, height 800)
+    const narrowPage = computePageCssSize(defaultPageSize, FIT_WIDTH, 648);
+    const narrowStride = narrowPage.height + PAGE_GAP_PX;
+    setWindowMetrics({
+      innerWidth: 648,
+      clientWidth: 648,
+      innerHeight: 700,
+      scrollHeight: 50 * narrowStride + 400,
+    });
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+
+    const actualRatio = (scrollYBefore + 800 / 2 - oldSpan10.start) / widePage.height;
+    const newSpan10 = computePageSpan(10, 50, new Map(), defaultPageSize, FIT_WIDTH, 648);
+    const expectedTop = restoreScrollTopForAnchor({ ratio: actualRatio }, newSpan10, 700, 0);
+
+    expect(scrollToSpy).toHaveBeenCalledWith({
+      top: expectedTop,
+      left: 0,
+    });
+    expect(onEffectivePercentChange).toHaveBeenLastCalledWith(
+      effectivePercent(zoomScale(FIT_WIDTH, defaultPageSize.width, 648)),
+    );
+  });
+
   it('expands list minWidth for horizontal scroll when zoomed pages exceed viewport and keeps scaleFor stable', () => {
     const scaleForRefs: Array<(widthAt1: number) => number> = [];
     const onEffectivePercentChange = vi.fn();

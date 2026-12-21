@@ -288,7 +288,12 @@ export function restoreScrollTopForAnchor(
 
 /** Distance from the top of the document, used as `useWindowVirtualizer`'s `scrollMargin`. */
 export function measureDocumentTop(node: Pick<HTMLElement, 'getBoundingClientRect'>): number {
-  return Math.max(0, Math.round(node.getBoundingClientRect().top + window.scrollY));
+  const rect = node.getBoundingClientRect();
+  // Unlaid-out / jsdom elements report an all-zero rect regardless of scrollY.
+  if (rect.top === 0 && rect.bottom === 0 && rect.width === 0 && rect.height === 0) {
+    return 0;
+  }
+  return Math.max(0, Math.round(rect.top + window.scrollY));
 }
 
 /** Reads an element's rendered block size from a ResizeObserverEntry or DOM layout metrics. */
