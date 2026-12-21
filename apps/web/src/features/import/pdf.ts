@@ -17,7 +17,7 @@ const MAX_RENDER_SCALE = 4;
 
 let workerConfigured = false;
 
-function ensurePdfWorker(): void {
+export function ensurePdfWorker(): void {
   if (workerConfigured) return;
   if (!GlobalWorkerOptions.workerSrc) {
     GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -29,7 +29,7 @@ function ensurePdfWorker(): void {
  * Serves byte ranges directly from a local `File` via `file.slice(begin, end)`,
  * avoiding copying the full PDF buffer into main-thread memory.
  */
-class FileRangeTransport extends PDFDataRangeTransport {
+export class FileRangeTransport extends PDFDataRangeTransport {
   private readonly file: File;
   private aborted = false;
 
