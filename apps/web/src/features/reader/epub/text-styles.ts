@@ -1,0 +1,108 @@
+import type { ReaderSettings } from '@estante/shared';
+import type { BookFontUrls } from './types';
+
+type BookText = ReaderSettings['text'];
+
+/** Background / text / link colors of the book themes (spec 08 › Layout and appearance). */
+export const BOOK_THEMES: Record<
+  BookText['theme'],
+  { background: string; text: string; link: string }
+> = {
+  paper: { background: '#FAF8F4', text: '#1C1917', link: '#6D28D9' },
+  sepia: { background: '#F4ECD8', text: '#3B2F23', link: '#8B4513' },
+  dark: { background: '#0A0B0F', text: '#E6E8F0', link: '#A78BFA' },
+  oled: { background: '#000000', text: '#E5E7EB', link: '#A78BFA' },
+};
+
+/** `@font-face` family names declared inside the book iframe. */
+export const BOOK_FONT_FAMILY = { serif: 'Estante Literata', sans: 'Estante Jakarta' } as const;
+
+const DARK_THEMES: ReadonlySet<BookText['theme']> = new Set(['dark', 'oled']);
+
+const MONOSPACE_STACK =
+  'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
+
+// `:not()` accepts a complex selector list (Selectors Level 4): the `code *` / `pre *` / `kbd *` /
+// `samp *` entries also keep descendants of those elements on the monospace stack, since they
+// inherit it from their nearest code ancestor.
+const BODY_TEXT_SELECTOR = 'body, body :not(code, pre, kbd, samp, code *, pre *, kbd *, samp *)';
+const CODE_SELECTOR = 'code, pre, kbd, samp';
+
+interface FontFaceRule {
+  family: string;
+  style: 'normal' | 'italic';
+  weight: string;
+  url: string;
+}
+
+function fontFaceRule({ family, style, weight, url }: FontFaceRule): string {
+  return [
+    '@font-face {',
+    `  font-family: "${family}";`,
+    `  font-style: ${style};`,
+    `  font-weight: ${weight};`,
+    '  font-display: block;',
+    `  src: url("${url}") format("woff2");`,
+    '}',
+  ].join('\n');
+}
+
+/**
+ * Stylesheet handed to foliate's `renderer.setStyles()`: the four book fonts as `@font-face`
+ * rules, the theme colors, root font size, body font stack (keeping code elements monospace) and
+ * link color. Every interpolated value is an enum, a finite number or a `blob:` URL.
+ */
+export function textSettingsToCss(text: BookText, fonts: BookFontUrls): string {
+  const { theme, font, fontSize } = text;
+  if (typeof fontSize !== 'number' || !Number.isFinite(fontSize)) {
+    throw new RangeError('Book font size must be a finite number.');
+  }
+
+  const palette = BOOK_THEMES[theme];
+  const colorScheme = DARK_THEMES.has(theme) ? 'dark' : 'light';
+  const genericFamily = font === 'sans' ? 'sans-serif' : 'serif';
+  const bodyFontFamily = `"${BOOK_FONT_FAMILY[font]}", ${genericFamily}`;
+
+  return [
+    fontFaceRule({
+      family: BOOK_FONT_FAMILY.serif,
+      style: 'normal',
+      weight: '200 900',
+      url: fonts.literataNormal,
+    }),
+    fontFaceRule({
+      family: BOOK_FONT_FAMILY.serif,
+      style: 'italic',
+      weight: '200 900',
+      url: fonts.literataItalic,
+    }),
+    fontFaceRule({
+      family: BOOK_FONT_FAMILY.sans,
+      style: 'normal',
+      weight: '200 800',
+      url: fonts.jakartaNormal,
+    }),
+    fontFaceRule({
+      family: BOOK_FONT_FAMILY.sans,
+      style: 'italic',
+      weight: '200 800',
+      url: fonts.jakartaItalic,
+    }),
+    [
+      'html {',
+      `  font-size: ${fontSize}%;`,
+      `  background: ${palette.background};`,
+      `  color: ${palette.text};`,
+      `  color-scheme: ${colorScheme};`,
+      '}',
+    ].join('\n'),
+    [`${BODY_TEXT_SELECTOR} {`, `  font-family: ${bodyFontFamily} !important;`, '}'].join('\n'),
+    [`${CODE_SELECTOR} {`, `  font-family: ${MONOSPACE_STACK} !important;`, '}'].join('\n'),
+    ['a, a:link, a:visited {', `  color: ${palette.link};`, '}'].join('\n'),
+  ].join('\n');
+}
+
+/** Converts the column width from `ch` to CSS px, as foliate's `max-inline-size` needs px. */
+export function columnWidthPx(columnWidthCh: number, chWidthPx: number): number {
+  return Math.round(columnWidthCh * chWidthPx);
+}
