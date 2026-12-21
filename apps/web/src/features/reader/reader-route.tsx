@@ -5,6 +5,7 @@ import { ROUTES, workPath } from '../../app/routes';
 import { READER_LABELS } from '../../constants/labels';
 import { useReaderSession, type ReaderSession } from '../../data/repos';
 import { EmptyState, IconBook } from '../../ui';
+import { EpubReader } from './epub/epub-reader';
 import styles from './reader-route.module.css';
 import { VisualReader } from './visual/visual-reader';
 
@@ -68,7 +69,7 @@ function ReaderEngine({ session }: ReaderEngineProps): ReactElement {
     case 'cbz':
       return <VisualReader session={session} key={session.file.id} />;
     case 'epub':
-      return <UnavailableStage message={READER_LABELS.epubUnavailable} workId={session.work.id} />;
+      return <EpubReader session={session} key={session.file.id} />;
     case 'pdf':
       return <UnavailableStage message={READER_LABELS.pdfUnavailable} workId={session.work.id} />;
   }

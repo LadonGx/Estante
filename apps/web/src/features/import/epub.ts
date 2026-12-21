@@ -207,7 +207,7 @@ async function readEpub3SeriesFallback(
   return { series: chosen.name, seriesIndex: chosen.position };
 }
 
-async function createZipLoader(file: File): Promise<{
+export async function createZipLoader(file: File): Promise<{
   loader: FoliateLoader;
   reader: ZipReader<Blob>;
 }> {
