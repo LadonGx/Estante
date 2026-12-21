@@ -20,6 +20,7 @@ function errorResponse(status: number): Response {
 describe('loadBookFonts', () => {
   const originalCreateObjectURL = URL.createObjectURL;
   const originalRevokeObjectURL = URL.revokeObjectURL;
+  const originalFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
   let createObjectURL: ReturnType<typeof vi.fn<(blob: Blob) => string>>;
   let revokeObjectURL: ReturnType<typeof vi.fn>;
   let blobCounter = 0;
@@ -46,6 +47,11 @@ describe('loadBookFonts', () => {
       URL.revokeObjectURL = originalRevokeObjectURL;
     } else {
       Reflect.deleteProperty(URL, 'revokeObjectURL');
+    }
+    if (originalFonts) {
+      Object.defineProperty(document, 'fonts', originalFonts);
+    } else {
+      Reflect.deleteProperty(document, 'fonts');
     }
     vi.unstubAllGlobals();
   });
@@ -140,6 +146,84 @@ describe('loadBookFonts', () => {
     expect(requested).toHaveLength(8);
     expect(Object.values(fonts)).toHaveLength(4);
     expect(createObjectURL).toHaveBeenCalledTimes(4);
+  });
+
+  it('warms up the parent document fonts for both families before resolving', async () => {
+    let resolveLoad: ((faces: FontFace[]) => void) | undefined;
+    const pendingLoad = new Promise<FontFace[]>((resolve) => {
+      resolveLoad = resolve;
+    });
+    const load = vi.fn(() => pendingLoad);
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: { load } as unknown as FontFaceSet,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => okResponse()),
+    );
+    const { loadBookFonts } = await import('./book-fonts');
+
+    let settled = false;
+    const promise = loadBookFonts().then((fonts) => {
+      settled = true;
+      return fonts;
+    });
+
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    expect(load).toHaveBeenNthCalledWith(1, '16px "Literata Variable"', '0');
+    expect(load).toHaveBeenNthCalledWith(2, '16px "Plus Jakarta Sans Variable"', '0');
+    expect(settled).toBe(false);
+
+    resolveLoad?.([]);
+    const fonts = await promise;
+    expect(settled).toBe(true);
+    expect(Object.values(fonts)).toHaveLength(4);
+    expect(createObjectURL).toHaveBeenCalledTimes(4);
+  });
+
+  it('resolves when document.fonts is absent (jsdom)', async () => {
+    Object.defineProperty(document, 'fonts', { configurable: true, value: undefined });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => okResponse()),
+    );
+    const { loadBookFonts } = await import('./book-fonts');
+
+    const fonts = await loadBookFonts();
+    expect(Object.values(fonts)).toHaveLength(4);
+    expect(createObjectURL).toHaveBeenCalledTimes(4);
+  });
+
+  it('still resolves when parent font loading rejects or throws', async () => {
+    const load = vi.fn(() => Promise.reject(new Error('font load failed')));
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: { load } as unknown as FontFaceSet,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => okResponse()),
+    );
+    const { loadBookFonts } = await import('./book-fonts');
+
+    const fonts = await loadBookFonts();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(Object.values(fonts)).toHaveLength(4);
+
+    // A synchronous throw from `load` is ignored too.
+    const throwingLoad = vi.fn(() => {
+      throw new Error('sync font failure');
+    });
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: { load: throwingLoad } as unknown as FontFaceSet,
+    });
+    vi.resetModules();
+    const retried = await import('./book-fonts');
+    const retriedFonts = await retried.loadBookFonts();
+    expect(throwingLoad).toHaveBeenCalledTimes(2);
+    expect(Object.values(retriedFonts)).toHaveLength(4);
   });
 });
 
