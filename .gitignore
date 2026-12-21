@@ -15,3 +15,8 @@ coverage/
 
 # Local planning material (specs, roadmap, reviews, mockups): never committed
 docs/
+
+# Local agent instructions: never committed
+AGENTS.md
+CLAUDE.md
+.claude/
