@@ -18,16 +18,20 @@ vi.mock('virtual:pwa-register/react', () => ({
   }),
 }));
 
-function renderPrompt() {
-  const tree = (
+// A new element each time: re-rendering with the same element would let React skip the subtree.
+function promptTree() {
+  return (
     <StrictMode>
       <ToastProvider>
         <PwaUpdatePrompt />
       </ToastProvider>
     </StrictMode>
   );
-  const view = render(tree);
-  return { ...view, rerenderPrompt: () => view.rerender(tree) };
+}
+
+function renderPrompt() {
+  const view = render(promptTree());
+  return { ...view, rerenderPrompt: () => view.rerender(promptTree()) };
 }
 
 describe('PwaUpdatePrompt', () => {
@@ -98,5 +102,27 @@ describe('PwaUpdatePrompt', () => {
     expect(sw.updateServiceWorker).toHaveBeenCalledWith(true);
     expect(reload).not.toHaveBeenCalled();
     expect(screen.queryByText(PWA_LABELS.updateAvailable)).not.toBeInTheDocument();
+  });
+
+  it('announces a version detected after mount, and a later version again once acted upon', () => {
+    const { rerenderPrompt } = renderPrompt();
+    expect(screen.queryByText(PWA_LABELS.updateAvailable)).not.toBeInTheDocument();
+
+    sw.needRefresh = true;
+    rerenderPrompt();
+    rerenderPrompt();
+    expect(screen.getAllByText(PWA_LABELS.updateAvailable)).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: PWA_LABELS.update }));
+    expect(screen.queryByText(PWA_LABELS.updateAvailable)).not.toBeInTheDocument();
+
+    sw.needRefresh = false;
+    rerenderPrompt();
+    sw.needRefresh = true;
+    rerenderPrompt();
+    rerenderPrompt();
+
+    expect(screen.getAllByText(PWA_LABELS.updateAvailable)).toHaveLength(1);
+    expect(reload).not.toHaveBeenCalled();
   });
 });
