@@ -523,6 +523,68 @@ describe('outline', () => {
     await waitFor(() => expect(pageIndicator(50)).toBeInTheDocument());
   });
 
+  describe('slow destinations', () => {
+    const SLOW_OUTLINE = [
+      { title: 'Lento', dest: 'slow', url: null, items: [] },
+      { title: 'Rápido', dest: 'fast', url: null, items: [] },
+    ];
+
+    /** `slow` resolves when told to (to page 50); `fast` resolves at once (to page 20). */
+    function makeSlowPdf() {
+      const pdf = makePdf(300, { outline: SLOW_OUTLINE });
+      let resolveSlow: (destination: unknown[]) => void = () => undefined;
+      const slow = new Promise<unknown[]>((resolve) => {
+        resolveSlow = resolve;
+      });
+      pdf.getDestination.mockImplementation(async (name: string) =>
+        name === 'slow' ? slow : [19, { name: 'Fit' }],
+      );
+      return { pdf, finishSlow: () => resolveSlow([{ num: 7, gen: 0 }, { name: 'XYZ' }]) };
+    }
+
+    const settle = (): Promise<void> =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+
+    it('only the last click acts when the first destination resolves last', async () => {
+      const { pdf, finishSlow } = makeSlowPdf();
+      await openReader(makeSession(), pdf);
+      await screen.findByRole('button', { name: EPUB_LABELS.toc });
+      await waitForInitialJump();
+
+      const sheet = openOutline();
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Lento' }));
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Rápido' }));
+      await waitFor(() => expect(pageIndicator(20)).toBeInTheDocument());
+      expect(screen.queryByRole('dialog', { name: EPUB_LABELS.toc })).not.toBeInTheDocument();
+
+      finishSlow();
+      await settle();
+
+      // The late answer is dropped: no scroll to page 50, and page 50 is never reached.
+      expect(pageIndicator(20)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: PDF_LABELS.pageIndicator(50, 300) })).toBeNull();
+      expect(pdf.getPage).not.toHaveBeenCalledWith(50);
+    });
+
+    it('ignores a destination that resolves after the reader is gone', async () => {
+      const { pdf, finishSlow } = makeSlowPdf();
+      const { unmount } = await openReader(makeSession(), pdf);
+      await screen.findByRole('button', { name: EPUB_LABELS.toc });
+      await waitForInitialJump();
+
+      fireEvent.click(within(openOutline()).getByRole('button', { name: 'Lento' }));
+      unmount();
+      vi.mocked(window.scrollTo).mockClear();
+
+      finishSlow();
+      await settle();
+
+      expect(window.scrollTo).not.toHaveBeenCalled();
+    });
+  });
+
   it('highlights, once reached, the section the reader is in', async () => {
     const pdf = makePdf(300, { outline: OUTLINE, destinations: DESTINATIONS });
     await openReader(makeSession(), pdf);

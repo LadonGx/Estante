@@ -116,6 +116,7 @@ function ReadyReader({ session, opened }: ReadyReaderProps): ReactElement {
   const navigate = useNavigate();
   const workId = session.work.id;
   const listRef = useRef<PdfVirtualListHandle>(null);
+  const outlineRequestRef = useRef(0);
 
   const [zoom, setZoom] = useState<PdfZoom>(FIT_WIDTH);
   const [effectivePercentValue, setEffectivePercentValue] = useState(100);
@@ -160,6 +161,14 @@ function ReadyReader({ session, opened }: ReadyReaderProps): ReactElement {
     };
   }, [pdf]);
 
+  // Unmounting invalidates any outline destination still being resolved.
+  useEffect(() => {
+    const requests = outlineRequestRef;
+    return () => {
+      requests.current += 1;
+    };
+  }, []);
+
   useEffect(() => {
     const sync = (): void => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', sync);
@@ -189,7 +198,10 @@ function ReadyReader({ session, opened }: ReadyReaderProps): ReactElement {
   const handleZoomReset = (): void => setZoom(FIT_WIDTH);
 
   const selectOutlineItem = async (item: OutlineItem): Promise<void> => {
+    // Only the latest click may act: a slower, earlier destination must not override it.
+    const requestId = ++outlineRequestRef.current;
     const target = await resolveOutlineTarget(pdf, item);
+    if (requestId !== outlineRequestRef.current) return;
     if (target === null) {
       setUnresolvedOutline((current) => new Set(current).add(item));
       return;
