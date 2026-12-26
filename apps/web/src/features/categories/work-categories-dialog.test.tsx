@@ -1,13 +1,19 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CATEGORY_LABELS } from '../../constants/labels';
+import { CATEGORY_LABELS, FEEDBACK_LABELS } from '../../constants/labels';
 import { resetDbForTests } from '../../data/db';
 import { categoryRepo, workCategoryRepo, workRepo } from '../../data/repos';
 import { workInput } from '../../data/repos/test-fixtures';
+import { ToastProvider } from '../../ui';
 import { WorkCategoriesDialog } from './work-categories-dialog';
 
 const originalShowModal = HTMLDialogElement.prototype.showModal;
 const originalClose = HTMLDialogElement.prototype.close;
+
+function renderWithToast(ui: ReactElement): ReturnType<typeof render> {
+  return render(<ToastProvider>{ui}</ToastProvider>);
+}
 
 beforeEach(async () => {
   await resetDbForTests();
@@ -21,6 +27,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   HTMLDialogElement.prototype.showModal = originalShowModal;
   HTMLDialogElement.prototype.close = originalClose;
 });
@@ -28,7 +35,7 @@ afterEach(() => {
 describe('WorkCategoriesDialog', () => {
   it('shows the empty message when there are no categories', () => {
     const onClose = vi.fn();
-    render(
+    renderWithToast(
       <WorkCategoriesDialog
         open
         onClose={onClose}
@@ -55,7 +62,7 @@ describe('WorkCategoriesDialog', () => {
     await workCategoryRepo.setCategoriesForWork(work.id, [favorites.id]);
 
     const onClose = vi.fn();
-    render(
+    renderWithToast(
       <WorkCategoriesDialog
         open
         onClose={onClose}
@@ -94,7 +101,7 @@ describe('WorkCategoriesDialog', () => {
     await workCategoryRepo.setCategoriesForWork(work.id, [favorites.id]);
 
     const onClose = vi.fn();
-    render(
+    renderWithToast(
       <WorkCategoriesDialog
         open
         onClose={onClose}
@@ -121,7 +128,7 @@ describe('WorkCategoriesDialog', () => {
     await workCategoryRepo.setCategoriesForWork(work.id, [favorites.id]);
 
     const onClose = vi.fn();
-    const { rerender } = render(
+    const { rerender } = renderWithToast(
       <WorkCategoriesDialog
         open
         onClose={onClose}
@@ -139,24 +146,28 @@ describe('WorkCategoriesDialog', () => {
 
     // Close and reopen with updated selectedIds=[]
     rerender(
-      <WorkCategoriesDialog
-        open={false}
-        onClose={onClose}
-        workId={work.id}
-        workTitle={work.title}
-        categories={[favorites]}
-        selectedIds={[]}
-      />,
+      <ToastProvider>
+        <WorkCategoriesDialog
+          open={false}
+          onClose={onClose}
+          workId={work.id}
+          workTitle={work.title}
+          categories={[favorites]}
+          selectedIds={[]}
+        />
+      </ToastProvider>,
     );
     rerender(
-      <WorkCategoriesDialog
-        open
-        onClose={onClose}
-        workId={work.id}
-        workTitle={work.title}
-        categories={[favorites]}
-        selectedIds={[]}
-      />,
+      <ToastProvider>
+        <WorkCategoriesDialog
+          open
+          onClose={onClose}
+          workId={work.id}
+          workTitle={work.title}
+          categories={[favorites]}
+          selectedIds={[]}
+        />
+      </ToastProvider>,
     );
 
     const box = screen.getByRole('checkbox', { name: 'Favoritos' });
@@ -168,5 +179,312 @@ describe('WorkCategoriesDialog', () => {
     expect((await workCategoryRepo.listByWork(work.id)).map((link) => link.categoryId)).toEqual([
       favorites.id,
     ]);
+  });
+
+  it('closes without writing or showing a toast when the selection did not change', async () => {
+    const work = await workRepo.create(workInput({ title: 'Sem Mudanças' }));
+    const favorites = await categoryRepo.create('Favoritos');
+    const sciFi = await categoryRepo.create('Ficção');
+    await workCategoryRepo.setCategoriesForWork(work.id, [favorites.id]);
+    const spy = vi.spyOn(workCategoryRepo, 'setCategoriesForWork');
+    const onClose = vi.fn();
+
+    renderWithToast(
+      <WorkCategoriesDialog
+        open
+        onClose={onClose}
+        workId={work.id}
+        workTitle={work.title}
+        categories={[favorites, sciFi]}
+        selectedIds={[favorites.id]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: CATEGORY_LABELS.save }));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(spy).not.toHaveBeenCalled();
+    expect(screen.queryByText(FEEDBACK_LABELS.categoriesSaved)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect((await workCategoryRepo.listByWork(work.id)).map((link) => link.categoryId)).toEqual([
+      favorites.id,
+    ]);
+  });
+
+  it('shows categoriesFailed with retry, stays usable, and retries the same selection', async () => {
+    const work = await workRepo.create(workInput({ title: 'Falha ao Salvar' }));
+    const favorites = await categoryRepo.create('Favoritos');
+    const sciFi = await categoryRepo.create('Ficção');
+    await workCategoryRepo.setCategoriesForWork(work.id, [favorites.id]);
+    const spy = vi
+      .spyOn(workCategoryRepo, 'setCategoriesForWork')
+      .mockRejectedValueOnce(new Error('tx failed'));
+    const onClose = vi.fn();
+
+    renderWithToast(
+      <WorkCategoriesDialog
+        open
+        onClose={onClose}
+        workId={work.id}
+        workTitle={work.title}
+        categories={[favorites, sciFi]}
+        selectedIds={[favorites.id]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ficção' }));
+    fireEvent.click(screen.getByRole('button', { name: CATEGORY_LABELS.save }));
+
+    expect(await screen.findByText(FEEDBACK_LABELS.categoriesFailed)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    const saveButton = screen.getByRole('button', { name: CATEGORY_LABELS.save });
+    expect(saveButton).not.toHaveAttribute('aria-busy', 'true');
+    expect(saveButton).not.toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Favoritos' })).not.toBeDisabled();
+    expect((await workCategoryRepo.listByWork(work.id)).map((link) => link.categoryId)).toEqual([
+      favorites.id,
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+
+    expect(await screen.findByText(FEEDBACK_LABELS.categoriesSaved)).toBeInTheDocument();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(FEEDBACK_LABELS.categoriesFailed)).not.toBeInTheDocument();
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy.mock.calls[1]?.[0]).toBe(work.id);
+    expect(spy.mock.calls[1]?.[1]).toEqual([favorites.id, sciFi.id]);
+    expect(
+      (await workCategoryRepo.listByWork(work.id)).map((link) => link.categoryId).sort(),
+    ).toEqual([favorites.id, sciFi.id].sort());
+  });
+
+  it('shows the no-space description for a quota failure', async () => {
+    const work = await workRepo.create(workInput({ title: 'Sem Espaço' }));
+    const favorites = await categoryRepo.create('Favoritos');
+    const science = await categoryRepo.create('Ciência');
+    const quotaError = Object.assign(new Error('wrapper'), {
+      inner: Object.assign(new Error('quota'), { name: 'QuotaExceededError' }),
+    });
+    vi.spyOn(workCategoryRepo, 'setCategoriesForWork').mockRejectedValueOnce(quotaError);
+
+    renderWithToast(
+      <WorkCategoriesDialog
+        open
+        onClose={vi.fn()}
+        workId={work.id}
+        workTitle={work.title}
+        categories={[favorites, science]}
+        selectedIds={[favorites.id]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ciência' }));
+    fireEvent.click(screen.getByRole('button', { name: CATEGORY_LABELS.save }));
+
+    expect(await screen.findByText(FEEDBACK_LABELS.categoriesFailed)).toBeInTheDocument();
+    expect(screen.getByText(FEEDBACK_LABELS.noSpace)).toBeInTheDocument();
+  });
+
+  it('shows categoriesSaved and undo restores the previous selection', async () => {
+    const work = await workRepo.create(workInput({ title: 'Desfazer Categorias' }));
+    const favorites = await categoryRepo.create('Favoritos');
+    const sciFi = await categoryRepo.create('Ficção');
+    await workCategoryRepo.setCategoriesForWork(work.id, [favorites.id]);
+    const onClose = vi.fn();
+
+    renderWithToast(
+      <WorkCategoriesDialog
+        open
+        onClose={onClose}
+        workId={work.id}
+        workTitle={work.title}
+        categories={[favorites, sciFi]}
+        selectedIds={[favorites.id]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Favoritos' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ficção' }));
+    fireEvent.click(screen.getByRole('button', { name: CATEGORY_LABELS.save }));
+
+    expect(await screen.findByText(FEEDBACK_LABELS.categoriesSaved)).toBeInTheDocument();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect((await workCategoryRepo.listByWork(work.id)).map((link) => link.categoryId)).toEqual([
+      sciFi.id,
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.undo }));
+
+    await waitFor(async () => {
+      expect((await workCategoryRepo.listByWork(work.id)).map((link) => link.categoryId)).toEqual([
+        favorites.id,
+      ]);
+    });
+    expect(screen.queryByText(FEEDBACK_LABELS.categoriesSaved)).not.toBeInTheDocument();
+  });
+
+  it('undo leaves out categories deleted meanwhile', async () => {
+    const work = await workRepo.create(workInput({ title: 'Categoria Apagada' }));
+    const favorites = await categoryRepo.create('Favoritos');
+    const essays = await categoryRepo.create('Ensaios');
+    const sciFi = await categoryRepo.create('Ficção');
+    await workCategoryRepo.setCategoriesForWork(work.id, [favorites.id, essays.id]);
+    const onClose = vi.fn();
+
+    renderWithToast(
+      <WorkCategoriesDialog
+        open
+        onClose={onClose}
+        workId={work.id}
+        workTitle={work.title}
+        categories={[favorites, essays, sciFi]}
+        selectedIds={[favorites.id, essays.id]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Favoritos' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ensaios' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ficção' }));
+    fireEvent.click(screen.getByRole('button', { name: CATEGORY_LABELS.save }));
+    expect(await screen.findByText(FEEDBACK_LABELS.categoriesSaved)).toBeInTheDocument();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+
+    await categoryRepo.softDelete(favorites.id);
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.undo }));
+
+    await waitFor(async () => {
+      expect((await workCategoryRepo.listByWork(work.id)).map((link) => link.categoryId)).toEqual([
+        essays.id,
+      ]);
+    });
+  });
+
+  it('undo is a no-op when the work was deleted meanwhile', async () => {
+    const work = await workRepo.create(workInput({ title: 'Obra Apagada' }));
+    const favorites = await categoryRepo.create('Favoritos');
+    const sciFi = await categoryRepo.create('Ficção');
+    await workCategoryRepo.setCategoriesForWork(work.id, [favorites.id]);
+    const spy = vi.spyOn(workCategoryRepo, 'setCategoriesForWork');
+    const onClose = vi.fn();
+
+    renderWithToast(
+      <WorkCategoriesDialog
+        open
+        onClose={onClose}
+        workId={work.id}
+        workTitle={work.title}
+        categories={[favorites, sciFi]}
+        selectedIds={[favorites.id]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Favoritos' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ficção' }));
+    fireEvent.click(screen.getByRole('button', { name: CATEGORY_LABELS.save }));
+    expect(await screen.findByText(FEEDBACK_LABELS.categoriesSaved)).toBeInTheDocument();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+
+    await workRepo.softDeleteWork(work.id);
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.undo }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(await workCategoryRepo.listByWork(work.id)).toEqual([]);
+  });
+
+  it('shows undoFailed with retry when undo fails', async () => {
+    const work = await workRepo.create(workInput({ title: 'Falha ao Desfazer' }));
+    const favorites = await categoryRepo.create('Favoritos');
+    const sciFi = await categoryRepo.create('Ficção');
+    await workCategoryRepo.setCategoriesForWork(work.id, [favorites.id]);
+    const spy = vi.spyOn(workCategoryRepo, 'setCategoriesForWork');
+    const onClose = vi.fn();
+
+    renderWithToast(
+      <WorkCategoriesDialog
+        open
+        onClose={onClose}
+        workId={work.id}
+        workTitle={work.title}
+        categories={[favorites, sciFi]}
+        selectedIds={[favorites.id]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Favoritos' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ficção' }));
+    fireEvent.click(screen.getByRole('button', { name: CATEGORY_LABELS.save }));
+    expect(await screen.findByText(FEEDBACK_LABELS.categoriesSaved)).toBeInTheDocument();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+
+    spy.mockRejectedValueOnce(new Error('tx failed'));
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.undo }));
+
+    expect(await screen.findByText(FEEDBACK_LABELS.undoFailed)).toBeInTheDocument();
+    expect((await workCategoryRepo.listByWork(work.id)).map((link) => link.categoryId)).toEqual([
+      sciFi.id,
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+
+    await waitFor(async () => {
+      expect((await workCategoryRepo.listByWork(work.id)).map((link) => link.categoryId)).toEqual([
+        favorites.id,
+      ]);
+    });
+    expect(spy).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps retry and undo working after the dialog unmounts', async () => {
+    const work = await workRepo.create(workInput({ title: 'Fora da Tela' }));
+    const favorites = await categoryRepo.create('Favoritos');
+    const sciFi = await categoryRepo.create('Ficção');
+    await workCategoryRepo.setCategoriesForWork(work.id, [favorites.id]);
+    const spy = vi
+      .spyOn(workCategoryRepo, 'setCategoriesForWork')
+      .mockRejectedValueOnce(new Error('tx failed'));
+    const onClose = vi.fn();
+
+    const { rerender } = renderWithToast(
+      <WorkCategoriesDialog
+        open
+        onClose={onClose}
+        workId={work.id}
+        workTitle={work.title}
+        categories={[favorites, sciFi]}
+        selectedIds={[favorites.id]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ficção' }));
+    fireEvent.click(screen.getByRole('button', { name: CATEGORY_LABELS.save }));
+    expect(await screen.findByText(FEEDBACK_LABELS.categoriesFailed)).toBeInTheDocument();
+
+    rerender(
+      <ToastProvider>
+        <div>Em outra tela</div>
+      </ToastProvider>,
+    );
+    expect(screen.getByText('Em outra tela')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+    expect(await screen.findByText(FEEDBACK_LABELS.categoriesSaved)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      (await workCategoryRepo.listByWork(work.id)).map((link) => link.categoryId).sort(),
+    ).toEqual([favorites.id, sciFi.id].sort());
+
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.undo }));
+    await waitFor(async () => {
+      expect((await workCategoryRepo.listByWork(work.id)).map((link) => link.categoryId)).toEqual([
+        favorites.id,
+      ]);
+    });
+    expect(spy).toHaveBeenCalledTimes(3);
+    expect(spy.mock.calls[1]?.[1]).toEqual([favorites.id, sciFi.id]);
+    expect(spy.mock.calls[2]?.[1]).toEqual([favorites.id]);
   });
 });
