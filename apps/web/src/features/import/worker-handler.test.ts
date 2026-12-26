@@ -157,6 +157,7 @@ describe('store: cbz', () => {
 
     expect(harness.ofType('error')).toEqual([]);
     expect(harness.fileStore.calls.filter((call) => call.method !== 'usage')).toEqual([
+      { method: 'get', key: 'covers/wf1' },
       { method: 'put', key: 'files/wf1.cbz' },
       { method: 'put', key: 'covers/wf1' },
     ]);
@@ -494,6 +495,33 @@ describe('write failures', () => {
     expect(harness.ofType('error')).toHaveLength(1);
     expect(fileStore.keys()).toEqual(['covers/wf1']);
     expect(fileStore.deletedKeys()).toEqual(['files/wf1.cbz']);
+  });
+
+  it('never writes over a cover that already existed, so it cannot be lost', async () => {
+    let coverWritesFail = false;
+    const fileStore = new FailingStore(
+      (key) => coverWritesFail && key.startsWith('covers/'),
+      new Error('disk'),
+    );
+    await fileStore.put('covers/wf1', COVER);
+    coverWritesFail = true;
+    const harness = setup({ fileStore });
+    await harness.handle(request(loadFixture('series-vol1.cbz')));
+
+    expect(harness.ofType('error')).toEqual([]);
+    expect(harness.ofType('stored')[0]?.coverKey).toBe('covers/wf1');
+    expect(fileStore.keys()).toEqual(['covers/wf1', 'files/wf1.cbz']);
+    expect(fileStore.deletedKeys()).toEqual([]);
+  });
+
+  it('writes the cover again when the stored one is empty', async () => {
+    const fileStore = new MemoryFileStore();
+    await fileStore.put('covers/wf1', new Blob([]));
+    const harness = setup({ fileStore });
+    await harness.handle(request(loadFixture('series-vol1.cbz')));
+
+    expect(harness.ofType('error')).toEqual([]);
+    expect((await fileStore.get('covers/wf1')).size).toBe(COVER.size);
   });
 
   it('ignores delete errors during rollback and still posts the original error', async () => {

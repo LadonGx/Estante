@@ -125,12 +125,20 @@ export function createImportWorkerHandler(
     progress(fileId, 'saving');
     const storageKey = fileKey(workFileId, storedFormat);
     const coverStoreKey = coverKey(workFileId);
-    // Only what this call started to write is rolled back: a re-import may find a cover in place.
+    // A re-import may find a cover in place. It is never written over: a failed `put` removes it.
+    // An empty one is what an interrupted write leaves behind, so it counts as missing.
+    const hasCover =
+      cover !== null &&
+      (await fileStore.get(coverStoreKey).then(
+        (existing) => existing.size > 0,
+        () => false,
+      ));
+    // Only what this call started to write is rolled back.
     const started: string[] = [];
     try {
       started.push(storageKey);
       await fileStore.put(storageKey, blob);
-      if (cover) {
+      if (cover && !hasCover) {
         started.push(coverStoreKey);
         await fileStore.put(coverStoreKey, cover);
       }
