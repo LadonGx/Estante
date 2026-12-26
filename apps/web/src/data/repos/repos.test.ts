@@ -17,9 +17,9 @@ afterEach(() => {
 });
 
 describe('database schema', () => {
-  it('is named estante, version 1, with the seven tables', () => {
+  it('is named estante, version 2, with the seven tables', () => {
     expect(db.name).toBe('estante');
-    expect(db.verno).toBe(1);
+    expect(db.verno).toBe(2);
     expect(db.tables.map((table) => table.name).sort()).toEqual([
       'appSettings',
       'categories',

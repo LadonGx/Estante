@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { newId, type AppSettings } from '@estante/shared';
 import { initAppSettings } from './app-settings-init';
 import { db, resetDbForTests } from './db';
 import { appSettingsRepo } from './repos/app-settings-repo';
+import { seedVersion1, v1AppSettings } from './repos/version1-fixtures';
 
 beforeEach(async () => {
   window.localStorage.clear();
@@ -30,25 +30,24 @@ describe('initAppSettings', () => {
   });
 
   it('backfills librarySort on a row created before feature 05, keeping the other values', async () => {
-    const id = newId();
-    const legacyRow = {
-      id,
+    const legacyRow = v1AppSettings({
       createdAt: '2026-01-01T00:00:00.000Z',
-      updatedAt: '2026-01-01T00:00:00.000Z',
-      deletedAt: null,
-      ownerId: null,
       theme: 'oled',
       sidebar: true,
       gridDensity: 'compact',
       showContinueReading: false,
-    } as unknown as AppSettings;
-    await db.appSettings.add(legacyRow);
+    });
+    delete legacyRow['librarySort'];
+    // The backfill is part of the version 2 upgrade, so the row has to be a version 1 one.
+    await db.delete();
+    await seedVersion1({ appSettings: [legacyRow] });
+    await db.open();
 
     await initAppSettings();
 
     const settings = await appSettingsRepo.get();
     expect(settings).toMatchObject({
-      id,
+      id: legacyRow.id,
       theme: 'oled',
       sidebar: true,
       gridDensity: 'compact',
