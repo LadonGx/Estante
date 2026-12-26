@@ -26,7 +26,8 @@ export class MemoryFileStore implements FileStore {
     this.calls.push({ method: 'get', key });
     const blob = this.blobs.get(key);
     if (!blob) {
-      throw new Error(`File not found: ${key}`);
+      // The same error name OPFS uses: callers tell a missing key from a failed lookup by it.
+      throw new DOMException(`File not found: ${key}`, 'NotFoundError');
     }
     const name = key.split('/').pop() ?? key;
     return new File([blob], name, { type: blob.type });

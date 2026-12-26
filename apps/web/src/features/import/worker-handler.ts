@@ -96,6 +96,19 @@ export function createImportWorkerHandler(
     }
   }
 
+  /**
+   * Whether a usable cover is stored. An empty one is what an interrupted write leaves behind, so it
+   * counts as missing. Only a confirmed absence does: any other lookup error is thrown.
+   */
+  async function hasStoredCover(key: string): Promise<boolean> {
+    try {
+      return (await fileStore.get(key)).size > 0;
+    } catch (error) {
+      if (hasName(error, 'NotFoundError')) return false;
+      throw error;
+    }
+  }
+
   async function store(request: StoreRequest): Promise<void> {
     const { fileId, workFileId, file, format } = request;
     const storedFormat = storedFormatOf(format);
@@ -126,13 +139,7 @@ export function createImportWorkerHandler(
     const storageKey = fileKey(workFileId, storedFormat);
     const coverStoreKey = coverKey(workFileId);
     // A re-import may find a cover in place. It is never written over: a failed `put` removes it.
-    // An empty one is what an interrupted write leaves behind, so it counts as missing.
-    const hasCover =
-      cover !== null &&
-      (await fileStore.get(coverStoreKey).then(
-        (existing) => existing.size > 0,
-        () => false,
-      ));
+    const hasCover = cover !== null && (await hasStoredCover(coverStoreKey));
     // Only what this call started to write is rolled back.
     const started: string[] = [];
     try {

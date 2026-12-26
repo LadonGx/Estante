@@ -303,7 +303,7 @@ describe('useCbzDocument opening', () => {
   );
 
   it('is corrupt when the file store fails in any other way', async () => {
-    // MemoryFileStore rejects an unknown key with a plain Error.
+    vi.spyOn(store, 'get').mockRejectedValue(new Error('unreadable'));
     const view = renderHook(() => useCbzDocument(baseFile));
     await waitFor(() => expect(view.result.current.status).toBe('corrupt'));
   });

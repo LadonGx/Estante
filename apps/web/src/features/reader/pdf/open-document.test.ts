@@ -426,7 +426,8 @@ describe('usePdfDocument', () => {
     expect(empty.getPage).not.toHaveBeenCalled();
     second.unmount();
 
-    // MemoryFileStore rejects an unknown key with a plain Error: not a NotFoundError.
+    // A lookup that fails for any reason other than NotFoundError.
+    vi.spyOn(store, 'get').mockRejectedValueOnce(new Error('unreadable'));
     const third = renderHook(() => usePdfDocument(FILE_B, null));
     await waitFor(() => expect(third.result.current).toEqual({ status: 'corrupt' }));
   });

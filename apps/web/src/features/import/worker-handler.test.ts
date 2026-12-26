@@ -514,6 +514,25 @@ describe('write failures', () => {
     expect(fileStore.deletedKeys()).toEqual([]);
   });
 
+  it('writes nothing when the cover lookup fails for a reason other than absence', async () => {
+    class UnreadableCoverStore extends MemoryFileStore {
+      override async get(key: string): Promise<File> {
+        if (key.startsWith('covers/')) throw new DOMException('locked', 'NotReadableError');
+        return super.get(key);
+      }
+    }
+    const fileStore = new UnreadableCoverStore();
+    await fileStore.put('covers/wf1', COVER);
+    fileStore.calls.length = 0;
+    const harness = setup({ fileStore });
+    await harness.handle(request(loadFixture('series-vol1.cbz')));
+
+    expect(harness.ofType('error')).toHaveLength(1);
+    expect(harness.ofType('stored')).toEqual([]);
+    expect(fileStore.calls).toEqual([]);
+    expect(fileStore.keys()).toEqual(['covers/wf1']);
+  });
+
   it('writes the cover again when the stored one is empty', async () => {
     const fileStore = new MemoryFileStore();
     await fileStore.put('covers/wf1', new Blob([]));
