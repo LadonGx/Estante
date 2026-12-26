@@ -1,21 +1,89 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactElement } from 'react';
 import { toSortTitle, type Work } from '@estante/shared';
-import { KIND_SINGULAR_LABELS, MOVE_LABELS } from '../../constants/labels';
+import {
+  FEEDBACK_LABELS,
+  KIND_SINGULAR_LABELS,
+  LOADING_LABELS,
+  MOVE_LABELS,
+} from '../../constants/labels';
 import { workRepo } from '../../data/repos';
-import { Button, Dialog } from '../../ui';
+import {
+  Button,
+  Dialog,
+  Skeleton,
+  SkeletonScreen,
+  useDelayedLoading,
+  useToast,
+  type ToastContextValue,
+} from '../../ui';
 import { WorkCover } from '../covers/work-cover';
+import { quotaErrorDescription } from '../settings/settings-feedback';
 import styles from './move-to-work-dialog.module.css';
 
 export interface MoveToWorkDialogProps {
   open: boolean;
   currentWorkId: string;
+  busy?: boolean;
   onClose: () => void;
   onConfirm: (target: Work) => void;
 }
 
+type LoadState = { status: 'loading' } | { status: 'loaded'; works: Work[] } | { status: 'error' };
+
+const MOVE_LOAD_TOAST_KEY = 'move-to-work:load';
+const SKELETON_ROW_WIDTHS = ['64%', '50%', '72%', '56%'] as const;
+
+let loadWorksSeq = 0;
+
+interface LoadWorksHooks {
+  onStart?: () => void;
+  onSuccess?: (works: Work[]) => void;
+  onError?: () => void;
+  isSuppressed?: () => boolean;
+}
+
 function sortByTitle(a: Work, b: Work): number {
   return a.sortTitle.localeCompare(b.sortTitle, 'pt-BR');
+}
+
+function loadWorksForMove(
+  currentWorkId: string,
+  toast: ToastContextValue,
+  hooks?: LoadWorksHooks,
+): void {
+  const seq = ++loadWorksSeq;
+  hooks?.onStart?.();
+
+  void workRepo
+    .list()
+    .then((all) => {
+      if (seq !== loadWorksSeq) return;
+      toast.dismiss(MOVE_LOAD_TOAST_KEY);
+      const others = all.filter((work) => work.id !== currentWorkId).sort(sortByTitle);
+      hooks?.onSuccess?.(others);
+    })
+    .catch((error: unknown) => {
+      if (seq !== loadWorksSeq) return;
+      if (hooks?.isSuppressed?.()) return;
+      hooks?.onError?.();
+      toast.show({
+        key: MOVE_LOAD_TOAST_KEY,
+        tone: 'error',
+        message: FEEDBACK_LABELS.loadWorksFailed,
+        description: quotaErrorDescription(error),
+        action: {
+          label: FEEDBACK_LABELS.retry,
+          onClick: () => {
+            loadWorksForMove(currentWorkId, toast, {
+              onStart: hooks?.onStart,
+              onSuccess: hooks?.onSuccess,
+              onError: hooks?.onError,
+            });
+          },
+        },
+      });
+    });
 }
 
 /**
@@ -25,15 +93,17 @@ function sortByTitle(a: Work, b: Work): number {
 export function MoveToWorkDialog({
   open,
   currentWorkId,
+  busy,
   onClose,
   onConfirm,
 }: MoveToWorkDialogProps): ReactElement {
+  const toast = useToast();
   const searchId = useId();
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const nextSessionKey = open ? currentWorkId : null;
   const [sessionKey, setSessionKey] = useState<string | null>(nextSessionKey);
-  const [works, setWorks] = useState<Work[] | null>(null);
+  const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -41,50 +111,58 @@ export function MoveToWorkDialog({
   if (sessionKey !== nextSessionKey) {
     setSessionKey(nextSessionKey);
     if (open) {
-      setWorks(null);
+      setLoadState({ status: 'loading' });
       setQuery('');
       setSelectedId(null);
       setSubmitting(false);
     }
   }
 
+  const isSubmitting = busy ?? submitting;
+  const isLoading = open && loadState.status === 'loading';
+  const showSkeleton = useDelayedLoading(isLoading);
+
   useEffect(() => {
     if (!open) return;
 
-    let cancelled = false;
-    workRepo
-      .list()
-      .then((all) => {
-        if (cancelled) return;
-        const others = all.filter((work) => work.id !== currentWorkId).sort(sortByTitle);
-        setWorks(others);
-      })
-      .catch(() => {
-        if (!cancelled) setWorks([]);
-      });
+    let active = true;
+    loadWorksForMove(currentWorkId, toast, {
+      onStart: () => {
+        if (active) setLoadState({ status: 'loading' });
+      },
+      onSuccess: (others) => {
+        if (active) setLoadState({ status: 'loaded', works: others });
+      },
+      onError: () => {
+        if (active) setLoadState({ status: 'error' });
+      },
+      isSuppressed: () => !active,
+    });
 
     return () => {
-      cancelled = true;
+      active = false;
     };
-  }, [open, currentWorkId]);
+  }, [open, currentWorkId, toast]);
 
   const filteredWorks = useMemo(() => {
-    if (works === null) return [];
+    if (loadState.status !== 'loaded') return [];
     const needle = toSortTitle(query);
-    if (needle === '') return works;
-    return works.filter((work) => toSortTitle(work.title).includes(needle));
-  }, [works, query]);
+    if (needle === '') return loadState.works;
+    return loadState.works.filter((work) => toSortTitle(work.title).includes(needle));
+  }, [loadState, query]);
 
   const selectedWork = filteredWorks.find((work) => work.id === selectedId) ?? null;
 
   function handleClose(): void {
-    if (submitting) return;
+    if (isSubmitting) return;
     onClose();
   }
 
   function handleConfirm(): void {
-    if (selectedWork === null || submitting) return;
-    setSubmitting(true);
+    if (selectedWork === null || isSubmitting) return;
+    if (busy === undefined) {
+      setSubmitting(true);
+    }
     onConfirm(selectedWork);
   }
 
@@ -128,10 +206,34 @@ export function MoveToWorkDialog({
   }
 
   function renderResults(): ReactElement {
-    if (works === null) {
+    if (loadState.status === 'loading' || showSkeleton) {
+      if (showSkeleton) {
+        return (
+          <SkeletonScreen label={LOADING_LABELS.works} className={styles.results}>
+            {SKELETON_ROW_WIDTHS.map((titleWidth, index) => (
+              <div
+                key={index}
+                className={`${styles.option} ${styles.skeletonOption}`}
+                aria-hidden="true"
+              >
+                <span className={styles.coverSlot}>
+                  <Skeleton className={styles.skeletonCover} />
+                </span>
+                <span className={styles.optionText}>
+                  <Skeleton width={titleWidth} className={styles.skeletonTitle} />
+                  <Skeleton width={52} className={styles.skeletonKind} />
+                </span>
+              </div>
+            ))}
+          </SkeletonScreen>
+        );
+      }
       return <div className={styles.results} aria-busy="true" />;
     }
-    if (works.length === 0) {
+    if (loadState.status === 'error') {
+      return <div className={styles.results} />;
+    }
+    if (loadState.works.length === 0) {
       return <p className={styles.message}>{MOVE_LABELS.empty}</p>;
     }
     if (filteredWorks.length === 0) {
@@ -155,6 +257,7 @@ export function MoveToWorkDialog({
               aria-checked={isSelected}
               tabIndex={isTabbable ? 0 : -1}
               className={isSelected ? `${styles.option} ${styles.selected}` : styles.option}
+              disabled={isSubmitting}
               onClick={() => setSelectedId(work.id)}
               onKeyDown={(event) => handleOptionKeyDown(event, index)}
             >
@@ -184,13 +287,14 @@ export function MoveToWorkDialog({
       title={MOVE_LABELS.title}
       footer={
         <>
-          <Button variant="ghost" onClick={handleClose} disabled={submitting}>
+          <Button variant="ghost" onClick={handleClose} disabled={isSubmitting}>
             {MOVE_LABELS.cancel}
           </Button>
           <Button
             variant="primary"
             onClick={handleConfirm}
-            disabled={selectedWork === null || submitting}
+            busy={isSubmitting}
+            disabled={!isSubmitting && selectedWork === null}
           >
             {MOVE_LABELS.move}
           </Button>
@@ -207,7 +311,7 @@ export function MoveToWorkDialog({
           className={styles.search}
           placeholder={MOVE_LABELS.search}
           value={query}
-          disabled={submitting}
+          disabled={isSubmitting}
           onChange={(event) => setQuery(event.target.value)}
         />
         {renderResults()}

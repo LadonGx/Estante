@@ -5,6 +5,7 @@ import { toSortTitle, type Progress, type WorkFile } from '@estante/shared';
 import { resetDbForTests } from '../../data/db';
 import { workRepo } from '../../data/repos';
 import { workInput } from '../../data/repos/test-fixtures';
+import { ToastProvider } from '../../ui';
 import { FileList, getFileListHeading, type FileListProps } from './file-list';
 
 const WORK_ID = '01950000-0000-7000-8000-000000000001';
@@ -98,7 +99,11 @@ function renderFileList(props: FileListProps): ReturnType<typeof render> {
     ],
     { initialEntries: ['/'] },
   );
-  return render(<RouterProvider router={router} />);
+  return render(
+    <ToastProvider>
+      <RouterProvider router={router} />
+    </ToastProvider>,
+  );
 }
 
 function getRows(): HTMLElement[] {
