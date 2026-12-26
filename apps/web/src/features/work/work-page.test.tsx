@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import {
   effectiveDirection,
   toSortTitle,
@@ -8,7 +10,8 @@ import {
   type WorkFile,
   type WorkKind,
 } from '@estante/shared';
-import { FEEDBACK_LABELS, WORK_LABELS } from '../../constants/labels';
+import { ROUTES } from '../../app/routes';
+import { FEEDBACK_LABELS, LOADING_LABELS, WORK_LABELS } from '../../constants/labels';
 import { mockViewport, renderApp } from '../../app/test-utils';
 import { initAppSettings } from '../../data/app-settings-init';
 import { resetDbForTests } from '../../data/db';
@@ -18,12 +21,29 @@ import {
   loadWorkDetails,
   progressRepo,
   readerSettingsRepo,
+  useWorkDetails,
   workFileRepo,
   workRepo,
 } from '../../data/repos';
+import { ToastProvider } from '../../ui';
 import type { FileListProps } from './file-list';
 import { SynopsisCard } from './synopsis-card';
 import { WorkDetailsCard } from './work-details-card';
+import { WorkPage } from './work-page';
+
+const realHooks = vi.hoisted(() => ({
+  useWorkDetails: null as
+    null | ((workId: string) => import('../../data/repos').WorkDetails | null | undefined),
+}));
+
+vi.mock('../../data/repos', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../data/repos')>();
+  realHooks.useWorkDetails = actual.useWorkDetails;
+  return {
+    ...actual,
+    useWorkDetails: vi.fn(actual.useWorkDetails),
+  };
+});
 
 let latestFileListProps: FileListProps | null = null;
 
@@ -155,6 +175,7 @@ const originalShowModal = HTMLDialogElement.prototype.showModal;
 const originalClose = HTMLDialogElement.prototype.close;
 
 beforeEach(async () => {
+  vi.useRealTimers();
   hashCounter = 1;
   latestFileListProps = null;
   window.localStorage.clear();
@@ -163,6 +184,12 @@ beforeEach(async () => {
   store = new MemoryFileStore();
   setFileStore(store);
   mockViewport(true);
+
+  const real = realHooks.useWorkDetails;
+  if (real !== null) {
+    vi.mocked(useWorkDetails).mockReset();
+    vi.mocked(useWorkDetails).mockImplementation(real);
+  }
 
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
     this.setAttribute('open', '');
@@ -173,6 +200,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   setFileStore(null);
   vi.unstubAllGlobals();
@@ -181,7 +209,137 @@ afterEach(() => {
   HTMLDialogElement.prototype.close = originalClose;
 });
 
+function renderWorkPage(path: string): ReturnType<typeof createMemoryRouter> {
+  const router = createMemoryRouter(
+    [
+      { path: ROUTES.work, element: <WorkPage /> },
+      { path: ROUTES.library, element: <div>Biblioteca</div> },
+    ],
+    { initialEntries: [path] },
+  );
+  render(
+    <ToastProvider>
+      <RouterProvider router={router} />
+    </ToastProvider>,
+  );
+  return router;
+}
+
 describe('WorkPage (/obra/:workId)', () => {
+  describe('loading skeleton', () => {
+    it('shows no skeleton at 100 ms and swaps straight to the work when data arrives before 200 ms', async () => {
+      const { work } = await seedWork({
+        title: 'Obra Rápida',
+        description: 'Sinopse de teste.',
+      });
+      const loaded = await loadWorkDetails(work.id);
+
+      let currentDetails: typeof loaded | undefined = undefined;
+      vi.mocked(useWorkDetails).mockImplementation(() => currentDetails);
+      vi.useFakeTimers();
+
+      let triggerUpdate: (() => void) | null = null;
+      function WorkPageHarness() {
+        const [, setTick] = useState(0);
+        triggerUpdate = () => setTick((n) => n + 1);
+        return <WorkPage />;
+      }
+
+      const router = createMemoryRouter([{ path: ROUTES.work, element: <WorkPageHarness /> }], {
+        initialEntries: [`/obra/${work.id}`],
+      });
+      render(
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>,
+      );
+
+      expect(screen.getByRole('heading', { level: 1, name: 'Obra' })).toBeInTheDocument();
+      expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(screen.queryByText(LOADING_LABELS.work)).not.toBeInTheDocument();
+      expect(screen.queryByText(WORK_LABELS.notFound)).not.toBeInTheDocument();
+      expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+
+      currentDetails = loaded;
+      act(() => {
+        triggerUpdate?.();
+      });
+
+      expect(screen.getByRole('heading', { level: 1, name: 'Obra Rápida' })).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('shows the work skeleton past 200 ms, announces status at 1 s, then swaps to content', async () => {
+      const { work } = await seedWork({
+        title: 'Obra Lenta',
+        description: 'Sinopse longa de exemplo.',
+      });
+      const loaded = await loadWorkDetails(work.id);
+
+      let currentDetails: typeof loaded | undefined = undefined;
+      vi.mocked(useWorkDetails).mockImplementation(() => currentDetails);
+      vi.useFakeTimers();
+
+      let triggerUpdate: (() => void) | null = null;
+      function WorkPageHarness() {
+        const [, setTick] = useState(0);
+        triggerUpdate = () => setTick((n) => n + 1);
+        return <WorkPage />;
+      }
+
+      const router = createMemoryRouter([{ path: ROUTES.work, element: <WorkPageHarness /> }], {
+        initialEntries: [`/obra/${work.id}`],
+      });
+      render(
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>,
+      );
+
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(screen.getByRole('status')).toBeInTheDocument();
+      expect(document.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThan(0);
+
+      act(() => {
+        vi.advanceTimersByTime(800);
+      });
+      expect(screen.getByRole('status')).toHaveTextContent(LOADING_LABELS.work);
+      expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+      expect(screen.queryByText(WORK_LABELS.notFound)).not.toBeInTheDocument();
+
+      currentDetails = loaded;
+      act(() => {
+        triggerUpdate?.();
+      });
+
+      expect(screen.getByRole('heading', { level: 1, name: 'Obra Lenta' })).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('never shows a skeleton when the work is not found', () => {
+      vi.mocked(useWorkDetails).mockReturnValue(null);
+      vi.useFakeTimers();
+
+      renderWorkPage('/obra/id-inexistente');
+
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+
+      expect(screen.getByText(WORK_LABELS.notFound)).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(screen.queryByText(LOADING_LABELS.work)).not.toBeInTheDocument();
+    });
+  });
+
   describe('hero CTA resolution', () => {
     it('shows "Começar a ler" pointing to the first file when there is no progress', async () => {
       const { work, files } = await seedWork({
@@ -498,8 +656,10 @@ describe('WorkPage (/obra/:workId)', () => {
         expect(await loadWorkDetails(work.id)).toBeNull();
       });
 
-      // While the repo promise is still unresolved, the page stays on the last details and never flashes not-found.
+      // While the repo promise is still unresolved, the page stays on the last details and never flashes not-found or skeleton.
       expect(screen.queryByText('Obra não encontrada ou removida')).not.toBeInTheDocument();
+      expect(screen.queryByText(LOADING_LABELS.work)).not.toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
       expect(screen.getByRole('heading', { level: 1, name: 'Obra Removível' })).toBeInTheDocument();
 
       await act(async () => {

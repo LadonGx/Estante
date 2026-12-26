@@ -15,7 +15,7 @@ import {
   type ReaderSettingsValues,
   type WorkDetails,
 } from '../../data/repos';
-import { Button, Dialog, EmptyState, IconBook, useToast } from '../../ui';
+import { Button, Dialog, EmptyState, IconBook, useDelayedLoading, useToast } from '../../ui';
 import { WorkCategoriesDialog } from '../categories/work-categories-dialog';
 import {
   ReaderSettingsForm,
@@ -37,6 +37,7 @@ import {
   workMoveFilesToastKey,
 } from './work-feedback';
 import { WorkHero } from './work-hero';
+import { WorkSkeleton } from './work-skeleton';
 import styles from './work-page.module.css';
 
 function coversAllActiveFiles(
@@ -79,10 +80,14 @@ export function WorkPage(): ReactElement {
     setCategoriesOpen(false);
     setEditOpen(false);
     setDeleteOpen(false);
+    setFileListResetKey((count) => count + 1);
   }
 
   const activeDetails =
     details ?? (removing && lastDetails?.work.id === workId ? lastDetails : null);
+
+  const isLoading = workId !== undefined && details === undefined && activeDetails === null;
+  const showSkeleton = useDelayedLoading(isLoading);
 
   const busy = actionBusy || removing;
 
@@ -248,9 +253,13 @@ export function WorkPage(): ReactElement {
     };
   }, [activeDetails?.readerSettings]);
 
-  if (workId !== undefined && details === undefined && activeDetails === null) {
+  if (isLoading || showSkeleton) {
+    if (showSkeleton) {
+      return <WorkSkeleton />;
+    }
+
     return (
-      <section className={styles.page}>
+      <section className={styles.page} aria-busy="true">
         <h1 className="visually-hidden">Obra</h1>
       </section>
     );

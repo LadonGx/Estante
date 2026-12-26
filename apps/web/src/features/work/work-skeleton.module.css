@@ -1,0 +1,98 @@
+.cover {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+}
+
+.badgePill {
+  height: 25px;
+  border-radius: var(--radius-pill);
+}
+
+.title {
+  width: min(320px, 78vw);
+  font-size: clamp(1.5rem, 3vw, 2.25rem);
+  height: 1.15em;
+}
+
+.authors {
+  width: 164px;
+  font-size: 0.9375rem;
+  height: 1.4em;
+}
+
+.cta {
+  width: 168px;
+  height: 40px;
+  border-radius: var(--radius-pill);
+}
+
+.iconButton {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-pill);
+}
+
+.cardHeading {
+  font-size: 1.0625rem;
+  height: 1.3em;
+}
+
+.synopsisLines {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 0;
+}
+
+.synopsisLine {
+  height: 14px;
+}
+
+.filterPill {
+  width: 132px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+}
+
+.sortButton {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+}
+
+.selectButton {
+  width: 96px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+}
+
+.skeletonRow {
+  pointer-events: none;
+}
+
+.rowLabel {
+  font-size: 0.9375rem;
+  height: 1.3em;
+}
+
+.rowState {
+  width: 48px;
+  height: 14px;
+}
+
+.rowMenuSlot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+
+.detailText {
+  font-size: 0.875rem;
+  height: 1.4em;
+}

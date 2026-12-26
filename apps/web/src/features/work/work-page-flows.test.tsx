@@ -194,6 +194,9 @@ describe('WorkPage flows through the real file list', () => {
       expect(router.state.location.pathname).toBe(`/obra/${target.id}`);
     });
     expect(router.state.historyAction).toBe('REPLACE');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Obra Destino' }),
+    ).toBeInTheDocument();
     expect(await screen.findByText(WORK_LABELS.filesMoved('Obra Destino'))).toBeInTheDocument();
     expect(notFoundSeen).toBe(false);
     expect(spy).toHaveBeenCalledTimes(2);
