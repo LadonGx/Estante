@@ -85,6 +85,12 @@
   filter: brightness(0.85);
 }
 
+/* No transition: with reduced motion the label would show under the spinner for a frame. */
+.idleContent,
+.busyContent {
+  transition-property: none;
+}
+
 .idleContent {
   display: contents;
 }

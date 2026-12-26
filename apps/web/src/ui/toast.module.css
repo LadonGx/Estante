@@ -71,6 +71,17 @@
   pointer-events: auto;
 }
 
+/*
+ * With reduced motion, global.css gives every element a 0.01ms transition of `all`, so one that
+ * changes class shows its old values for a frame or two. The empty slot becomes a card by changing
+ * class, and the body and live region inside inherit from it (or swap classes): none may transition.
+ */
+.toast,
+.body,
+.body > div {
+  transition-property: none;
+}
+
 /* The empty live region waiting for the next toast: in the accessibility tree, not on screen. */
 .slot {
   position: absolute;
