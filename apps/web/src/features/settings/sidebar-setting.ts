@@ -1,5 +1,7 @@
-import { initAppSettings } from '../../data/app-settings-init';
-import { appSettingsRepo, useAppSettings } from '../../data/repos/app-settings-repo';
+import { useCallback } from 'react';
+import { useAppSettings } from '../../data/repos/app-settings-repo';
+import { useToast } from '../../ui';
+import { saveSidebarSetting } from './settings-feedback';
 
 export interface SidebarSetting {
   sidebar: boolean;
@@ -10,15 +12,17 @@ export interface SidebarSetting {
 
 export function useSidebarSetting(): SidebarSetting {
   const settings = useAppSettings();
+  const toast = useToast();
   // `undefined` = first query pending; `null` = no settings row yet (defaults apply).
   const ready = settings !== undefined;
   const sidebar = settings?.sidebar ?? false;
 
-  function setSidebar(value: boolean): void {
-    void initAppSettings()
-      .then(() => appSettingsRepo.update({ sidebar: value }))
-      .catch((error: unknown) => console.error('Could not save the sidebar setting', error));
-  }
+  const setSidebar = useCallback(
+    (value: boolean) => {
+      saveSidebarSetting(value, toast);
+    },
+    [toast],
+  );
 
   return { sidebar, setSidebar, ready };
 }

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
-import { SETTINGS_SECTION_LABELS } from '../../constants/labels';
+import { FEEDBACK_LABELS, SETTINGS_SECTION_LABELS } from '../../constants/labels';
 import { getFileStore } from '../../data/file-store';
 import type { FileStore } from '../../data/file-store';
 import { formatSize } from '../work/format-size';
-import { Button, ProgressBar } from '../../ui';
+import { Button, ProgressBar, useToast } from '../../ui';
+import { quotaErrorDescription, SETTINGS_TOAST_KEYS } from './settings-feedback';
 import styles from './settings-page.module.css';
 
 export interface StorageInfo {
@@ -49,9 +50,11 @@ export function StorageSection({
   store = getFileStore(),
   storage = navigator.storage,
 }: StorageSectionProps = {}): ReactElement {
+  const toast = useToast();
   const [info, setInfo] = useState<StorageInfo | null>(null);
   const [persistRefused, setPersistRefused] = useState(false);
   const [requesting, setRequesting] = useState(false);
+  const requestingRef = useRef(false);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -101,20 +104,46 @@ export function StorageSection({
   const usageRatio =
     info !== null && hasQuota && quotaBytes !== null ? info.usedBytes / quotaBytes : 0;
 
-  function handlePersist(): void {
-    if (requesting || !storage || typeof storage.persist !== 'function') return;
+  function runPersistRequest(): void {
+    if (requestingRef.current || !storage || typeof storage.persist !== 'function') return;
 
-    setRequesting(true);
+    requestingRef.current = true;
+    if (mountedRef.current) setRequesting(true);
+
     void storage
       .persist()
       .then(async (granted) => {
-        const next = await readStorageInfo(store, storage);
+        toast.dismiss(SETTINGS_TOAST_KEYS.persistStorage);
         if (!mountedRef.current) return;
-        setPersistRefused(!granted && next.persisted !== true);
-        setInfo(next);
+        try {
+          const next = await readStorageInfo(store, storage);
+          if (!mountedRef.current) return;
+          setPersistRefused(!granted && next.persisted !== true);
+          setInfo(next);
+        } catch {
+          if (!mountedRef.current) return;
+          setPersistRefused(!granted);
+          if (granted) {
+            setInfo((prev) => (prev ? { ...prev, persisted: true, canRequest: false } : prev));
+          }
+        }
       })
-      .catch((error: unknown) => console.error('Could not persist storage', error))
+      .catch((error: unknown) => {
+        toast.show({
+          key: SETTINGS_TOAST_KEYS.persistStorage,
+          tone: 'error',
+          message: FEEDBACK_LABELS.persistFailed,
+          description: quotaErrorDescription(error),
+          action: {
+            label: FEEDBACK_LABELS.retry,
+            onClick: () => {
+              runPersistRequest();
+            },
+          },
+        });
+      })
       .finally(() => {
+        requestingRef.current = false;
         if (mountedRef.current) setRequesting(false);
       });
   }
@@ -139,7 +168,7 @@ export function StorageSection({
               : SETTINGS_SECTION_LABELS.notPersisted}
           </p>
           {!info.persisted && info.canRequest ? (
-            <Button size="sm" onClick={handlePersist} disabled={requesting}>
+            <Button size="sm" onClick={runPersistRequest} busy={requesting}>
               {SETTINGS_SECTION_LABELS.persist}
             </Button>
           ) : null}

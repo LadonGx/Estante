@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PWA_LABELS } from '../constants/labels';
-import { ToastProvider } from '../ui';
+import { ToastProvider, useToast } from '../ui';
 import { PwaUpdatePrompt } from './pwa-update-prompt';
 
 const sw = vi.hoisted(() => ({
@@ -124,5 +124,39 @@ describe('PwaUpdatePrompt', () => {
 
     expect(screen.getAllByText(PWA_LABELS.updateAvailable)).toHaveLength(1);
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('uses tone "info" and key "app-update" and is never evicted by timed toasts', () => {
+    sw.needRefresh = true;
+    let controls: ReturnType<typeof useToast> | null = null;
+    function Probe(): null {
+      controls = useToast();
+      return null;
+    }
+
+    render(
+      <ToastProvider>
+        <PwaUpdatePrompt />
+        <Probe />
+      </ToastProvider>,
+    );
+
+    const toastCard = document.querySelector('[data-tone="info"]');
+    expect(toastCard).not.toBeNull();
+    expect(toastCard).toHaveTextContent(PWA_LABELS.updateAvailable);
+
+    // 4 timed toasts do not evict the persistent update toast.
+    act(() => {
+      for (let i = 1; i <= 4; i += 1) {
+        controls!.show({ tone: 'success', message: `Aviso ${i}` });
+      }
+    });
+    expect(screen.getByText(PWA_LABELS.updateAvailable)).toBeInTheDocument();
+
+    // Dismissing by key 'app-update' removes it.
+    act(() => {
+      controls!.dismiss('app-update');
+    });
+    expect(screen.queryByText(PWA_LABELS.updateAvailable)).not.toBeInTheDocument();
   });
 });

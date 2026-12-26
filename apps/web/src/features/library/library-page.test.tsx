@@ -8,6 +8,7 @@ import {
   type WorkKind,
 } from '@estante/shared';
 import { mockViewport, renderApp } from '../../app/test-utils';
+import { FEEDBACK_LABELS } from '../../constants/labels';
 import { initAppSettings } from '../../data/app-settings-init';
 import { resetDbForTests } from '../../data/db';
 import { setFileStore } from '../../data/file-store';
@@ -20,6 +21,7 @@ import {
   workFileRepo,
   workRepo,
 } from '../../data/repos';
+import { readLibrarySkeletonHint } from './skeleton-hint';
 
 let hashCounter = 1;
 
@@ -446,5 +448,197 @@ describe('LibraryPage (/)', () => {
     });
     expect(router.state.historyAction).toBe('REPLACE');
     expect(screen.getByRole('tab', { name: 'Todos', selected: true })).toBeInTheDocument();
+  });
+
+  it('writes the skeleton hint without letting an active search falsify hasContinue', async () => {
+    const series = await seedWork({
+      title: 'Crônicas do Mar',
+      kind: 'manga',
+      fileLabels: ['Cap. 1', 'Cap. 2'],
+    });
+    await progressRepo.recordReadingSession({
+      workFileId: series.files[0]!.id,
+      locator: { type: 'cbz', pageIndex: 2, total: 20 },
+      fraction: 0.15,
+      reachedEnd: false,
+    });
+    await appSettingsRepo.update({ gridDensity: 'compact' });
+
+    await renderApp('/?q=inexistente');
+    expect(await screen.findByText('Nenhuma obra encontrada')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Continuar lendo' })).not.toBeInTheDocument();
+
+    expect(readLibrarySkeletonHint()).toEqual({
+      empty: false,
+      hasContinue: true,
+      density: 'compact',
+    });
+  });
+
+  it('shows retryable error toasts for density and sort failures, keeps saved control values, and dismisses stale errors', async () => {
+    await seedWork({ title: 'Obra Alfa', kind: 'manga' });
+    await renderApp('/');
+    await screen.findByRole('link', { name: 'Obra Alfa' });
+
+    // Grid density fails with Dexie-wrapped QuotaExceededError.
+    const quotaError = Object.assign(new Error('quota'), {
+      inner: new DOMException('full', 'QuotaExceededError'),
+    });
+    let spy = vi.spyOn(appSettingsRepo, 'update').mockRejectedValueOnce(quotaError);
+    fireEvent.click(screen.getByRole('button', { name: 'Compacta' }));
+
+    expect(await screen.findByText(FEEDBACK_LABELS.densityFailed)).toBeInTheDocument();
+    expect(screen.getByText(FEEDBACK_LABELS.noSpace)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confortável' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    // Picking another density that saves dismisses the outdated error toast.
+    spy.mockRestore();
+    fireEvent.click(screen.getByRole('button', { name: 'Lista' }));
+    await waitFor(async () => expect((await appSettingsRepo.get())?.gridDensity).toBe('list'));
+    expect(screen.queryByText(FEEDBACK_LABELS.densityFailed)).not.toBeInTheDocument();
+
+    // Sort fails -> select stays at saved value -> Retry saves it.
+    const sortSelect = screen.getByLabelText('Ordenar') as HTMLSelectElement;
+    spy = vi.spyOn(appSettingsRepo, 'update').mockRejectedValueOnce(new Error('sort fail'));
+    fireEvent.change(sortSelect, { target: { value: 'added' } });
+
+    expect(await screen.findByText(FEEDBACK_LABELS.sortFailed)).toBeInTheDocument();
+    expect(sortSelect.value).toBe('title');
+
+    spy.mockRestore();
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+    await waitFor(async () => expect((await appSettingsRepo.get())?.librarySort).toBe('added'));
+    expect(sortSelect.value).toBe('added');
+    expect(screen.queryByText(FEEDBACK_LABELS.sortFailed)).not.toBeInTheDocument();
+  });
+
+  it('shows undo toast on card mark read/unread, restores exact progress even after navigation, and retries failed mark/undo', async () => {
+    const series = await seedWork({
+      title: 'Horizonte Azul',
+      kind: 'manga',
+      fileLabels: ['Cap. 1', 'Cap. 2'],
+    });
+    await progressRepo.recordReadingSession({
+      workFileId: series.files[0]!.id,
+      locator: { type: 'cbz', pageIndex: 11, total: 20 },
+      fraction: 0.6,
+      reachedEnd: false,
+    });
+
+    const router = await renderApp('/');
+    const panel = await screen.findByRole('tabpanel');
+    const card = within(panel).getByRole('link', { name: 'Horizonte Azul' }).closest('article')!;
+
+    // 1. Mark read fails -> error toast with Retry.
+    const markSpy = vi
+      .spyOn(progressRepo, 'markRead')
+      .mockRejectedValueOnce(new Error('mark fail'));
+    fireEvent.click(within(card).getByRole('button', { name: 'Mais opções' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Marcar tudo como lido' }));
+
+    expect(await screen.findByText(FEEDBACK_LABELS.markFailed)).toBeInTheDocument();
+    expect((await progressRepo.getByWorkFileId(series.files[0]!.id))?.completed).toBe(false);
+
+    // Retry succeeds -> replaces error toast with success + "Desfazer".
+    markSpy.mockRestore();
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+
+    expect(
+      await screen.findByText(FEEDBACK_LABELS.markedRead('Horizonte Azul')),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(FEEDBACK_LABELS.markFailed)).not.toBeInTheDocument();
+    expect((await progressRepo.getByWorkFileId(series.files[0]!.id))?.completed).toBe(true);
+    expect((await progressRepo.getByWorkFileId(series.files[1]!.id))?.completed).toBe(true);
+
+    // 2. Navigate away and trigger a failed Undo, then Retry Undo -> exact page is restored!
+    await act(async () => {
+      await router.navigate('/configuracoes');
+    });
+    const undoSpy = vi
+      .spyOn(progressRepo, 'undoMark')
+      .mockRejectedValueOnce(new Error('undo fail'));
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.undo }));
+
+    expect(await screen.findByText(FEEDBACK_LABELS.undoFailed)).toBeInTheDocument();
+
+    undoSpy.mockRestore();
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+
+    await waitFor(async () => {
+      const first = await progressRepo.getByWorkFileId(series.files[0]!.id);
+      const second = await progressRepo.getByWorkFileId(series.files[1]!.id);
+      expect(first?.completed).toBe(false);
+      expect(first?.locator).toEqual({ type: 'cbz', pageIndex: 11, total: 20 });
+      expect(first?.fraction).toBe(0.6);
+      expect(second?.completed).toBe(false);
+      expect(second?.fraction).toBe(0);
+    });
+    expect(screen.queryByText(FEEDBACK_LABELS.undoFailed)).not.toBeInTheDocument();
+  });
+
+  it('replaces the previous mark toast for the same work when toggled again', async () => {
+    await seedWork({ title: 'Conto Único', kind: 'book' });
+    await renderApp('/');
+
+    const panel = await screen.findByRole('tabpanel');
+    const card = within(panel).getByRole('link', { name: 'Conto Único' }).closest('article')!;
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Mais opções' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Marcar como lido' }));
+    expect(await screen.findByText(FEEDBACK_LABELS.markedRead('Conto Único'))).toBeInTheDocument();
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Mais opções' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Marcar como não lido' }));
+    expect(
+      await screen.findByText(FEEDBACK_LABELS.markedUnread('Conto Único')),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(FEEDBACK_LABELS.markedRead('Conto Único'))).not.toBeInTheDocument();
+  });
+
+  it('uses busy button on delete confirmation, shows retryable error toast on failure, and never offers undo', async () => {
+    const created = await seedWork({ title: 'Obra Apagável', kind: 'comic' });
+    const router = await renderApp('/');
+
+    const panel = await screen.findByRole('tabpanel');
+    const card = within(panel).getByRole('link', { name: 'Obra Apagável' }).closest('article')!;
+    fireEvent.click(within(card).getByRole('button', { name: 'Mais opções' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Excluir' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Excluir' });
+    const confirmButton = within(dialog).getByRole('button', { name: 'Excluir' });
+
+    let rejectDelete: (error: Error) => void = () => undefined;
+    const deleteSpy = vi.spyOn(workRepo, 'softDeleteWork').mockImplementationOnce(
+      () =>
+        new Promise<void>((_, reject) => {
+          rejectDelete = reject;
+        }),
+    );
+
+    fireEvent.click(confirmButton);
+    await waitFor(() => expect(confirmButton).toHaveAttribute('aria-busy', 'true'));
+    expect(confirmButton).not.toBeDisabled();
+
+    act(() => rejectDelete(new Error('delete failed')));
+    expect(await screen.findByText(FEEDBACK_LABELS.deleteWorkFailed)).toBeInTheDocument();
+    expect(confirmButton).not.toHaveAttribute('aria-busy', 'true');
+
+    // Close dialog and navigate away: toast retry still deletes the work cleanly, with no undo.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await act(async () => {
+      await router.navigate('/configuracoes');
+    });
+
+    deleteSpy.mockRestore();
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+
+    await waitFor(async () => {
+      expect(await workRepo.get(created.work.id)).toBeUndefined();
+    });
+    expect(screen.queryByText(FEEDBACK_LABELS.deleteWorkFailed)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: FEEDBACK_LABELS.undo })).not.toBeInTheDocument();
   });
 });

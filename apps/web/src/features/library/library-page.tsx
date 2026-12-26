@@ -1,21 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useSearchParams } from 'react-router';
 import { CONFIRM_LABELS, NAV_LABELS, WORK_MENU_LABELS } from '../../constants/labels';
-import { initAppSettings } from '../../data/app-settings-init';
-import {
-  appSettingsRepo,
-  progressRepo,
-  useAppSettings,
-  useLibrarySnapshot,
-  workRepo,
-} from '../../data/repos';
-import { Button, Dialog } from '../../ui';
+import { useAppSettings, useLibrarySnapshot } from '../../data/repos';
+import { Button, Dialog, useDelayedLoading, useToast } from '../../ui';
 import { ManageCategoriesDialog } from '../categories/manage-categories-dialog';
 import { WorkCategoriesDialog } from '../categories/work-categories-dialog';
+import { saveGridDensity, saveLibrarySort } from '../settings/settings-feedback';
 import { ContinueReadingStrip } from './continue-reading-strip';
+import { deleteWorkWithFeedback, toggleWorkRead } from './library-feedback';
 import { LibraryEmpty } from './library-empty';
 import { LibraryGrid } from './library-grid';
+import { LibrarySkeleton } from './library-skeleton';
 import { LibraryTabs, libraryTabToId } from './library-tabs';
 import { LibraryToolbar, type GridDensity } from './library-toolbar';
 import {
@@ -26,6 +22,7 @@ import {
   type LibraryEntry,
   type LibrarySort,
 } from './queries';
+import { writeLibrarySkeletonHint } from './skeleton-hint';
 import styles from './library-page.module.css';
 
 interface DeleteTarget {
@@ -38,12 +35,30 @@ const EMPTY_CATEGORIES: never[] = [];
 export function LibraryPage(): ReactElement {
   const snapshot = useLibrarySnapshot();
   const settings = useAppSettings();
+  const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
   const [categoriesWorkId, setCategoriesWorkId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  const mountedRef = useRef(true);
+  const deleteTargetRef = useRef<DeleteTarget | null>(null);
+
+  useEffect(() => {
+    deleteTargetRef.current = deleteTarget;
+  }, [deleteTarget]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const isLoading = snapshot === undefined || settings === undefined;
+  const showSkeleton = useDelayedLoading(isLoading);
 
   useEffect(() => {
     if (import.meta.env.DEV) {
@@ -136,17 +151,33 @@ export function LibraryPage(): ReactElement {
     );
   }, [setSearchParams]);
 
-  const handleDensityChange = useCallback((nextDensity: GridDensity) => {
-    void initAppSettings()
-      .then(() => appSettingsRepo.update({ gridDensity: nextDensity }))
-      .catch((error: unknown) => console.error('Could not save grid density', error));
-  }, []);
+  const hasWorks = entries.length > 0;
+  const hasSearch = search.trim() !== '';
+  const hasContinueWithoutSearch =
+    hasWorks && showContinueReading && continueReadingEntries.length > 0;
 
-  const handleSortChange = useCallback((nextSort: LibrarySort) => {
-    void initAppSettings()
-      .then(() => appSettingsRepo.update({ librarySort: nextSort }))
-      .catch((error: unknown) => console.error('Could not save library sort', error));
-  }, []);
+  useEffect(() => {
+    if (isLoading) return;
+    writeLibrarySkeletonHint({
+      empty: !hasWorks,
+      hasContinue: hasContinueWithoutSearch,
+      density,
+    });
+  }, [isLoading, hasWorks, hasContinueWithoutSearch, density]);
+
+  const handleDensityChange = useCallback(
+    (nextDensity: GridDensity) => {
+      saveGridDensity(nextDensity, toast);
+    },
+    [toast],
+  );
+
+  const handleSortChange = useCallback(
+    (nextSort: LibrarySort) => {
+      saveLibrarySort(nextSort, toast);
+    },
+    [toast],
+  );
 
   const handleOpenCategories = useCallback((entry: LibraryEntry) => {
     setCategoriesWorkId(entry.work.id);
@@ -155,12 +186,15 @@ export function LibraryPage(): ReactElement {
   const handleToggleRead = useCallback(
     (entry: LibraryEntry, markAsRead: boolean) => {
       const fileIds = fileIdsByWorkId.get(entry.work.id) ?? [entry.current.file.id];
-      const action = markAsRead ? progressRepo.markRead(fileIds) : progressRepo.markUnread(fileIds);
-      void action.catch((error: unknown) =>
-        console.error('Could not update reading state for work', error),
-      );
+      toggleWorkRead({
+        workId: entry.work.id,
+        title: entry.work.title,
+        fileIds,
+        markAsRead,
+        toast,
+      });
     },
-    [fileIdsByWorkId],
+    [fileIdsByWorkId, toast],
   );
 
   const handleRequestDelete = useCallback((entry: LibraryEntry) => {
@@ -169,35 +203,49 @@ export function LibraryPage(): ReactElement {
 
   const handleConfirmDelete = useCallback(() => {
     if (!deleteTarget || isDeleting) return;
-    setIsDeleting(true);
-    void workRepo
-      .softDeleteWork(deleteTarget.id)
-      .then(() => {
-        setDeleteTarget(null);
-      })
-      .catch((error: unknown) => console.error('Could not delete work', error))
-      .finally(() => {
-        setIsDeleting(false);
-      });
-  }, [deleteTarget, isDeleting]);
+    const targetId = deleteTarget.id;
+    deleteWorkWithFeedback(targetId, toast, {
+      onStart: () => {
+        if (mountedRef.current && deleteTargetRef.current?.id === targetId) {
+          setIsDeleting(true);
+        }
+      },
+      onSuccess: () => {
+        if (mountedRef.current && deleteTargetRef.current?.id === targetId) {
+          setDeleteTarget(null);
+        }
+      },
+      onFinally: () => {
+        if (mountedRef.current) {
+          setIsDeleting(false);
+        }
+      },
+    });
+  }, [deleteTarget, isDeleting, toast]);
 
   const handleCloseDelete = useCallback(() => {
     if (isDeleting) return;
     setDeleteTarget(null);
   }, [isDeleting]);
 
-  if (snapshot === undefined) {
+  if (isLoading || showSkeleton) {
+    if (showSkeleton) {
+      return (
+        <section className={styles.page}>
+          <h1 className="visually-hidden">{NAV_LABELS.library}</h1>
+          <LibrarySkeleton hasSearch={hasSearch} />
+        </section>
+      );
+    }
+
     return (
-      <section className={styles.page}>
+      <section className={styles.page} aria-busy="true">
         <h1 className="visually-hidden">{NAV_LABELS.library}</h1>
       </section>
     );
   }
 
-  const hasWorks = entries.length > 0;
-  const hasSearch = search.trim() !== '';
-  const showStrip =
-    hasWorks && showContinueReading && !hasSearch && continueReadingEntries.length > 0;
+  const showStrip = hasContinueWithoutSearch && !hasSearch;
   const activeTabId = libraryTabToId(activeTab);
 
   return (
@@ -279,7 +327,7 @@ export function LibraryPage(): ReactElement {
               variant="primary"
               className={styles.dangerButton}
               onClick={handleConfirmDelete}
-              disabled={isDeleting}
+              busy={isDeleting}
             >
               {CONFIRM_LABELS.confirm}
             </Button>
