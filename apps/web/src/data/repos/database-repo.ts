@@ -23,8 +23,8 @@ function setStatus(next: DatabaseStatus): void {
 }
 
 db.on('blocked', () => {
-  // Deleting the database (tests only) also reports `blocked`.
-  if (status === 'opening') setStatus('blocked');
+  // Deleting the database (tests only) also reports `blocked`: only an `open()` in progress counts.
+  if (pending !== null && status === 'opening') setStatus('blocked');
 });
 
 db.on('versionchange', () => {

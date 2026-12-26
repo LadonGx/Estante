@@ -106,6 +106,23 @@ describe('databaseRepo', () => {
     expect((await readRawTables()).works).toEqual([{ ...work, ...defaultWorkFields() }]);
   });
 
+  it('ignores a blocked deletion, which is not an open in progress', async () => {
+    await seedVersion1({ works: [v1Work()] });
+    const oldTab = await openStubbornConnection();
+    opened.push(() => oldTab.close());
+    const tab = await load();
+    const blocked = new Promise<void>((resolve) => tab.db.on('blocked', () => resolve()));
+
+    const deletion = tab.db.delete();
+    await blocked;
+    expect(tab.databaseRepo.getStatus()).toBe('opening');
+    oldTab.close();
+    await deletion;
+
+    await tab.databaseRepo.open();
+    expect(tab.statuses).toEqual(['ready']);
+  });
+
   it('is outdated when a newer version opens, and never reopens the database', async () => {
     const tab = await load();
     await tab.databaseRepo.open();

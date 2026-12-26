@@ -1,13 +1,14 @@
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_APP_SETTINGS } from '@estante/shared';
 import {
   DATABASE_LABELS,
   FEEDBACK_LABELS,
   PWA_LABELS,
   UNSUPPORTED_BROWSER_LABELS,
 } from '../constants/labels';
-import type { DatabaseStatus } from '../data/repos';
+import { appSettingsRepo, databaseRepo, type DatabaseStatus } from '../data/repos';
 import { App, type DatabaseOpener } from './app';
 import { mockViewport, waitForShell } from './test-utils';
 
@@ -98,6 +99,18 @@ describe('App', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Biblioteca' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Principal' })).toBeInTheDocument();
     expect(screen.getByText(PWA_LABELS.updateAvailable)).toBeInTheDocument();
+  });
+
+  it('opens the real database and creates the settings when nothing is injected', async () => {
+    expect(databaseRepo.getStatus()).toBe('opening');
+
+    render(<App checkOpfs={async () => true} />);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Biblioteca' }),
+    ).toBeInTheDocument();
+    expect(databaseRepo.getStatus()).toBe('ready');
+    expect(await appSettingsRepo.get()).toMatchObject(DEFAULT_APP_SETTINGS);
   });
 
   it('shows only the pending screen while the OPFS check is unresolved', () => {
