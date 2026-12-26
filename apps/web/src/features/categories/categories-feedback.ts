@@ -1,5 +1,5 @@
 import { FEEDBACK_LABELS } from '../../constants/labels';
-import { categoryRepo, workCategoryRepo, workRepo } from '../../data/repos';
+import { CategoryNameError, categoryRepo, workCategoryRepo, workRepo } from '../../data/repos';
 import type { ToastContextValue } from '../../ui';
 import { quotaErrorDescription } from '../settings/settings-feedback';
 
@@ -115,4 +115,108 @@ export function undoWorkCategories(
       },
     });
   });
+}
+
+export type ManageCategoryAction =
+  | { kind: 'create'; name: string }
+  | { kind: 'rename'; categoryId: string; name: string }
+  | { kind: 'reorder'; categoryIds: string[] }
+  | { kind: 'delete'; categoryId: string };
+
+export type ManageCategoryActionKeyInput =
+  | { kind: 'create' }
+  | { kind: 'rename'; categoryId: string }
+  | { kind: 'reorder' }
+  | { kind: 'delete'; categoryId: string };
+
+const manageSeqByKey = new Map<string, number>();
+
+function nextManageSeq(key: string): number {
+  const next = (manageSeqByKey.get(key) ?? 0) + 1;
+  manageSeqByKey.set(key, next);
+  return next;
+}
+
+function isLatestManageSeq(key: string, seq: number): boolean {
+  return manageSeqByKey.get(key) === seq;
+}
+
+export function manageCategoryActionKey(action: ManageCategoryActionKeyInput): string {
+  switch (action.kind) {
+    case 'create':
+      return 'manage-categories:create';
+    case 'rename':
+      return `manage-categories:rename:${action.categoryId}`;
+    case 'reorder':
+      return 'manage-categories:reorder';
+    case 'delete':
+      return `manage-categories:delete:${action.categoryId}`;
+  }
+}
+
+export interface ManageCategoryHooks {
+  onStart?: (key: string) => void;
+  onSuccess?: (action: ManageCategoryAction) => void;
+  onNameError?: (action: ManageCategoryAction, error: CategoryNameError) => void;
+  onFinally?: (key: string) => void;
+}
+
+/**
+ * Runs one manage-categories action. `CategoryNameError` stays a field error through
+ * `onNameError`; every other failure shows a retryable toast whose retry keeps the action.
+ */
+export function runManageCategoryAction(
+  action: ManageCategoryAction,
+  toast: ToastContextValue,
+  hooks?: ManageCategoryHooks,
+): void {
+  const key = manageCategoryActionKey(action);
+  const seq = nextManageSeq(key);
+  hooks?.onStart?.(key);
+
+  let operation: Promise<unknown>;
+  switch (action.kind) {
+    case 'create':
+      operation = categoryRepo.create(action.name);
+      break;
+    case 'rename':
+      operation = categoryRepo.rename(action.categoryId, action.name);
+      break;
+    case 'reorder':
+      operation = categoryRepo.reorder([...action.categoryIds]);
+      break;
+    case 'delete':
+      operation = categoryRepo.softDelete(action.categoryId);
+      break;
+  }
+
+  void operation
+    .then(() => {
+      if (!isLatestManageSeq(key, seq)) return;
+      toast.dismiss(key);
+      hooks?.onSuccess?.(action);
+    })
+    .catch((error: unknown) => {
+      if (!isLatestManageSeq(key, seq)) return;
+      if (error instanceof CategoryNameError) {
+        toast.dismiss(key);
+        hooks?.onNameError?.(action, error);
+        return;
+      }
+      toast.show({
+        key,
+        tone: 'error',
+        message: FEEDBACK_LABELS.manageCategoriesFailed,
+        description: quotaErrorDescription(error),
+        action: {
+          label: FEEDBACK_LABELS.retry,
+          onClick: () => {
+            runManageCategoryAction(action, toast, hooks);
+          },
+        },
+      });
+    })
+    .finally(() => {
+      hooks?.onFinally?.(key);
+    });
 }
