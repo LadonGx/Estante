@@ -62,7 +62,7 @@ export function describeFileStoreContract(
 
     it('rejects get for a missing key', async () => {
       const store = await createStore();
-      await expect(store.get('files/missing.cbz')).rejects.toThrow();
+      await expect(store.get('files/missing.cbz')).rejects.toMatchObject({ name: 'NotFoundError' });
     });
 
     it('deletes a stored key', async () => {

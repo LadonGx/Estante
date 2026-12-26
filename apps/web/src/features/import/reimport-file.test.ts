@@ -185,6 +185,19 @@ describe('reimportFile', () => {
     expect(store.has(file.coverKey!)).toBe(true);
   });
 
+  it('makes an EPUB cover again when the stored one is empty', async () => {
+    const source = loadFixture('book.epub');
+    const file = await lostFile(source, 'epub');
+    await store.put(file.coverKey!, new Blob([]));
+    const { deps } = workerDeps();
+
+    await reimportFile(file, source, () => undefined, {
+      ...deps,
+      readCover: async () => NEW_COVER,
+    });
+    expect((await store.get(file.coverKey!)).size).toBe(NEW_COVER.size);
+  });
+
   it('finishes without a cover when making it fails', async () => {
     const source = loadFixture('book.epub');
     const file = await lostFile(source, 'epub');

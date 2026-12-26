@@ -113,15 +113,16 @@ async function missingCover(
 ): Promise<Blob | null> {
   if (file.coverKey === null || file.format === 'cbz') return null;
   try {
-    await fileStore.get(file.coverKey);
-    return null;
+    // An empty cover is what an interrupted write leaves behind.
+    if ((await fileStore.get(file.coverKey)).size > 0) return null;
   } catch {
-    try {
-      return await readCover(picked, file.format);
-    } catch (error) {
-      console.warn('Could not make the cover again', error);
-      return null;
-    }
+    // Missing: made again below.
+  }
+  try {
+    return await readCover(picked, file.format);
+  } catch (error) {
+    console.warn('Could not make the cover again', error);
+    return null;
   }
 }
 

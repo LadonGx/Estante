@@ -10,7 +10,10 @@ export interface FileStoreUsage {
 export interface FileStore {
   /** Worker only (OPFS `createSyncAccessHandle`). Replaces any existing content for the key. */
   put(key: string, data: Blob): Promise<void>;
-  /** Must allow random access (zip.js `BlobReader`, pdf.js). Rejects when the key does not exist. */
+  /**
+   * Must allow random access (zip.js `BlobReader`, pdf.js). Rejects with an error named
+   * `NotFoundError` when the key does not exist.
+   */
   get(key: string): Promise<File>;
   /** Resolves when the key does not exist. */
   delete(key: string): Promise<void>;

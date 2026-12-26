@@ -585,7 +585,7 @@ describe('error screens', () => {
   });
 
   it('shows "cannot open" for any other store error', async () => {
-    // The memory store throws a plain Error for a missing key.
+    vi.spyOn(store, 'get').mockRejectedValue(new Error('unreadable'));
     render(<Harness session={makeSession()} />);
 
     expect(await screen.findByText(READER_ERROR_LABELS.corruptTitle)).toBeInTheDocument();
