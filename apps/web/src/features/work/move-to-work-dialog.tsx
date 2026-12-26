@@ -219,7 +219,7 @@ export function MoveToWorkDialog({
                 <span className={styles.coverSlot}>
                   <Skeleton className={styles.skeletonCover} />
                 </span>
-                <span className={styles.optionText}>
+                <span className={`${styles.optionText} ${styles.skeletonText}`}>
                   <Skeleton width={titleWidth} className={styles.skeletonTitle} />
                   <Skeleton width={52} className={styles.skeletonKind} />
                 </span>
