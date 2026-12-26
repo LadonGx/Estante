@@ -1,7 +1,7 @@
 import { createRef } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { READER_ERROR_LABELS, READER_LABELS } from '../../../constants/labels';
+import { LOADING_LABELS, READER_ERROR_LABELS, READER_LABELS } from '../../../constants/labels';
 import { estimateDefaultPageHeight } from './long-strip-metrics';
 import { LongStripView } from './long-strip-view';
 import type { LongStripHandle, PageSource } from './types';
@@ -388,6 +388,10 @@ describe('LongStripView', () => {
     fireEvent.error(page2Img);
     expect(screen.getByText(READER_ERROR_LABELS.pageTitle(3))).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: READER_ERROR_LABELS.skipPage })).toHaveLength(2);
+
+    // Still pending after 200 ms: a placeholder that keeps the page's height.
+    expect(await screen.findByText(LOADING_LABELS.page(1))).toBeInTheDocument();
+    expect(page0.style.height).toBe(expectedHeight);
   });
 
   it('renders the end card in the flow after the virtualized pages', () => {
