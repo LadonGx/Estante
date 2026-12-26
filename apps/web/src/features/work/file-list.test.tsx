@@ -865,7 +865,9 @@ describe('FileList selection mode', () => {
     expect(onDelete).toHaveBeenCalledWith(['f1']);
 
     expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
-    expect(within(dialog).getByRole('button', { name: 'Excluir' })).toBeDisabled();
+    const confirmDeleteButton = within(dialog).getByRole('button', { name: 'Excluir' });
+    expect(confirmDeleteButton).toHaveAttribute('aria-busy', 'true');
+    expect(confirmDeleteButton).not.toBeDisabled();
     expect(barButton('Mover para obra…')).toBeDisabled();
     expect(barButton('Separar')).toBeDisabled();
     expect(barButton('Marcar como lido')).toBeDisabled();

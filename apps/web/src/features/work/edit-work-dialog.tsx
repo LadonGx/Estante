@@ -1,10 +1,10 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
 import type { Work, WorkKind } from '@estante/shared';
-import { EDIT_WORK_LABELS, KIND_SINGULAR_LABELS, WORK_LABELS } from '../../constants/labels';
-import { workRepo } from '../../data/repos';
+import { EDIT_WORK_LABELS, KIND_SINGULAR_LABELS } from '../../constants/labels';
 import { Button, Dialog, useToast } from '../../ui';
 import { SegmentedControl, type SegmentedOption } from '../reader/settings-panel/segmented-control';
+import { editWorkWithFeedback } from './work-feedback';
 import styles from './edit-work-dialog.module.css';
 
 export interface EditWorkDialogProps {
@@ -33,6 +33,21 @@ export function EditWorkDialog({ open, work, onClose }: EditWorkDialogProps): Re
   const [description, setDescription] = useState(work.description ?? '');
   const [titleError, setTitleError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const mountedRef = useRef(true);
+  const openRef = useRef(open);
+  const workIdRef = useRef(work.id);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    openRef.current = open;
+    workIdRef.current = work.id;
+  }, [open, work.id]);
 
   if (sessionKey !== nextSessionKey) {
     setSessionKey(nextSessionKey);
@@ -50,7 +65,7 @@ export function EditWorkDialog({ open, work, onClose }: EditWorkDialogProps): Re
     onClose();
   }
 
-  async function handleSave(): Promise<void> {
+  function handleSave(): void {
     if (saving) return;
 
     const trimmedTitle = title.trim();
@@ -61,26 +76,38 @@ export function EditWorkDialog({ open, work, onClose }: EditWorkDialogProps): Re
 
     const trimmedDescription = description.trim();
     const nextDescription = trimmedDescription.length > 0 ? trimmedDescription : null;
+    const targetWorkId = work.id;
 
-    setSaving(true);
     setTitleError(null);
-    try {
-      await workRepo.update(work.id, {
+    editWorkWithFeedback({
+      workId: targetWorkId,
+      patch: {
         title: trimmedTitle,
         kind,
         description: nextDescription,
-      });
-      onClose();
-    } catch {
-      toast.show({ message: WORK_LABELS.actionFailed });
-    } finally {
-      setSaving(false);
-    }
+      },
+      toast,
+      onStart: () => {
+        if (mountedRef.current && openRef.current && workIdRef.current === targetWorkId) {
+          setSaving(true);
+        }
+      },
+      onSuccess: () => {
+        if (mountedRef.current && openRef.current && workIdRef.current === targetWorkId) {
+          onClose();
+        }
+      },
+      onFinally: () => {
+        if (mountedRef.current) {
+          setSaving(false);
+        }
+      },
+    });
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    void handleSave();
+    handleSave();
   }
 
   return (
@@ -93,7 +120,7 @@ export function EditWorkDialog({ open, work, onClose }: EditWorkDialogProps): Re
           <Button variant="ghost" onClick={handleClose} disabled={saving}>
             {EDIT_WORK_LABELS.cancel}
           </Button>
-          <Button variant="primary" onClick={() => void handleSave()} disabled={saving}>
+          <Button variant="primary" onClick={handleSave} busy={saving}>
             {EDIT_WORK_LABELS.save}
           </Button>
         </>

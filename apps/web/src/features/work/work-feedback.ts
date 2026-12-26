@@ -2,7 +2,7 @@ import type { Work } from '@estante/shared';
 import type { NavigateFunction } from 'react-router';
 import { workPath } from '../../app/routes';
 import { FEEDBACK_LABELS, WORK_LABELS } from '../../constants/labels';
-import { progressRepo, workRepo, type ProgressUndo } from '../../data/repos';
+import { progressRepo, workRepo, type ProgressUndo, type WorkPatch } from '../../data/repos';
 import type { ToastContextValue } from '../../ui';
 import { quotaErrorDescription } from '../settings/settings-feedback';
 
@@ -289,4 +289,51 @@ export async function splitWorkFilesWithFeedback(params: SplitWorkFilesParams): 
     });
     return false;
   }
+}
+
+export interface EditWorkParams {
+  workId: string;
+  patch: WorkPatch;
+  toast: ToastContextValue;
+  onStart?: () => void;
+  onSuccess?: () => void;
+  onFinally?: () => void;
+}
+
+/**
+ * Saves edits to a work and reports failures with a retryable error toast. The retry closure keeps
+ * the submitted patch and only needs `workRepo` and the toast context, so it keeps working after
+ * closing the dialog or leaving the page.
+ */
+export function editWorkWithFeedback(params: EditWorkParams): void {
+  const { workId, patch, toast, onStart, onSuccess, onFinally } = params;
+  const key = workEditToastKey(workId);
+  const seq = nextWorkActionSeq(key);
+  onStart?.();
+
+  void workRepo
+    .update(workId, patch)
+    .then(() => {
+      if (!isLatestWorkActionSeq(key, seq)) return;
+      toast.dismiss(key);
+      onSuccess?.();
+    })
+    .catch((error: unknown) => {
+      if (!isLatestWorkActionSeq(key, seq)) return;
+      toast.show({
+        key,
+        tone: 'error',
+        message: FEEDBACK_LABELS.editWorkFailed,
+        description: quotaErrorDescription(error),
+        action: {
+          label: FEEDBACK_LABELS.retry,
+          onClick: () => {
+            editWorkWithFeedback(params);
+          },
+        },
+      });
+    })
+    .finally(() => {
+      onFinally?.();
+    });
 }

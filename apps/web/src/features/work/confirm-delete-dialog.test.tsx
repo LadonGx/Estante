@@ -51,7 +51,7 @@ describe('ConfirmDeleteDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
-  it('disables the confirm button while busy and ignores close requests', () => {
+  it('marks the confirm button busy without disabling it and ignores clicks and close requests', () => {
     const onConfirm = vi.fn();
     const onClose = vi.fn();
     render(
@@ -66,9 +66,12 @@ describe('ConfirmDeleteDialog', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Excluir' })).toBeDisabled();
+    const confirmButton = screen.getByRole('button', { name: 'Excluir' });
+    expect(confirmButton).toHaveAttribute('aria-busy', 'true');
+    expect(confirmButton).not.toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
 
+    fireEvent.click(confirmButton);
     fireEvent.keyDown(screen.getByRole('dialog', { name: 'Excluir arquivo' }), { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
     expect(onConfirm).not.toHaveBeenCalled();

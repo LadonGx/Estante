@@ -14,7 +14,7 @@
   border-color: transparent;
 }
 
-.dangerButton.dangerButton.dangerButton:hover:not(:disabled) {
+.dangerButton.dangerButton.dangerButton:hover:not(:disabled):not([aria-busy='true']) {
   filter: brightness(0.92);
 }
 

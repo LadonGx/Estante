@@ -38,12 +38,7 @@ export function ConfirmDeleteDialog({
           <Button variant="ghost" onClick={handleClose} disabled={busy}>
             {FILE_LIST_LABELS.cancel}
           </Button>
-          <Button
-            variant="ghost"
-            className={styles.dangerButton}
-            onClick={onConfirm}
-            disabled={busy}
-          >
+          <Button variant="ghost" className={styles.dangerButton} onClick={onConfirm} busy={busy}>
             {confirmLabel}
           </Button>
         </>
