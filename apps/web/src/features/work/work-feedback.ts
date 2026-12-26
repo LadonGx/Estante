@@ -18,12 +18,12 @@ export function isLatestWorkActionSeq(key: string, seq: number): boolean {
   return seqByKey.get(key) === seq;
 }
 
-/** Matches `library-feedback.ts` so library and work-page marks share one toast slot per work. */
+/** Shared by the library and the work page: one toast slot and one order of marks per work. */
 export function workMarkToastKey(workId: string): string {
   return `work-mark:${workId}`;
 }
 
-/** Matches `library-feedback.ts` so library and work-page deletes share one toast slot per work. */
+/** Shared by the library and the work page: one toast slot per work. */
 export function workDeleteToastKey(workId: string): string {
   return `work-delete:${workId}`;
 }

@@ -2,6 +2,7 @@ import { FEEDBACK_LABELS, HISTORY_LABELS } from '../../constants/labels';
 import { workRepo } from '../../data/repos';
 import type { ToastContextValue } from '../../ui';
 import { quotaErrorDescription } from '../settings/settings-feedback';
+import { isLatestWorkActionSeq, nextWorkActionSeq } from '../work/work-feedback';
 
 export interface HistoryHideHooks {
   onStart?: () => void;
@@ -23,11 +24,13 @@ export function hideFromHistoryWithFeedback(
   hooks?: HistoryHideHooks,
 ): void {
   const key = hideToastKey(workId);
+  const seq = nextWorkActionSeq(key);
   hooks?.onStart?.();
 
   void workRepo
     .hideFromHistory(workId)
     .then(() => {
+      if (!isLatestWorkActionSeq(key, seq)) return;
       toast.show({
         key,
         tone: 'success',
@@ -42,6 +45,7 @@ export function hideFromHistoryWithFeedback(
     })
     .catch((error: unknown) => {
       hooks?.onFailure?.();
+      if (!isLatestWorkActionSeq(key, seq)) return;
       toast.show({
         key,
         tone: 'error',
@@ -63,14 +67,17 @@ export function undoHistoryHide(
   hooks?: HistoryHideHooks,
 ): void {
   const key = hideToastKey(workId);
+  const seq = nextWorkActionSeq(key);
 
   void workRepo
     .unhideFromHistory(workId)
     .then(() => {
       hooks?.onUndoSuccess?.();
+      if (!isLatestWorkActionSeq(key, seq)) return;
       toast.dismiss(key);
     })
     .catch((error: unknown) => {
+      if (!isLatestWorkActionSeq(key, seq)) return;
       toast.show({
         key,
         tone: 'error',

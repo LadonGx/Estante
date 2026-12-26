@@ -2,26 +2,12 @@ import { FEEDBACK_LABELS } from '../../constants/labels';
 import { progressRepo, workRepo, type ProgressUndo } from '../../data/repos';
 import type { ToastContextValue } from '../../ui';
 import { quotaErrorDescription } from '../settings/settings-feedback';
-
-const markSeqByWork = new Map<string, number>();
-
-function nextMarkSeq(workId: string): number {
-  const next = (markSeqByWork.get(workId) ?? 0) + 1;
-  markSeqByWork.set(workId, next);
-  return next;
-}
-
-function isLatestMarkSeq(workId: string, seq: number): boolean {
-  return markSeqByWork.get(workId) === seq;
-}
-
-function workMarkToastKey(workId: string): string {
-  return `work-mark:${workId}`;
-}
-
-function workDeleteToastKey(workId: string): string {
-  return `work-delete:${workId}`;
-}
+import {
+  isLatestWorkActionSeq,
+  nextWorkActionSeq,
+  workDeleteToastKey,
+  workMarkToastKey,
+} from '../work/work-feedback';
 
 export interface ToggleWorkReadParams {
   workId: string;
@@ -38,12 +24,12 @@ export interface ToggleWorkReadParams {
 export function toggleWorkRead(params: ToggleWorkReadParams): void {
   const { workId, title, fileIds, markAsRead, toast } = params;
   const key = workMarkToastKey(workId);
-  const seq = nextMarkSeq(workId);
+  const seq = nextWorkActionSeq(key);
   const operation = markAsRead ? progressRepo.markRead(fileIds) : progressRepo.markUnread(fileIds);
 
   void operation
     .then((undo) => {
-      if (!isLatestMarkSeq(workId, seq)) return;
+      if (!isLatestWorkActionSeq(key, seq)) return;
       toast.show({
         key,
         tone: 'success',
@@ -59,7 +45,7 @@ export function toggleWorkRead(params: ToggleWorkReadParams): void {
       });
     })
     .catch((error: unknown) => {
-      if (!isLatestMarkSeq(workId, seq)) return;
+      if (!isLatestWorkActionSeq(key, seq)) return;
       toast.show({
         key,
         tone: 'error',
@@ -77,16 +63,16 @@ export function toggleWorkRead(params: ToggleWorkReadParams): void {
 
 export function undoWorkMark(workId: string, undo: ProgressUndo, toast: ToastContextValue): void {
   const key = workMarkToastKey(workId);
-  const seq = nextMarkSeq(workId);
+  const seq = nextWorkActionSeq(key);
 
   void progressRepo
     .undoMark(undo)
     .then(() => {
-      if (!isLatestMarkSeq(workId, seq)) return;
+      if (!isLatestWorkActionSeq(key, seq)) return;
       toast.dismiss(key);
     })
     .catch((error: unknown) => {
-      if (!isLatestMarkSeq(workId, seq)) return;
+      if (!isLatestWorkActionSeq(key, seq)) return;
       toast.show({
         key,
         tone: 'error',
