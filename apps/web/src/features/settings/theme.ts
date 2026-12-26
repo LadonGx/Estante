@@ -35,6 +35,15 @@ interface ThemeCallbacks {
   onRevert?: () => void;
 }
 
+/** The theme in the database now: another choice may have been saved since this one was made. */
+async function storedTheme(fallback: ThemeName): Promise<ThemeName> {
+  try {
+    return (await appSettingsRepo.get())?.theme ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 function saveThemeSetting(
   next: ThemeName,
   savedTheme: ThemeName,
@@ -52,11 +61,12 @@ function saveThemeSetting(
       if (!isLatestThemeSeq(seq)) return;
       toast.dismiss(SETTINGS_TOAST_KEYS.theme);
     })
-    .catch((error: unknown) => {
+    .catch(async (error: unknown) => {
+      const current = await storedTheme(savedTheme);
       if (!isLatestThemeSeq(seq)) return;
-      applyTheme(savedTheme);
+      applyTheme(current);
       if (mirrorBefore !== null || readThemeMirror() !== null) {
-        writeThemeMirror(savedTheme);
+        writeThemeMirror(current);
       }
       callbacks?.onRevert?.();
       toast.show({
@@ -67,7 +77,7 @@ function saveThemeSetting(
         action: {
           label: FEEDBACK_LABELS.retry,
           onClick: () => {
-            saveThemeSetting(next, savedTheme, toast, callbacks);
+            saveThemeSetting(next, current, toast, callbacks);
           },
         },
       });

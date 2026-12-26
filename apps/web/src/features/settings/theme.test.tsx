@@ -152,6 +152,40 @@ describe('useTheme', () => {
     expect(screen.queryByText(FEEDBACK_LABELS.themeFailed)).not.toBeInTheDocument();
   });
 
+  it('goes back to the theme in the database when an earlier choice was saved meanwhile', async () => {
+    await appSettingsRepo.createIfMissing({
+      theme: 'matte',
+      sidebar: false,
+      gridDensity: 'comfortable',
+      showContinueReading: true,
+      librarySort: 'title',
+    });
+    const { result } = renderHook(() => useTheme(), { wrapper: ToastProvider });
+    await waitFor(() => expect(result.current.theme).toBe('matte'));
+
+    const save = appSettingsRepo.update.bind(appSettingsRepo);
+    let light: Promise<unknown> = Promise.resolve();
+    vi.spyOn(appSettingsRepo, 'update')
+      .mockImplementationOnce((patch) => {
+        const saved = save(patch);
+        light = saved;
+        return saved;
+      })
+      .mockImplementationOnce(async () => {
+        await light;
+        throw new Error('write failed');
+      });
+    act(() => {
+      result.current.setTheme('light');
+      result.current.setTheme('oled');
+    });
+
+    expect(await screen.findByText(FEEDBACK_LABELS.themeFailed)).toBeInTheDocument();
+    await waitFor(() => expect(result.current.theme).toBe('light'));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(window.localStorage.getItem(THEME_MIRROR_KEY)).toBe('light');
+  });
+
   it('retries theme save even after the hook unmounts', async () => {
     await appSettingsRepo.createIfMissing({
       theme: 'matte',
