@@ -34,11 +34,6 @@
   border-radius: var(--radius-pill);
 }
 
-.cardHeading {
-  font-size: 1.0625rem;
-  height: 1.3em;
-}
-
 .synopsisLines {
   display: flex;
   flex-direction: column;

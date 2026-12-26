@@ -11,7 +11,12 @@ import {
   type WorkKind,
 } from '@estante/shared';
 import { ROUTES } from '../../app/routes';
-import { FEEDBACK_LABELS, LOADING_LABELS, WORK_LABELS } from '../../constants/labels';
+import {
+  FEEDBACK_LABELS,
+  FILE_LIST_LABELS,
+  LOADING_LABELS,
+  WORK_LABELS,
+} from '../../constants/labels';
 import { mockViewport, renderApp } from '../../app/test-utils';
 import { initAppSettings } from '../../data/app-settings-init';
 import { resetDbForTests } from '../../data/db';
@@ -314,6 +319,16 @@ describe('WorkPage (/obra/:workId)', () => {
       expect(screen.getByRole('status')).toHaveTextContent(LOADING_LABELS.work);
       expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
       expect(screen.queryByText(WORK_LABELS.notFound)).not.toBeInTheDocument();
+      // Static section headings render immediately in the accessibility tree (not aria-hidden).
+      expect(
+        screen.getByRole('heading', { level: 2, name: WORK_LABELS.synopsis }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { level: 2, name: FILE_LIST_LABELS.files }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { level: 2, name: WORK_LABELS.details }),
+      ).toBeInTheDocument();
 
       currentDetails = loaded;
       act(() => {

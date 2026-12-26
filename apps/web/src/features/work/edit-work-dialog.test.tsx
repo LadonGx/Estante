@@ -88,7 +88,7 @@ describe('EditWorkDialog', () => {
     expect(screen.getByText(FEEDBACK_LABELS.noSpace)).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
     expect(titleInput).toHaveValue('Obra Editada');
-    expect(titleInput).toBeEnabled();
+    await waitFor(() => expect(titleInput).toBeEnabled());
     expect(screen.getByRole('button', { name: EDIT_WORK_LABELS.save })).not.toHaveAttribute(
       'aria-busy',
       'true',
