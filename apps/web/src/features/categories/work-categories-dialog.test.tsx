@@ -386,9 +386,11 @@ describe('WorkCategoriesDialog', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
 
     await workRepo.softDeleteWork(work.id);
+    const getWork = vi.spyOn(workRepo, 'get');
     fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.undo }));
+    await waitFor(() => expect(getWork).toHaveBeenCalledWith(work.id));
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await getWork.mock.results[0]?.value;
     });
 
     expect(spy).toHaveBeenCalledTimes(1);

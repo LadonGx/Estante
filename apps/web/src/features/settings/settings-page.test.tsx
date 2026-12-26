@@ -130,8 +130,10 @@ describe('SettingsPage', () => {
     await waitFor(async () =>
       expect((await appSettingsRepo.get())?.showContinueReading).toBe(false),
     );
-    expect(continueSwitch).not.toBeChecked();
-    expect(screen.queryByText(FEEDBACK_LABELS.showContinueFailed)).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(continueSwitch).not.toBeChecked();
+      expect(screen.queryByText(FEEDBACK_LABELS.showContinueFailed)).not.toBeInTheDocument();
+    });
 
     // 2. Grid density rejects, reverts, and retry works even after navigating away.
     spy = vi.spyOn(appSettingsRepo, 'update').mockRejectedValueOnce(new Error('density fail'));
@@ -145,7 +147,9 @@ describe('SettingsPage', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
     await waitFor(async () => expect((await appSettingsRepo.get())?.gridDensity).toBe('compact'));
-    expect(screen.queryByText(FEEDBACK_LABELS.densityFailed)).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByText(FEEDBACK_LABELS.densityFailed)).not.toBeInTheDocument(),
+    );
 
     // 3. Navigate back: sidebar and theme failures revert and retry cleanly.
     await act(async () => {
