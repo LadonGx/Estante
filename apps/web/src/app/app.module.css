@@ -1,4 +1,4 @@
-/* Full-screen placeholder shown while the OPFS check runs: no text, no spinner. */
+/* Full-screen placeholder shown while OPFS and the database are opening: no text, no spinner. */
 .pending {
   min-height: 100dvh;
   background-color: var(--bg);

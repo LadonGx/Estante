@@ -4,9 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toSortTitle, type Work, type WorkKind } from '@estante/shared';
 import { FEEDBACK_LABELS, LOADING_LABELS, MOVE_LABELS } from '../../constants/labels';
 import { resetDbForTests } from '../../data/db';
+import { setFileStore } from '../../data/file-store';
+import { MemoryFileStore } from '../../data/file-store/memory-file-store';
 import { workRepo } from '../../data/repos';
 import { workInput } from '../../data/repos/test-fixtures';
 import { ToastProvider } from '../../ui';
+import { resetCoverUrlCacheForTests } from '../covers/use-cover-url';
 import { MoveToWorkDialog } from './move-to-work-dialog';
 
 const originalShowModal = HTMLDialogElement.prototype.showModal;
@@ -368,5 +371,55 @@ describe('MoveToWorkDialog', () => {
       expect(screen.queryByText(FEEDBACK_LABELS.loadWorksFailed)).not.toBeInTheDocument();
     });
     expect(listSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the custom cover when set, and the file cover when not', async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    const store = new MemoryFileStore();
+    await store.put('covers/file-cover', new Blob(['file'], { type: 'image/webp' }));
+    await store.put('covers/work-custom', new Blob(['custom'], { type: 'image/webp' }));
+    setFileStore(store);
+    URL.createObjectURL = vi.fn((blob: Blob) =>
+      blob instanceof File ? `blob:${blob.name}` : 'blob:unknown',
+    );
+    URL.revokeObjectURL = vi.fn();
+
+    try {
+      const current = await seedWork('Obra Atual');
+      await workRepo.create(
+        workInput({
+          title: 'Alfa Personalizada',
+          sortTitle: toSortTitle('Alfa Personalizada'),
+          coverKey: 'covers/file-cover',
+          customCoverKey: 'covers/work-custom',
+        }),
+      );
+      await workRepo.create(
+        workInput({
+          title: 'Beta Arquivo',
+          sortTitle: toSortTitle('Beta Arquivo'),
+          coverKey: 'covers/file-cover',
+          customCoverKey: null,
+        }),
+      );
+
+      renderWithToast(
+        <MoveToWorkDialog open currentWorkId={current.id} onClose={vi.fn()} onConfirm={vi.fn()} />,
+      );
+
+      const customOption = await screen.findByRole('radio', { name: /Alfa Personalizada/ });
+      const fileOption = screen.getByRole('radio', { name: /Beta Arquivo/ });
+
+      await waitFor(() => {
+        expect(customOption.querySelector('img')).toHaveAttribute('src', 'blob:work-custom');
+        expect(fileOption.querySelector('img')).toHaveAttribute('src', 'blob:file-cover');
+      });
+    } finally {
+      resetCoverUrlCacheForTests();
+      setFileStore(null);
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    }
   });
 });
