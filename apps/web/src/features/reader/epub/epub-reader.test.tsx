@@ -1323,6 +1323,65 @@ describe('progress', () => {
     });
   });
 
+  it('opening never moves the saved position: not to the start of the section, nor to a page of a layout that is not final', async () => {
+    let whileOpening = -1;
+    await openReader(makeSession({ locator: { type: 'epub', cfi: CFI, fraction: 0.5 } }), {
+      setup: (view) =>
+        view.init.mockImplementation(async () => {
+          relocate({ cfi: 'epubcfi(/6/4!/4)', fraction: 0, section: { current: 1, total: 2 } });
+          await Promise.resolve();
+          whileOpening = recordSpy.mock.calls.length;
+          relocate({ cfi: `${CFI}2`, fraction: 0.1, section: { current: 1, total: 2 } });
+        }),
+    });
+
+    expect(whileOpening).toBe(0);
+    expect(recordSpy).toHaveBeenCalledTimes(1);
+    expect(recordSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ locator: { type: 'epub', cfi: CFI, fraction: 0.5 } }),
+    );
+  });
+
+  it('a new book saves where the opening ended', async () => {
+    await openReader(makeSession(), {
+      setup: (view) =>
+        view.init.mockImplementation(async () => {
+          relocate({ cfi: CFI, fraction: 0.1, section: { current: 0, total: 2 } });
+        }),
+    });
+
+    expect(recordSpy).toHaveBeenCalledTimes(1);
+    expect(recordSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ locator: { type: 'epub', cfi: CFI, fraction: 0.1 } }),
+    );
+  });
+
+  it('saves nothing when the reader is left before the saved position opened', async () => {
+    const session = makeSession({ locator: { type: 'epub', cfi: CFI, fraction: 0.5 } });
+    await store.put(session.file.storageKey, importFixture('book.epub'));
+    fake.init.mockImplementation(() => {
+      relocate({ cfi: 'epubcfi(/6/4!/4)', fraction: 0, section: { current: 1, total: 2 } });
+      return new Promise(() => {});
+    });
+    const { unmount } = render(<Harness session={session} />);
+    await waitFor(() => expect(fake.init).toHaveBeenCalled());
+
+    unmount();
+
+    expect(recordSpy).not.toHaveBeenCalled();
+  });
+
+  it('never saves a position reported before the pages are laid out (NaN)', async () => {
+    await openReader(makeSession());
+
+    relocate({ cfi: 'epubcfi(/6/2!/4)', fraction: Number.NaN, section: { current: 0, total: 2 } });
+    expect(recordSpy).not.toHaveBeenCalled();
+    relocate({ cfi: CFI, fraction: 0.4, section: { current: 0, total: 2 } });
+
+    expect(recordSpy).toHaveBeenCalledTimes(1);
+    expect(recordSpy).toHaveBeenCalledWith(expect.objectContaining({ fraction: 0.4 }));
+  });
+
   it('clamps the fraction and takes reachedEnd from the paginator, not from the fraction', async () => {
     await openReader(makeSession());
     fake.renderer.atEnd = false;

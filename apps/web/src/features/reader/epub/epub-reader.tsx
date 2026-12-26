@@ -27,7 +27,13 @@ import { createBookView, openEpub, type OpenedEpub } from './open-book';
 import { adjacentSection, guardSections, type SectionGuard } from './section-guard';
 import { BOOK_THEMES, columnWidthPx, textSettingsToCss, type BookText } from './text-styles';
 import type { BookFontUrls, EpubAction, EpubPanel, EpubStatus, EpubTocItem } from './types';
-import { isAtBookEnd, lastLinearIndex, useEpubProgress, type EndProbe } from './use-epub-progress';
+import {
+  isAtBookEnd,
+  lastLinearIndex,
+  useEpubProgress,
+  type EndProbe,
+  type EpubRelocation,
+} from './use-epub-progress';
 import styles from './epub-reader.module.css';
 
 /** What the reader keeps of the opened book while it is mounted. */
@@ -70,11 +76,11 @@ function isNotFoundError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'NotFoundError';
 }
 
-/** The saved CFI of the opened file; `null` for a new, finished or non-EPUB position. */
-function savedEpubCfi(session: ReaderSession): string | null {
+/** The saved position of the opened file; `null` for a new, finished or non-EPUB one. */
+function savedEpubPosition(session: ReaderSession): { cfi: string; fraction: number } | null {
   const row = session.progress.find((progress) => progress.workFileId === session.file.id);
   const locator = row?.locator;
-  return locator?.type === 'epub' && locator.cfi !== '' ? locator.cfi : null;
+  return locator?.type === 'epub' && locator.cfi !== '' ? locator : null;
 }
 
 function nextFileOf(session: ReaderSession): ReaderSession['file'] | null {
@@ -145,20 +151,21 @@ function resolvesToSection(view: View, book: EPUB, cfi: string): boolean {
 
 /**
  * Opens at the saved position, or at the start: no saved position, a CFI that does not resolve,
- * or a restore that throws. Never an error screen.
+ * or a restore that throws. Never an error screen. True when the book is at the saved position.
  */
 async function openAtSavedPosition(
   view: View,
   book: EPUB,
   cfi: string | null,
   failed: ReadonlySet<number>,
-): Promise<void> {
+): Promise<boolean> {
   if (cfi === null || !resolvesToSection(view, book, cfi)) {
     await view.init({});
-    return;
+    return false;
   }
   try {
     await view.init({ lastLocation: cfi });
+    return true;
   } catch (error) {
     console.warn('Could not restore the reading position', error);
     // The position cannot be found in a section that did not load: stay on that section.
@@ -172,6 +179,7 @@ async function openAtSavedPosition(
             book.sections.findIndex((section) => section.linear !== 'no'),
           ),
     );
+    return false;
   }
 }
 
@@ -206,7 +214,8 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
   ).text;
 
   // Computed once, when the reader mounts (the route remounts it per file).
-  const [initialCfi] = useState(() => savedEpubCfi(session));
+  const [initialPosition] = useState(() => savedEpubPosition(session));
+  const initialCfi = initialPosition?.cfi ?? null;
 
   const [status, setStatus] = useState<EpubStatus>('loading');
   const [toc, setToc] = useState<EpubTocItem[]>([]);
@@ -419,6 +428,16 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
       });
     };
 
+    // While the book goes to the saved position the paginator also reports the start of that section,
+    // and then a page of a layout that is not final. Neither is where the reader stopped.
+    let opening = true;
+    let reached: EpubRelocation | null = null;
+
+    const keepPosition = (position: EpubRelocation): void => {
+      if (position.cfi) lastCfiRef.current = position.cfi;
+      reportRef.current(position);
+    };
+
     const onRelocate = (event: Event): void => {
       const detail = (event as CustomEvent<FoliateRelocateDetail>).detail;
       const sectionIndex = detail.section?.current ?? null;
@@ -438,8 +457,15 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
       // A section that did not open is not where the reader is, nor is the neighbor a retry passes
       // through: the saved position stays.
       if (failed || retryingRef.current) return;
-      if (detail.cfi) lastCfiRef.current = detail.cfi;
-      reportRef.current({ cfi: detail.cfi, fraction: detail.fraction, sectionIndex });
+      // Before the first layout the paginator divides by zero pages and points to the start of the
+      // section: that is not where the reader is.
+      if (Number.isNaN(detail.fraction)) return;
+      const position = { cfi: detail.cfi, fraction: detail.fraction, sectionIndex };
+      if (opening) {
+        reached = position;
+        return;
+      }
+      keepPosition(position);
     };
 
     const onExternalLink = (event: Event): void => {
@@ -496,8 +522,11 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
         // Before the first section loads: the paginator applies its styles to every section.
         applyTextSettings(engine, textRef.current);
 
-        await openAtSavedPosition(element, book, initialCfi, guard.failed);
+        const restored = await openAtSavedPosition(element, book, initialCfi, guard.failed);
         if (abandoned()) return;
+        opening = false;
+        // Opening counts as reading, but it never moves the saved position.
+        if (reached) keepPosition(restored ? { ...reached, ...initialPosition } : reached);
         setStatus('ready');
       } catch (error) {
         teardown();
@@ -513,7 +542,7 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
       cancelled = true;
       teardown();
     };
-  }, [storageKey, sizeBytes, initialCfi, getEndProbe]);
+  }, [storageKey, sizeBytes, initialCfi, initialPosition, getEndProbe]);
 
   // Theme, font, size and column width apply live, without reopening the book.
   useEffect(() => {
