@@ -319,16 +319,24 @@ describe('WorkPage (/obra/:workId)', () => {
       expect(screen.getByRole('status')).toHaveTextContent(LOADING_LABELS.work);
       expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
       expect(screen.queryByText(WORK_LABELS.notFound)).not.toBeInTheDocument();
-      // Static section headings render immediately in the accessibility tree (not aria-hidden).
-      expect(
-        screen.getByRole('heading', { level: 2, name: WORK_LABELS.synopsis }),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByRole('heading', { level: 2, name: FILE_LIST_LABELS.files }),
-      ).toBeInTheDocument();
+      // Static section headings render immediately in the accessibility tree (not aria-hidden);
+      // the data-dependent files heading stays a skeleton block instead of guessing a label.
+      const synopsisHeading = screen.getByRole('heading', { level: 2, name: WORK_LABELS.synopsis });
+      expect(synopsisHeading).toBeInTheDocument();
       expect(
         screen.getByRole('heading', { level: 2, name: WORK_LABELS.details }),
       ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('heading', { level: 2, name: FILE_LIST_LABELS.files }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('heading', { level: 2, name: FILE_LIST_LABELS.chapters }),
+      ).not.toBeInTheDocument();
+      // Synopsis skeleton reserves 4 clamped lines plus the "Mostrar mais" toggle slot.
+      const synopsisCard = synopsisHeading.closest('section');
+      expect(synopsisCard).not.toBeNull();
+      expect(synopsisCard!.querySelectorAll('[aria-hidden="true"] > span > span')).toHaveLength(4);
+      expect(synopsisCard!.children).toHaveLength(3);
 
       currentDetails = loaded;
       act(() => {

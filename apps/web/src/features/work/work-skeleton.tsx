@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { FILE_LIST_LABELS, LOADING_LABELS, WORK_LABELS } from '../../constants/labels';
+import { LOADING_LABELS, WORK_LABELS } from '../../constants/labels';
 import { Skeleton, SkeletonScreen } from '../../ui';
 import fileListStyles from './file-list.module.css';
 import fileRowStyles from './file-row.module.css';
@@ -8,6 +8,9 @@ import detailsStyles from './work-details-card.module.css';
 import heroStyles from './work-hero.module.css';
 import pageStyles from './work-page.module.css';
 import styles from './work-skeleton.module.css';
+
+/** Matches the 4-line `-webkit-line-clamp` of `SynopsisCard`. */
+const SYNOPSIS_LINE_WIDTHS = ['100%', '98%', '94%', '72%'] as const;
 
 const FILE_ROW_WIDTHS = ['54%', '48%', '62%', '44%', '56%'] as const;
 
@@ -20,8 +23,9 @@ const DETAIL_ROWS = [
 
 /**
  * Placeholder of `/obra/:workId` while `useWorkDetails` loads past the delay. Reuses the real
- * containers, spacing and card styles of today's layout (assuming a work with a synopsis) so the
- * swap causes no layout shift. Static section titles render at once and are not skeletons.
+ * containers, spacing and card styles of today's layout (assuming a work with a clamped synopsis)
+ * so the swap causes no layout shift. Static section headings (`Sinopse`, `Detalhes`) render at
+ * once; data-dependent headings (files) stay decorative skeletons.
  */
 export function WorkSkeleton(): ReactElement {
   return (
@@ -64,26 +68,36 @@ export function WorkSkeleton(): ReactElement {
         <div className={pageStyles.mainColumn}>
           <section className={synopsisStyles.card}>
             <h2 className={synopsisStyles.heading}>{WORK_LABELS.synopsis}</h2>
-            <div className={styles.synopsisLines} aria-hidden="true">
-              <Skeleton width="100%" className={styles.synopsisLine} />
-              <Skeleton width="96%" className={styles.synopsisLine} />
-              <Skeleton width="74%" className={styles.synopsisLine} />
+            <div className={`${synopsisStyles.text} ${styles.synopsisLines}`} aria-hidden="true">
+              {SYNOPSIS_LINE_WIDTHS.map((width, index) => (
+                <span key={index} className={styles.synopsisLineRow}>
+                  <Skeleton width={width} className={styles.synopsisLine} />
+                </span>
+              ))}
             </div>
+            <span
+              className={`${synopsisStyles.toggle} ${styles.synopsisToggle}`}
+              aria-hidden="true"
+            >
+              <Skeleton width={84} className={styles.synopsisToggleBar} />
+            </span>
           </section>
 
-          <section className={fileListStyles.section}>
+          <div className={fileListStyles.section} aria-hidden="true">
             <div className={fileListStyles.toolbar}>
               <div className={fileListStyles.toolbarLeft}>
-                <h2 className={fileListStyles.heading}>{FILE_LIST_LABELS.files}</h2>
+                <span className={`${fileListStyles.heading} ${styles.filesHeadingSlot}`}>
+                  <Skeleton width={92} className={styles.filesHeadingBar} />
+                </span>
                 <Skeleton className={styles.filterPill} />
               </div>
-              <div className={fileListStyles.toolbarRight} aria-hidden="true">
+              <div className={fileListStyles.toolbarRight}>
                 <Skeleton className={styles.sortButton} />
                 <Skeleton className={styles.selectButton} />
               </div>
             </div>
 
-            <div className={fileListStyles.list} aria-hidden="true">
+            <div className={fileListStyles.list}>
               {FILE_ROW_WIDTHS.map((width, index) => (
                 <div key={index} className={`${fileRowStyles.row} ${styles.skeletonRow}`}>
                   <div className={fileRowStyles.link}>
@@ -98,7 +112,7 @@ export function WorkSkeleton(): ReactElement {
                 </div>
               ))}
             </div>
-          </section>
+          </div>
         </div>
 
         <aside className={pageStyles.sideColumn}>
@@ -107,8 +121,12 @@ export function WorkSkeleton(): ReactElement {
             <div className={detailsStyles.list} aria-hidden="true">
               {DETAIL_ROWS.map((row, index) => (
                 <div key={index} className={detailsStyles.row}>
-                  <Skeleton width={row.labelWidth} className={styles.detailText} />
-                  <Skeleton width={row.valueWidth} className={styles.detailText} />
+                  <span className={`${detailsStyles.label} ${styles.detailCell}`}>
+                    <Skeleton width={row.labelWidth} className={styles.detailBar} />
+                  </span>
+                  <span className={`${detailsStyles.value} ${styles.detailCell}`}>
+                    <Skeleton width={row.valueWidth} className={styles.detailBar} />
+                  </span>
                 </div>
               ))}
             </div>

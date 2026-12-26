@@ -6,7 +6,8 @@
 }
 
 .badgePill {
-  height: 25px;
+  font-size: 0.75rem;
+  height: calc(1.4em + 8px);
   border-radius: var(--radius-pill);
 }
 
@@ -37,13 +38,39 @@
 .synopsisLines {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  width: 100%;
-  padding: 4px 0;
+}
+
+.synopsisLineRow {
+  display: flex;
+  align-items: center;
+  height: 1.6em;
 }
 
 .synopsisLine {
-  height: 14px;
+  height: 0.95em;
+}
+
+.synopsisToggle {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: calc(1.4em + 4px);
+  pointer-events: none;
+  cursor: default;
+}
+
+.synopsisToggleBar {
+  height: 1em;
+}
+
+.filesHeadingSlot {
+  display: flex;
+  align-items: center;
+  height: 1.3em;
+}
+
+.filesHeadingBar {
+  height: 1em;
 }
 
 .filterPill {
@@ -87,7 +114,12 @@
   height: 36px;
 }
 
-.detailText {
-  font-size: 0.875rem;
+.detailCell {
+  display: flex;
+  align-items: center;
   height: 1.4em;
+}
+
+.detailBar {
+  height: 0.95em;
 }
