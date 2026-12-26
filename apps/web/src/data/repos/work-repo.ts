@@ -27,8 +27,8 @@ import { maxProgressLastReadAt } from './progress-repo';
 const { create, update: updateWork, get, list } = createRepo(db.works, workSchema);
 
 /**
- * `lastReadAt` and `hiddenFromHistoryAt` are written only by `progressRepo` / `hideFromHistory`;
- * `sortTitle` is derived from `title` by `update`.
+ * `lastReadAt` and `hiddenFromHistoryAt` are written only by `progressRepo`, `hideFromHistory`
+ * and `unhideFromHistory`; `sortTitle` is derived from `title` by `update`.
  */
 export type WorkPatch = Partial<
   Omit<NewRecord<Work>, 'lastReadAt' | 'hiddenFromHistoryAt' | 'sortTitle'>
@@ -296,6 +296,15 @@ export const workRepo = {
       if (!work || !isActive(work)) return;
       const now = nowIso();
       await db.works.put(applyPatch(workSchema, work, { hiddenFromHistoryAt: now }, now));
+    });
+  },
+
+  /** Undoes hiding a work from History. Leaves it untouched when it is already visible or gone. */
+  async unhideFromHistory(workId: string): Promise<void> {
+    await db.transaction('rw', db.works, async () => {
+      const work = await db.works.get(workId);
+      if (!work || !isActive(work) || work.hiddenFromHistoryAt === null) return;
+      await db.works.put(applyPatch(workSchema, work, { hiddenFromHistoryAt: null }, nowIso()));
     });
   },
 
