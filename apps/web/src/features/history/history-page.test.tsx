@@ -590,8 +590,8 @@ describe('HistoryPage (/historico)', () => {
     expect(screen.getByText('ontem')).toBeInTheDocument();
   });
 
-  it('keeps the row and shows the failure toast when hiding fails', async () => {
-    await seedThreeSimpleWorks();
+  it('keeps the row, shows the failure toast, and retries hiding successfully', async () => {
+    const { second } = await seedThreeSimpleWorks();
     const spy = vi.spyOn(workRepo, 'hideFromHistory').mockRejectedValueOnce(new Error('tx failed'));
 
     try {
@@ -603,13 +603,190 @@ describe('HistoryPage (/historico)', () => {
       button.focus();
       fireEvent.click(button);
 
-      expect(await screen.findByText('Não foi possível concluir a ação.')).toBeInTheDocument();
+      expect(await screen.findByText('Não deu para remover do histórico')).toBeInTheDocument();
       expect(screen.getByRole('link', { name: /Segunda Obra/ })).toBeInTheDocument();
       expect(screen.queryByText('Removido do histórico')).not.toBeInTheDocument();
       expect(button).toHaveFocus();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
+
+      await waitFor(() => {
+        expect(screen.queryByRole('link', { name: /Segunda Obra/ })).not.toBeInTheDocument();
+      });
+      expect(await screen.findByText('Removido do histórico')).toBeInTheDocument();
+      expect(screen.queryByText('Não deu para remover do histórico')).not.toBeInTheDocument();
+      expect(spy).toHaveBeenCalledTimes(2);
+      expect((await workRepo.get(second.work.id))?.hiddenFromHistoryAt).not.toBeNull();
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it('explains a quota failure and shows retry', async () => {
+    const quotaError = Object.assign(new Error('wrapper'), {
+      inner: Object.assign(new Error('quota'), { name: 'QuotaExceededError' }),
+    });
+    const spy = vi.spyOn(workRepo, 'hideFromHistory').mockRejectedValueOnce(quotaError);
+
+    try {
+      await seedThreeSimpleWorks();
+      freezeNow(NOW);
+      renderHistoryPage();
+      await screen.findByRole('heading', { level: 2, name: 'Hoje' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remover Segunda Obra do histórico' }));
+
+      expect(await screen.findByText('Não deu para remover do histórico')).toBeInTheDocument();
+      expect(
+        screen.getByText('O aparelho está sem espaço. Libere espaço e tente de novo.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Tentar de novo' })).toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('undoes hiding: restores the row in place and allows removing it again', async () => {
+    const { second } = await seedThreeSimpleWorks();
+    freezeNow(NOW);
+    renderHistoryPage();
+    await screen.findByRole('heading', { level: 2, name: 'Hoje' });
+
+    const linksBefore = screen.getAllByRole('link').map((link) => link.getAttribute('href'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover Segunda Obra do histórico' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: /Segunda Obra/ })).not.toBeInTheDocument();
+    });
+    expect(await screen.findByText('Removido do histórico')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Desfazer' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Segunda Obra/ })).toBeInTheDocument();
+    });
+    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(
+      linksBefore,
+    );
+    expect((await workRepo.get(second.work.id))?.hiddenFromHistoryAt).toBeNull();
+    expect(screen.queryByText('Removido do histórico')).not.toBeInTheDocument();
+
+    // Removing the restored row again still works and moves focus to the next row.
+    fireEvent.click(screen.getByRole('button', { name: 'Remover Segunda Obra do histórico' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: /Segunda Obra/ })).not.toBeInTheDocument();
+    });
+    const nextLink = screen.getByRole('link', { name: /Terceira Obra/ });
+    await waitFor(() => {
+      expect(nextLink).toHaveFocus();
+    });
+  });
+
+  it('shows undoFailed with a working retry when undoing fails', async () => {
+    const { second } = await seedThreeSimpleWorks();
+    const spy = vi
+      .spyOn(workRepo, 'unhideFromHistory')
+      .mockRejectedValueOnce(new Error('tx failed'));
+
+    try {
+      freezeNow(NOW);
+      renderHistoryPage();
+      await screen.findByRole('heading', { level: 2, name: 'Hoje' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remover Segunda Obra do histórico' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('link', { name: /Segunda Obra/ })).not.toBeInTheDocument();
+      });
+      await screen.findByText('Removido do histórico');
+      fireEvent.click(screen.getByRole('button', { name: 'Desfazer' }));
+
+      expect(await screen.findByText('Não deu para desfazer')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Segunda Obra/ })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
+
+      await waitFor(() => {
+        expect(screen.getByRole('link', { name: /Segunda Obra/ })).toBeInTheDocument();
+      });
+      expect((await workRepo.get(second.work.id))?.hiddenFromHistoryAt).toBeNull();
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('keeps retry working after leaving the history page', async () => {
+    const { second } = await seedThreeSimpleWorks();
+    const spy = vi.spyOn(workRepo, 'hideFromHistory').mockRejectedValueOnce(new Error('tx failed'));
+
+    try {
+      freezeNow(NOW);
+      const router = createMemoryRouter(
+        [
+          { path: ROUTES.history, element: <HistoryPage /> },
+          { path: '/outra', element: <div>Outra página</div> },
+        ],
+        { initialEntries: [ROUTES.history] },
+      );
+      render(
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>,
+      );
+      await screen.findByRole('heading', { level: 2, name: 'Hoje' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remover Segunda Obra do histórico' }));
+      expect(await screen.findByText('Não deu para remover do histórico')).toBeInTheDocument();
+
+      await act(async () => {
+        await router.navigate('/outra');
+      });
+      expect(screen.getByText('Outra página')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
+
+      expect(await screen.findByText('Removido do histórico')).toBeInTheDocument();
+      expect((await workRepo.get(second.work.id))?.hiddenFromHistoryAt).not.toBeNull();
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('keeps undo working after leaving the history page', async () => {
+    const { second } = await seedThreeSimpleWorks();
+    freezeNow(NOW);
+    const router = createMemoryRouter(
+      [
+        { path: ROUTES.history, element: <HistoryPage /> },
+        { path: '/outra', element: <div>Outra página</div> },
+      ],
+      { initialEntries: [ROUTES.history] },
+    );
+    render(
+      <ToastProvider>
+        <RouterProvider router={router} />
+      </ToastProvider>,
+    );
+    await screen.findByRole('heading', { level: 2, name: 'Hoje' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover Segunda Obra do histórico' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: /Segunda Obra/ })).not.toBeInTheDocument();
+    });
+    await screen.findByText('Removido do histórico');
+    expect((await workRepo.get(second.work.id))?.hiddenFromHistoryAt).not.toBeNull();
+
+    await act(async () => {
+      await router.navigate('/outra');
+    });
+    expect(screen.getByText('Outra página')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Desfazer' }));
+
+    await waitFor(async () => {
+      expect((await workRepo.get(second.work.id))?.hiddenFromHistoryAt).toBeNull();
+    });
   });
 
   it('shows the cap footer when the snapshot hits ACTIVITY_LIMIT', () => {
