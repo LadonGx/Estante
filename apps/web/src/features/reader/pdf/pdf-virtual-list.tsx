@@ -40,6 +40,8 @@ import styles from './pdf-virtual-list.module.css';
 
 export interface PdfVirtualListHandle {
   scrollToPage(pageNumber: number): void;
+  /** To the end card, after the last page. */
+  scrollToEnd(): void;
 }
 
 export interface PdfPageSlot {
@@ -521,7 +523,11 @@ export function PdfVirtualList({
     [numPages, virtualizer],
   );
 
-  useImperativeHandle(ref, () => ({ scrollToPage }), [scrollToPage]);
+  const scrollToEnd = useCallback((): void => {
+    if (numPages > 0) virtualizer.scrollToIndex(numPages, { align: 'start' });
+  }, [numPages, virtualizer]);
+
+  useImperativeHandle(ref, () => ({ scrollToPage, scrollToEnd }), [scrollToPage, scrollToEnd]);
 
   // Track current page at viewport vertical center on scroll (only after initial jump settles).
   useEffect(() => {

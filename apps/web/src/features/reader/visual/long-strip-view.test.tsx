@@ -1,7 +1,7 @@
 import { createRef } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { READER_LABELS } from '../../../constants/labels';
+import { READER_ERROR_LABELS, READER_LABELS } from '../../../constants/labels';
 import { estimateDefaultPageHeight } from './long-strip-metrics';
 import { LongStripView } from './long-strip-view';
 import type { LongStripHandle, PageSource } from './types';
@@ -376,17 +376,18 @@ describe('LongStripView', () => {
     expect(page0.style.height).toBe(expectedHeight);
     expect(page0.textContent).toBe('');
 
-    // Page 1 failed extraction -> renders pageFailed copy inside an estimated-height box.
+    // Page 1 failed extraction -> renders the error card inside an estimated-height box.
     await waitFor(() => {
-      expect(screen.getByText(READER_LABELS.pageFailed)).toBeInTheDocument();
+      expect(screen.getByText(READER_ERROR_LABELS.pageTitle(2))).toBeInTheDocument();
     });
     const page1 = container.querySelector('[data-index="1"]') as HTMLElement;
     expect(page1.style.height).toBe(expectedHeight);
 
-    // Page 2 loaded blob URL, then <img> error fires -> also renders pageFailed copy.
+    // Page 2 loaded blob URL, then <img> error fires -> also renders the error card.
     const page2Img = await screen.findByAltText(READER_LABELS.pageAlt(3, 3));
     fireEvent.error(page2Img);
-    expect(screen.getAllByText(READER_LABELS.pageFailed)).toHaveLength(2);
+    expect(screen.getByText(READER_ERROR_LABELS.pageTitle(3))).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: READER_ERROR_LABELS.skipPage })).toHaveLength(2);
   });
 
   it('renders the end card in the flow after the virtualized pages', () => {

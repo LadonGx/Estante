@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { progressRepo } from '../../../data/repos';
+import { useToast } from '../../../ui';
+import { noteProgress, openProgress, saveProgress, type ProgressWrite } from '../progress-saver';
 
 /** Quiet period after a page change before it is saved (spec 07 / 08). */
 export const EPUB_PROGRESS_DEBOUNCE_MS = 1000;
@@ -108,25 +110,34 @@ function evaluateReachedEnd(
   }
 }
 
-/** Fire-and-forget: a failed save is logged, never thrown. */
-async function persist(save: PendingSave, reachedEnd: boolean): Promise<void> {
-  try {
-    await progressRepo.recordReadingSession({
-      workFileId: save.workFileId,
-      locator: { type: 'epub', cfi: save.cfi, fraction: save.fraction },
-      fraction: save.fraction,
-      reachedEnd,
-    });
-  } catch (error) {
-    console.error('Could not save the reading progress', error);
-  }
+/**
+ * `reachedEnd` is read at the first run of the write and kept: a retry may happen after the view is
+ * gone, when it can no longer say.
+ */
+function writeOf(save: PendingSave, getReachedEnd: () => boolean): ProgressWrite {
+  let reachedEnd: boolean | undefined;
+  return async () => {
+    reachedEnd ??= getReachedEnd();
+    try {
+      await progressRepo.recordReadingSession({
+        workFileId: save.workFileId,
+        locator: { type: 'epub', cfi: save.cfi, fraction: save.fraction },
+        fraction: save.fraction,
+        reachedEnd,
+      });
+    } catch (error) {
+      console.error('Could not save the reading progress', error);
+      throw error;
+    }
+  };
 }
 
 /**
  * Saves the EPUB reading position through `progressRepo.recordReadingSession` only. The first
  * `report` saves at once; later ones are debounced ~1 s. Everything pending is flushed on unmount,
  * when `workFileId` changes (with the old id) and on `pagehide` / `visibilitychange: hidden`.
- * `reachedEnd` is read from `getEndProbe()` at the moment the save happens.
+ * `reachedEnd` is read from `getEndProbe()` at the moment the save happens. A failed save is told
+ * to the person by `progress-saver` and is not considered saved.
  */
 export function useEpubProgress({
   workFileId,
@@ -141,10 +152,23 @@ export function useEpubProgress({
     probeRef.current = getEndProbe;
   });
 
-  const save = useCallback((pending: PendingSave): void => {
-    const reachedEnd = evaluateReachedEnd(probeRef.current, pending.sectionIndex);
-    void persist(pending, reachedEnd);
-  }, []);
+  const toast = useToast();
+
+  const writeFor = useCallback(
+    (pending: PendingSave): ProgressWrite =>
+      writeOf(pending, () => evaluateReachedEnd(probeRef.current, pending.sectionIndex)),
+    [],
+  );
+
+  const save = useCallback(
+    (pending: PendingSave): void => {
+      const state = stateRef.current;
+      saveProgress(pending.workFileId, writeFor(pending), toast, () => {
+        if (state.savedCfi === pending.cfi) state.savedCfi = null;
+      });
+    },
+    [toast, writeFor],
+  );
 
   const flush = useCallback((): void => {
     const state = stateRef.current;
@@ -158,6 +182,8 @@ export function useEpubProgress({
     state.savedCfi = pending.cfi;
     save(pending);
   }, [save]);
+
+  useEffect(() => openProgress(workFileId), [workFileId]);
 
   useEffect(() => {
     const onVisibilityChange = (): void => {
@@ -192,6 +218,8 @@ export function useEpubProgress({
         return;
       }
 
+      noteProgress(workFileId, writeFor(next));
+
       if (cfi === state.savedCfi) {
         // Back on the saved position: whatever was waiting for another one is moot.
         if (state.timer !== null) clearTimeout(state.timer);
@@ -204,7 +232,7 @@ export function useEpubProgress({
       if (state.timer !== null) clearTimeout(state.timer);
       state.timer = setTimeout(flush, EPUB_PROGRESS_DEBOUNCE_MS);
     },
-    [workFileId, flush, save],
+    [workFileId, flush, save, writeFor],
   );
 
   return { report };

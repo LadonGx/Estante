@@ -26,6 +26,14 @@ class FakeSource implements PageSource {
     this.failing.add(pageIndex);
   }
 
+  heal(pageIndex: number): void {
+    this.failing.delete(pageIndex);
+  }
+
+  callsFor(pageIndex: number): number {
+    return this.calls.filter((call) => call === pageIndex).length;
+  }
+
   load(pageIndex: number, signal: AbortSignal): Promise<Blob> {
     this.calls.push(pageIndex);
     return new Promise<Blob>((resolve, reject) => {
@@ -359,26 +367,56 @@ describe('SinglePageView swipes', () => {
 });
 
 describe('SinglePageView failed pages', () => {
-  it('shows the inline placeholder for a failed page and keeps reading', async () => {
+  it('shows the error card for a failed page and keeps reading', async () => {
     const source = new FakeSource();
     source.fail(0);
     const { rerenderWith } = renderView({ source, pageIndex: 0 });
 
-    expect(await screen.findByText('Página não pôde ser exibida')).toBeInTheDocument();
+    expect(await screen.findByText('A página 1 não abriu')).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Página 1 de 10' })).toBeNull();
 
     rerenderWith({ pageIndex: 1 });
     expect(await screen.findByRole('img', { name: 'Página 2 de 10' })).toBeInTheDocument();
-    expect(screen.queryByText('Página não pôde ser exibida')).toBeNull();
+    expect(screen.queryByText('A página 1 não abriu')).toBeNull();
   });
 
-  it('shows the placeholder when the image element fails to decode', async () => {
+  it('shows the error card when the image element fails to decode', async () => {
     renderView({ pageIndex: 0 });
 
     const image = await screen.findByRole('img', { name: 'Página 1 de 10' });
     fireEvent.error(image);
 
-    expect(await screen.findByText('Página não pôde ser exibida')).toBeInTheDocument();
+    expect(await screen.findByText('A página 1 não abriu')).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Página 1 de 10' })).toBeNull();
+  });
+
+  it('"Tentar de novo" loads that page again without turning the page or toggling the HUD', async () => {
+    const source = new FakeSource();
+    source.fail(0);
+    const { onAction } = renderView({ source, pageIndex: 0 });
+
+    const retry = await screen.findByRole('button', { name: 'Tentar de novo' });
+    source.heal(0);
+    fireEvent.pointerDown(retry, { pointerId: 1, button: 0 });
+    fireEvent.pointerUp(retry, { pointerId: 1, button: 0 });
+    fireEvent.click(retry);
+
+    expect(await screen.findByRole('img', { name: 'Página 1 de 10' })).toBeInTheDocument();
+    expect(onAction).not.toHaveBeenCalled();
+    expect(source.callsFor(0)).toBe(2);
+  });
+
+  it('"Pular página" goes to the next page, once', async () => {
+    const source = new FakeSource();
+    source.fail(9);
+    const { onAction } = renderView({ source, pageIndex: 9 });
+
+    const skip = await screen.findByRole('button', { name: 'Pular página' });
+    fireEvent.pointerDown(skip, { pointerId: 1, button: 0 });
+    fireEvent.pointerUp(skip, { pointerId: 1, button: 0 });
+    fireEvent.click(skip);
+
+    // On the last page `next` is what opens the end card.
+    expect(onAction.mock.calls).toEqual([['next']]);
   });
 });

@@ -66,7 +66,7 @@ export function usePdfDocument(
   requestedPageNumber: number | null,
 ): PdfDocumentState {
   const fileId = file.id;
-  const { storageKey } = file;
+  const { storageKey, sizeBytes } = file;
   const [tagged, setTagged] = useState<{ fileId: string; state: SettledState } | null>(null);
 
   // The saved page only matters while opening; later progress updates must not reopen the file.
@@ -93,6 +93,11 @@ export function usePdfDocument(
         return;
       }
       if (cancelled) return;
+      // A write cut in the middle: the file counts as missing, so it can be imported again.
+      if (blob.size < sizeBytes) {
+        publish({ status: 'missing' });
+        return;
+      }
 
       try {
         ensurePdfWorker();
@@ -164,7 +169,7 @@ export function usePdfDocument(
       void loadingTask?.destroy().catch(() => undefined);
       loadingTask = null;
     };
-  }, [fileId, storageKey]);
+  }, [fileId, storageKey, sizeBytes]);
 
   // A state produced for another file is never shown: it is "loading" until the new one settles.
   return tagged !== null && tagged.fileId === fileId ? tagged.state : LOADING;

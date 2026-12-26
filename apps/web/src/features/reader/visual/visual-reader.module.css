@@ -17,13 +17,6 @@
   background-color: #ffffff;
 }
 
-.centered {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-}
-
 /* The end-of-file card of the single-page view: centered over the page, above the page taps. */
 .endOverlay {
   position: fixed;

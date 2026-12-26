@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { progressRepo } from '../../../data/repos';
+import { ToastProvider } from '../../../ui';
 import { PROGRESS_DEBOUNCE_MS, useReadingProgress } from './use-reading-progress';
 
 const FILE_A = '0190a000-0000-7000-8000-00000000000a';
@@ -21,6 +22,7 @@ afterEach(() => {
 function renderProgress(workFileId: string, total: number) {
   return renderHook((props: { workFileId: string; total: number }) => useReadingProgress(props), {
     initialProps: { workFileId, total },
+    wrapper: ToastProvider,
   });
 }
 

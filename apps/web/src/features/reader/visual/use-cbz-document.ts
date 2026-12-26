@@ -159,7 +159,7 @@ function isNotFoundError(error: unknown): boolean {
  * unmount or when the file changes) → the import's page list. Pages are read through `source.load`.
  */
 export function useCbzDocument(file: WorkFile): CbzDocument {
-  const { storageKey } = file;
+  const { storageKey, sizeBytes } = file;
   const [state, setState] = useState<TaggedState | null>(null);
 
   useEffect(() => {
@@ -182,6 +182,11 @@ export function useCbzDocument(file: WorkFile): CbzDocument {
         return;
       }
       if (cancelled) return;
+      // A write cut in the middle: the file counts as missing, so it can be imported again.
+      if (blob.size < sizeBytes) {
+        publish({ status: 'missing', total: 0, source: null });
+        return;
+      }
 
       const zip = new ZipReader(new BlobReader(blob), { useWebWorkers: false });
       let entries: Entry[];
@@ -221,7 +226,7 @@ export function useCbzDocument(file: WorkFile): CbzDocument {
       if (reader) closeReader(reader);
       reader = null;
     };
-  }, [storageKey]);
+  }, [storageKey, sizeBytes]);
 
   // A state produced for another file is never shown: it is "loading" until the new one settles.
   const current = state && state.storageKey === storageKey ? state : LOADING;

@@ -1,9 +1,10 @@
 import { useId, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactElement } from 'react';
 import { DEFAULT_READER_SETTINGS, effectiveDirection, type WorkKind } from '@estante/shared';
-import { READER_SETTINGS_LABELS } from '../../../constants/labels';
+import { FEEDBACK_LABELS, READER_SETTINGS_LABELS } from '../../../constants/labels';
 import { readerSettingsRepo, type ReaderSettingsValues } from '../../../data/repos';
-import { Button } from '../../../ui';
+import { Button, useToast, type ToastContextValue } from '../../../ui';
+import { isQuotaError } from '../quota-error';
 import { SegmentedControl, type SegmentedOption } from './segmented-control';
 import styles from './reader-settings-form.module.css';
 
@@ -181,6 +182,46 @@ function clampFontSize(size: number): number {
   return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, size));
 }
 
+/** Order of the saves of each work: only the outcome of the newest one reaches the person. */
+const latestSaves = new Map<string, number>();
+
+/**
+ * Saves one work's reader settings. A failure shows a toast whose retry writes the same values,
+ * also after the form is gone; a newer save that works closes it. Resolves `false` when it failed.
+ */
+async function writeReaderSettings(
+  workId: string,
+  values: ReaderSettingsValues,
+  toast: ToastContextValue,
+): Promise<boolean> {
+  const order = (latestSaves.get(workId) ?? 0) + 1;
+  latestSaves.set(workId, order);
+  const key = `reader-settings:${workId}`;
+  try {
+    await readerSettingsRepo.save(workId, {
+      visual: { ...values.visual },
+      text: { ...values.text },
+    });
+    if (latestSaves.get(workId) === order) toast.dismiss(key);
+    return true;
+  } catch (error) {
+    console.error('Could not save reader settings', error);
+    if (latestSaves.get(workId) === order) {
+      toast.show({
+        key,
+        tone: 'error',
+        message: FEEDBACK_LABELS.readerSettingsFailed,
+        description: isQuotaError(error) ? FEEDBACK_LABELS.noSpace : undefined,
+        action: {
+          label: FEEDBACK_LABELS.retry,
+          onClick: () => void writeReaderSettings(workId, values, toast),
+        },
+      });
+    }
+    return false;
+  }
+}
+
 export function ReaderSettingsForm({
   workId,
   kind,
@@ -188,6 +229,7 @@ export function ReaderSettingsForm({
   value,
 }: ReaderSettingsFormProps): ReactElement {
   const columnWidthId = useId();
+  const toast = useToast();
   const showVisual = sections.includes('visual');
   const showText = sections.includes('text');
 
@@ -219,17 +261,12 @@ export function ReaderSettingsForm({
   function save(next: ReaderSettingsValues): void {
     setCurrent(next);
     setPending(next);
-    void readerSettingsRepo
-      .save(workId, {
-        visual: { ...next.visual },
-        text: { ...next.text },
-      })
-      .catch((error: unknown) => {
-        console.error('Could not save reader settings', error);
-        // Nothing more will come back for this save: show what is stored again.
-        setPending(null);
-        setResync(true);
-      });
+    void writeReaderSettings(workId, next, toast).then((saved) => {
+      if (saved) return;
+      // Nothing more will come back for this save: show what is stored again.
+      setPending(null);
+      setResync(true);
+    });
   }
 
   function saveVisual(patch: Partial<Visual>): void {

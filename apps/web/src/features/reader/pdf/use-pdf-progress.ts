@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { Locator } from '@estante/shared';
 import { progressRepo } from '../../../data/repos';
+import { useToast } from '../../../ui';
+import { noteProgress, openProgress, saveProgress, type ProgressWrite } from '../progress-saver';
 
 /** Quiet period after a page change before it is saved (spec 09). */
 export const PDF_PROGRESS_DEBOUNCE_MS = 1000;
@@ -58,18 +60,20 @@ function sameSave(a: SavePayload | null, b: SavePayload): boolean {
   );
 }
 
-/** Fire-and-forget: a failed save is logged, never thrown. */
-async function persist({ workFileId, pageNumber, numPages }: SavePayload): Promise<void> {
-  try {
-    await progressRepo.recordReadingSession({
-      workFileId,
-      locator: { type: 'pdf', pageNumber, total: numPages },
-      fraction: pageNumber / numPages,
-      reachedEnd: pageNumber === numPages,
-    });
-  } catch (error) {
-    console.warn('Could not save the reading progress', error);
-  }
+function writeOf({ workFileId, pageNumber, numPages }: SavePayload): ProgressWrite {
+  return async () => {
+    try {
+      await progressRepo.recordReadingSession({
+        workFileId,
+        locator: { type: 'pdf', pageNumber, total: numPages },
+        fraction: pageNumber / numPages,
+        reachedEnd: pageNumber === numPages,
+      });
+    } catch (error) {
+      console.warn('Could not save the reading progress', error);
+      throw error;
+    }
+  };
 }
 
 /**
@@ -79,7 +83,8 @@ async function persist({ workFileId, pageNumber, numPages }: SavePayload): Promi
  * `pageNumber` change is debounced ~1 s and only the latest page is written. A save identical to
  * the last one written is skipped. A pending save is flushed on unmount, when `workFileId` changes
  * (with the id and page captured when it was scheduled) and on `pagehide` /
- * `visibilitychange: hidden`.
+ * `visibilitychange: hidden`. A failed save is told to the person by `progress-saver` and is not
+ * considered saved.
  */
 export function usePdfProgress({
   workFileId,
@@ -88,6 +93,17 @@ export function usePdfProgress({
   ready,
 }: UsePdfProgressArgs): void {
   const stateRef = useRef<SaverState>(freshState());
+  const toast = useToast();
+
+  const persist = useCallback(
+    (save: SavePayload): void => {
+      const state = stateRef.current;
+      saveProgress(save.workFileId, writeOf(save), toast, () => {
+        if (sameSave(state.lastSaved, save)) state.lastSaved = null;
+      });
+    },
+    [toast],
+  );
 
   const flush = useCallback((): void => {
     const state = stateRef.current;
@@ -100,8 +116,10 @@ export function usePdfProgress({
     state.pending = null;
     if (sameSave(state.lastSaved, pending)) return;
     state.lastSaved = pending;
-    void persist(pending);
-  }, []);
+    persist(pending);
+  }, [persist]);
+
+  useEffect(() => openProgress(workFileId), [workFileId]);
 
   useEffect(() => {
     const state = stateRef.current;
@@ -136,10 +154,12 @@ export function usePdfProgress({
       state.opened = true;
       if (!sameSave(state.lastSaved, next)) {
         state.lastSaved = next;
-        void persist(next);
+        persist(next);
       }
       return;
     }
+
+    noteProgress(workFileId, writeOf(next));
 
     if (sameSave(state.lastSaved, next)) {
       // Back on the page already saved: whatever was waiting for another page is moot.
@@ -154,5 +174,5 @@ export function usePdfProgress({
     state.pending = next;
     if (state.timer !== null) clearTimeout(state.timer);
     state.timer = setTimeout(flush, PDF_PROGRESS_DEBOUNCE_MS);
-  }, [ready, numPages, pageNumber, workFileId, flush]);
+  }, [ready, numPages, pageNumber, workFileId, flush, persist]);
 }

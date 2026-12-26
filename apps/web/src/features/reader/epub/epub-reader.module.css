@@ -34,12 +34,18 @@
   pointer-events: auto;
 }
 
-.errorRoot {
+/* Covers the empty page of a section that did not load; taps around the card still turn pages. */
+.sectionFailed {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 100dvh;
-  padding: 24px;
-  background-color: var(--reader-bg);
-  color: var(--text);
+  pointer-events: none;
+}
+
+.sectionFailed > * {
+  width: auto;
+  pointer-events: auto;
 }

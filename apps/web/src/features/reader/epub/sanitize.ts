@@ -92,8 +92,8 @@ function escapeXml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-/** Minimal safe page for sections that cannot be parsed. Same CSP, no book content at all. */
-function safeUnavailablePage(): string {
+/** Minimal safe page for sections that cannot be shown. Same CSP, no book content at all. */
+export function safeUnavailablePage(): string {
   return (
     `<html xmlns="${XHTML_NS}">` +
     `<head><meta http-equiv="Content-Security-Policy" content="${BOOK_CSP}"/><title></title></head>` +

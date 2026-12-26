@@ -7,6 +7,7 @@ import {
   type PDFPageProxy,
 } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { READER_LABELS } from '../../../constants/labels';
+import { PageFailed } from '../reader-error';
 import styles from './pdf-page-view.module.css';
 import { canvasSize } from './render-size';
 import type { CssSize, PdfPageSize } from './types';
@@ -21,6 +22,8 @@ export interface PdfPageViewProps {
   scaleFor(widthAt1: number): number;
   /** Called once per loaded page with its real scale-1 size. */
   onPageSize(pageNumber: number, sizeAt1: PdfPageSize): void;
+  /** "Pular página" of a page that did not open. */
+  onSkip(pageNumber: number): void;
 }
 
 interface LoadedPage {
@@ -51,9 +54,12 @@ export function PdfPageView({
   estimatedSize,
   scaleFor,
   onPageSize,
+  onSkip,
 }: PdfPageViewProps): ReactElement {
   const [loaded, setLoaded] = useState<LoadedPage | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  // "Tentar de novo" loads and renders this page again.
+  const [attempt, setAttempt] = useState(0);
   // The viewport whose render failed: a new viewport (zoom change) is a fresh attempt.
   const [failedViewport, setFailedViewport] = useState<PageViewport | null>(null);
   const canvasHostRef = useRef<HTMLDivElement>(null);
@@ -81,7 +87,7 @@ export function PdfPageView({
     return () => {
       cancelled = true;
     };
-  }, [getPage, pageNumber]);
+  }, [getPage, pageNumber, attempt]);
 
   const current = loaded !== null && loaded.pageNumber === pageNumber ? loaded : null;
   const scale = current !== null ? scaleFor(current.sizeAt1.width) : null;
@@ -151,6 +157,12 @@ export function PdfPageView({
   const failed = loadFailed || (viewport !== null && failedViewport === viewport);
   const boxSize = viewport ?? estimatedSize;
 
+  const retry = (): void => {
+    setLoadFailed(false);
+    setFailedViewport(null);
+    setAttempt((current) => current + 1);
+  };
+
   return (
     <div
       role="group"
@@ -160,7 +172,11 @@ export function PdfPageView({
     >
       <div ref={canvasHostRef} className={styles.canvasHost} />
       <div ref={textLayerRef} className={styles.textLayer} />
-      {failed ? <p className={styles.failed}>{READER_LABELS.pageFailed}</p> : null}
+      {failed ? (
+        <div className={styles.failed}>
+          <PageFailed pageNumber={pageNumber} onRetry={retry} onSkip={() => onSkip(pageNumber)} />
+        </div>
+      ) : null}
     </div>
   );
 }

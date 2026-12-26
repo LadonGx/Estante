@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, ReactElement } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { workPath } from '../../../app/routes';
-import { PDF_LABELS, READER_LABELS } from '../../../constants/labels';
 import type { ReaderSession } from '../../../data/repos';
-import { EmptyState, IconBook } from '../../../ui';
-import buttonStyles from '../../../ui/button.module.css';
 import { ExternalLinkDialog } from '../epub/hud/external-link-dialog';
+import { MissingFileScreen } from '../missing-file-screen';
+import { backdropOf } from '../reader-backdrop';
+import { BackToWorkLink, ReaderErrorScreen, RetryActions } from '../reader-error';
 import type { ReaderEngineProps } from '../reader-route';
+import { useReaderSettled, useReaderShell } from '../reader-shell';
 import { EndOfFileCard } from '../visual/end-of-file-card';
 import { PdfHud } from './hud/pdf-hud';
 import { hasTextSelection, isInteractiveTarget, mapPdfKey } from './input-handler';
@@ -21,9 +22,6 @@ import { savedPdfPage, usePdfProgress } from './use-pdf-progress';
 import { FIT_WIDTH, zoomIn, zoomOut } from './zoom';
 import type { PdfZoom } from './zoom';
 import styles from './pdf-reader.module.css';
-
-/** The loading text only shows after this delay: no flash on fast opens (same as the route). */
-const LOADING_TEXT_DELAY_MS = 300;
 
 type ReadyDocument = Extract<PdfDocumentState, { status: 'ready' }>;
 
@@ -49,40 +47,6 @@ function toggleDocumentFullscreen(): void {
       // Not allowed right now: the reader just stays as it is.
     }
   })();
-}
-
-function ErrorScreen({ message, workId }: { message: string; workId: string }): ReactElement {
-  return (
-    <div className={styles.errorRoot}>
-      <EmptyState
-        icon={<IconBook size={28} />}
-        title={message}
-        action={
-          <Link
-            to={workPath(workId)}
-            className={`${buttonStyles.button} ${buttonStyles.primary} ${buttonStyles.md}`}
-          >
-            {READER_LABELS.backToWork}
-          </Link>
-        }
-      />
-    </div>
-  );
-}
-
-function LoadingStage(): ReactElement {
-  const [showText, setShowText] = useState(false);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setShowText(true), LOADING_TEXT_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, []);
-
-  return (
-    <div className={styles.loadingStage} aria-busy="true">
-      {showText ? <p className={styles.loading}>{READER_LABELS.loading}</p> : null}
-    </div>
-  );
 }
 
 /**
@@ -186,11 +150,25 @@ function ReadyReader({ session, opened }: ReadyReaderProps): ReactElement {
 
   const handleInitialJumpDone = useCallback((): void => setJumpDone(true), []);
 
+  const skipPage = useCallback(
+    (pageNumber: number): void => {
+      if (pageNumber < numPages) listRef.current?.scrollToPage(pageNumber + 1);
+      else listRef.current?.scrollToEnd();
+    },
+    [numPages],
+  );
+
   const renderPage = useCallback(
     (slot: PdfPageSlot): ReactElement => (
-      <PdfPageView key={slot.pageNumber} {...slot} numPages={numPages} getPage={getPage} />
+      <PdfPageView
+        key={slot.pageNumber}
+        {...slot}
+        numPages={numPages}
+        getPage={getPage}
+        onSkip={skipPage}
+      />
     ),
-    [numPages, getPage],
+    [numPages, getPage, skipPage],
   );
 
   const handleZoomIn = (): void => setZoom(zoomIn(zoom, effectivePercentValue));
@@ -347,16 +325,31 @@ export function PdfReader({ session }: ReaderEngineProps): ReactElement {
   const row = session.progress.find((progress) => progress.workFileId === session.file.id);
   const state = usePdfDocument(session.file, savedPdfPage(row?.locator));
   const workId = session.work.id;
+  const { retry } = useReaderShell();
+  useReaderSettled(state.status !== 'loading');
 
   switch (state.status) {
     case 'loading':
-      return <LoadingStage />;
+      // The route's loading screen covers this.
+      return <div className={styles.loadingStage} aria-busy="true" />;
     case 'missing':
-      return <ErrorScreen message={READER_LABELS.missingBlob} workId={workId} />;
+      return <MissingFileScreen file={session.file} workId={workId} {...backdropOf(session)} />;
     case 'password':
-      return <ErrorScreen message={PDF_LABELS.passwordProtected} workId={workId} />;
+      return (
+        <ReaderErrorScreen
+          kind="password"
+          actions={<BackToWorkLink workId={workId} primary />}
+          {...backdropOf(session)}
+        />
+      );
     case 'corrupt':
-      return <ErrorScreen message={READER_LABELS.cannotOpen} workId={workId} />;
+      return (
+        <ReaderErrorScreen
+          kind="corrupt"
+          actions={<RetryActions workId={workId} onRetry={retry} />}
+          {...backdropOf(session)}
+        />
+      );
     case 'ready':
       return <ReadyReader session={session} opened={state} />;
   }

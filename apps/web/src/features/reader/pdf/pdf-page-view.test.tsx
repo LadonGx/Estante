@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { READER_LABELS } from '../../../constants/labels';
+import { FEEDBACK_LABELS, READER_ERROR_LABELS, READER_LABELS } from '../../../constants/labels';
+
+const PAGE_FAILED = READER_ERROR_LABELS.pageTitle(7);
 import { MAX_CANVAS_PIXELS } from './render-size';
 
 const mocks = vi.hoisted(() => {
@@ -93,6 +95,7 @@ function renderView(
     estimatedSize: { width: 300, height: 400 },
     scaleFor: () => 1,
     onPageSize,
+    onSkip: vi.fn(),
     ...overrides,
   };
   const view = render(<PdfPageView {...props} />);
@@ -322,7 +325,7 @@ describe('PdfPageView', () => {
       await Promise.resolve();
     });
 
-    expect(screen.queryByText(READER_LABELS.pageFailed)).toBeNull();
+    expect(screen.queryByText(PAGE_FAILED)).toBeNull();
   });
 
   it('ignores a render error that arrives after unmount', async () => {
@@ -336,7 +339,7 @@ describe('PdfPageView', () => {
       await Promise.resolve();
     });
 
-    expect(screen.queryByText(READER_LABELS.pageFailed)).toBeNull();
+    expect(screen.queryByText(PAGE_FAILED)).toBeNull();
   });
 
   it('shows the failure message when rendering fails', async () => {
@@ -349,13 +352,13 @@ describe('PdfPageView', () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByText(READER_LABELS.pageFailed)).toBeInTheDocument();
+    expect(screen.getByText(PAGE_FAILED)).toBeInTheDocument();
   });
 
   it('shows the failure message when the page cannot be loaded', async () => {
     renderView(Promise.reject(new Error('bad page')));
 
-    expect(await screen.findByText(READER_LABELS.pageFailed)).toBeInTheDocument();
+    expect(await screen.findByText(PAGE_FAILED)).toBeInTheDocument();
     expect(box()).toHaveStyle({ width: '300px', height: '400px' });
   });
 
@@ -367,11 +370,35 @@ describe('PdfPageView', () => {
       page.tasks[0]!.reject(new Error('Invalid image'));
       await Promise.resolve();
     });
-    expect(screen.getByText(READER_LABELS.pageFailed)).toBeInTheDocument();
+    expect(screen.getByText(PAGE_FAILED)).toBeInTheDocument();
 
     rerender(<PdfPageView {...props} scaleFor={() => 2} />);
 
     await waitFor(() => expect(page.render).toHaveBeenCalledTimes(2));
-    expect(screen.queryByText(READER_LABELS.pageFailed)).toBeNull();
+    expect(screen.queryByText(PAGE_FAILED)).toBeNull();
+  });
+
+  it('"Tentar de novo" loads only that page again', async () => {
+    const page = makePage();
+    const getPage = vi
+      .fn<PdfPageViewProps['getPage']>()
+      .mockRejectedValueOnce(new Error('bad page'))
+      .mockResolvedValue(page.proxy);
+    renderView(page, { getPage });
+
+    fireEvent.click(await screen.findByRole('button', { name: FEEDBACK_LABELS.retry }));
+
+    await waitFor(() => expect(page.render).toHaveBeenCalledTimes(1));
+    expect(getPage.mock.calls).toEqual([[7], [7]]);
+    expect(screen.queryByText(PAGE_FAILED)).toBeNull();
+  });
+
+  it('"Pular página" reports the page that failed', async () => {
+    const onSkip = vi.fn();
+    renderView(Promise.reject(new Error('bad page')), { onSkip });
+
+    fireEvent.click(await screen.findByRole('button', { name: READER_ERROR_LABELS.skipPage }));
+
+    expect(onSkip.mock.calls).toEqual([[7]]);
   });
 });

@@ -19,18 +19,16 @@
   display: block;
 }
 
+/* Above the text layer. */
 .failed {
   position: absolute;
   inset: 0;
+  z-index: 2;
   display: grid;
   place-items: center;
-  margin: 0;
-  padding: 0 16px;
+  overflow: auto;
   background: var(--surface);
-  color: var(--muted);
-  font-family: var(--font-ui);
-  font-size: 0.875rem;
-  text-align: center;
+  color-scheme: normal;
 }
 
 /*

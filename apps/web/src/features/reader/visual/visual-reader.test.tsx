@@ -1,10 +1,17 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { WorkFile } from '@estante/shared';
+import { createHash } from 'node:crypto';
 import type { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readerPath, workPath } from '../../../app/routes';
 import { mockViewport, renderApp, renderAppNow } from '../../../app/test-utils';
-import { READER_LABELS, READER_SETTINGS_LABELS } from '../../../constants/labels';
+import {
+  FEEDBACK_LABELS,
+  READER_ERROR_LABELS,
+  READER_LABELS,
+  READER_SETTINGS_LABELS,
+  REIMPORT_LABELS,
+} from '../../../constants/labels';
 import { resetDbForTests } from '../../../data/db';
 import { setFileStore } from '../../../data/file-store';
 import { MemoryFileStore } from '../../../data/file-store/memory-file-store';
@@ -16,7 +23,9 @@ import {
   type ReaderSettingsValues,
 } from '../../../data/repos';
 import { createWorkWithFiles, workFileInput } from '../../../data/repos/test-fixtures';
+import { setReimportDepsForTests } from '../../import/reimport-file';
 import { fakeImage, makeZip } from '../../import/test-helpers';
+import { createInProcessWorkerPort } from '../../import/test-port';
 import { estimateDefaultPageHeight } from './long-strip-metrics';
 import styles from './visual-reader.module.css';
 
@@ -607,13 +616,13 @@ describe('VisualReader states (AC 11)', () => {
     expect(screen.queryByRole('progressbar')).toBeNull();
   });
 
-  it('missing blob: "Este arquivo não está mais neste aparelho." with "Voltar para a obra"', async () => {
+  it('missing blob: "Este arquivo não está mais aqui" with "Voltar para a obra"', async () => {
     const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
     vi.spyOn(store, 'get').mockRejectedValue(new DOMException('gone', 'NotFoundError'));
 
     await renderApp(readerPath(files[0]!.id));
 
-    expect(await screen.findByText(READER_LABELS.missingBlob)).toBeInTheDocument();
+    expect(await screen.findByText(READER_ERROR_LABELS.missingTitle)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: READER_LABELS.backToWork })).toHaveAttribute(
       'href',
       workPath(workId),
@@ -621,20 +630,20 @@ describe('VisualReader states (AC 11)', () => {
     expect(screen.queryByRole('slider', { hidden: true })).toBeNull();
   });
 
-  it('corrupt zip: "Não foi possível abrir este arquivo." with "Voltar para a obra"', async () => {
+  it('corrupt zip: "Não deu para ler este arquivo" with "Voltar para a obra"', async () => {
     const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
     await store.put(files[0]!.storageKey, new Blob([new Uint8Array(fakeImage(7, 200))]));
 
     await renderApp(readerPath(files[0]!.id));
 
-    expect(await screen.findByText(READER_LABELS.cannotOpen)).toBeInTheDocument();
+    expect(await screen.findByText(READER_ERROR_LABELS.corruptTitle)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: READER_LABELS.backToWork })).toHaveAttribute(
       'href',
       workPath(workId),
     );
   });
 
-  it('0-page zip: "Não foi possível abrir este arquivo." with "Voltar para a obra"', async () => {
+  it('0-page zip: "Não deu para ler este arquivo" with "Voltar para a obra"', async () => {
     const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
     await store.put(
       files[0]!.storageKey,
@@ -646,11 +655,98 @@ describe('VisualReader states (AC 11)', () => {
 
     await renderApp(readerPath(files[0]!.id));
 
-    expect(await screen.findByText(READER_LABELS.cannotOpen)).toBeInTheDocument();
+    expect(await screen.findByText(READER_ERROR_LABELS.corruptTitle)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: READER_LABELS.backToWork })).toHaveAttribute(
       'href',
       workPath(workId),
     );
+  });
+});
+
+describe('VisualReader "Importar de novo" and "Tentar de novo" (spec 12)', () => {
+  afterEach(() => setReimportDepsForTests());
+
+  /** A file as imported (real hash of its bytes), with a saved page and its blob gone. */
+  async function lostFile(): Promise<{ file: WorkFile; zip: Blob }> {
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+    const zip = await store.get(files[0]!.storageKey);
+    const sha256 = createHash('sha256')
+      .update(new Uint8Array(await zip.arrayBuffer()))
+      .digest('hex');
+    const file = await workFileRepo.update(files[0]!.id, {
+      sourceSha256: sha256,
+      sha256,
+      sizeBytes: zip.size,
+      storageKey: `files/${files[0]!.id}.cbz`,
+    });
+    await progressRepo.recordReadingSession({
+      workFileId: file.id,
+      locator: { type: 'cbz', pageIndex: 1, total: 3 },
+      fraction: 0.66,
+      reachedEnd: false,
+    });
+    // The new key holds nothing: answer as the device store does for a lost file.
+    const get = store.get.bind(store);
+    vi.spyOn(store, 'get').mockImplementation(async (key) => {
+      if (!store.has(key)) throw new DOMException('gone', 'NotFoundError');
+      return get(key);
+    });
+    setReimportDepsForTests({
+      createPort: () => ({
+        ...createInProcessWorkerPort({ fileStore: store, makeThumbnail: async () => null }),
+        terminate: () => undefined,
+      }),
+      fileStore: store,
+    });
+    return { file, zip };
+  }
+
+  function pick(blob: Blob): void {
+    fireEvent.change(screen.getByTestId('reimport-input'), {
+      target: { files: [new File([blob], 'chapter.cbz')] },
+    });
+  }
+
+  it('reopens at the saved page after the same file is picked', async () => {
+    const { file, zip } = await lostFile();
+    await renderApp(readerPath(file.id));
+    await screen.findByText(READER_ERROR_LABELS.missingTitle);
+    expect(screen.getByTestId('reimport-input')).toHaveAttribute('accept', '.cbz');
+
+    pick(zip);
+
+    const slider = await screen.findByRole('slider', { hidden: true });
+    expect(slider).toHaveAttribute('aria-valuenow', '2');
+    expect(screen.queryByText(READER_ERROR_LABELS.missingTitle)).toBeNull();
+  });
+
+  it('says it is another file and keeps the button working', async () => {
+    const { file } = await lostFile();
+    await renderApp(readerPath(file.id));
+    await screen.findByText(READER_ERROR_LABELS.missingTitle);
+
+    pick(await makeZip([{ name: '001.jpg', data: fakeImage(99) }]));
+
+    expect(await screen.findAllByText(REIMPORT_LABELS.differentFile)).not.toHaveLength(0);
+    expect(screen.getByRole('button', { name: READER_ERROR_LABELS.reimport })).not.toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    // Nothing was written for the file.
+    expect(store.has(file.storageKey)).toBe(false);
+  });
+
+  it('opens a corrupt file again on "Tentar de novo"', async () => {
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+    const good = await store.get(files[0]!.storageKey);
+    await store.put(files[0]!.storageKey, new Blob([new Uint8Array(fakeImage(7, 200))]));
+    await renderApp(readerPath(files[0]!.id));
+    await screen.findByText(READER_ERROR_LABELS.corruptTitle);
+
+    await store.put(files[0]!.storageKey, good);
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+
+    expect(await screen.findByRole('slider', { hidden: true })).toBeInTheDocument();
   });
 });
 

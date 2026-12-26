@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { progressRepo } from '../../../data/repos';
+import { useToast } from '../../../ui';
+import { noteProgress, openProgress, saveProgress, type ProgressWrite } from '../progress-saver';
 
 /** Quiet period after a page change before it is saved (spec 07). */
 export const PROGRESS_DEBOUNCE_MS = 1000;
@@ -24,30 +26,44 @@ function freshState(): SaverState {
   return { opened: false, savedPage: null, pending: null, timer: null };
 }
 
-/** Fire-and-forget: a failed save is logged, never thrown. */
-async function persist({ workFileId, pageIndex, total }: PendingSave): Promise<void> {
-  try {
-    await progressRepo.recordReadingSession({
-      workFileId,
-      locator: { type: 'cbz', pageIndex, total },
-      fraction: (pageIndex + 1) / total,
-      reachedEnd: pageIndex === total - 1,
-    });
-  } catch (error) {
-    console.error('Could not save the reading progress', error);
-  }
+function writeOf({ workFileId, pageIndex, total }: PendingSave): ProgressWrite {
+  return async () => {
+    try {
+      await progressRepo.recordReadingSession({
+        workFileId,
+        locator: { type: 'cbz', pageIndex, total },
+        fraction: (pageIndex + 1) / total,
+        reachedEnd: pageIndex === total - 1,
+      });
+    } catch (error) {
+      console.error('Could not save the reading progress', error);
+      throw error;
+    }
+  };
 }
 
 /**
  * Saves the reading position through `progressRepo.recordReadingSession` only. The first `report`
  * saves at once; later page changes are debounced ~1 s. Everything pending is flushed on unmount,
  * when `workFileId` changes (with the old id) and on `pagehide` / `visibilitychange: hidden`.
- * `reachedEnd` is true for every save made while the last page is current.
+ * `reachedEnd` is true for every save made while the last page is current. A failed save is told
+ * to the person by `progress-saver` and is not considered saved.
  */
 export function useReadingProgress({ workFileId, total }: { workFileId: string; total: number }): {
   report(pageIndex: number): void;
 } {
   const stateRef = useRef<SaverState>(freshState());
+  const toast = useToast();
+
+  const persist = useCallback(
+    (save: PendingSave): void => {
+      const state = stateRef.current;
+      saveProgress(save.workFileId, writeOf(save), toast, () => {
+        if (state.savedPage === save.pageIndex) state.savedPage = null;
+      });
+    },
+    [toast],
+  );
 
   const flush = useCallback((): void => {
     const state = stateRef.current;
@@ -59,8 +75,10 @@ export function useReadingProgress({ workFileId, total }: { workFileId: string; 
     if (!pending) return;
     state.pending = null;
     state.savedPage = pending.pageIndex;
-    void persist(pending);
-  }, []);
+    persist(pending);
+  }, [persist]);
+
+  useEffect(() => openProgress(workFileId), [workFileId]);
 
   useEffect(() => {
     const onVisibilityChange = (): void => {
@@ -85,9 +103,11 @@ export function useReadingProgress({ workFileId, total }: { workFileId: string; 
       if (!state.opened) {
         state.opened = true;
         state.savedPage = pageIndex;
-        void persist({ workFileId, pageIndex, total });
+        persist({ workFileId, pageIndex, total });
         return;
       }
+
+      noteProgress(workFileId, writeOf({ workFileId, pageIndex, total }));
 
       if (pageIndex === state.savedPage) {
         // Back on the saved page: whatever was waiting for another page is moot.
@@ -101,7 +121,7 @@ export function useReadingProgress({ workFileId, total }: { workFileId: string; 
       if (state.timer !== null) clearTimeout(state.timer);
       state.timer = setTimeout(flush, PROGRESS_DEBOUNCE_MS);
     },
-    [workFileId, total, flush],
+    [workFileId, total, flush, persist],
   );
 
   return { report };

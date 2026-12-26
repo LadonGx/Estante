@@ -283,6 +283,25 @@ describe('useCbzDocument opening', () => {
     expect(view.result.current).toEqual({ status: 'missing', total: 0, source: null });
   });
 
+  it('is missing when the blob is smaller than the recorded size (truncated)', async () => {
+    const zip = loadCbzFixture('series-vol1.cbz');
+
+    const { result } = await openDocument(zip, { ...baseFile, sizeBytes: zip.size + 1 });
+
+    expect(result.current).toEqual({ status: 'missing', total: 0, source: null });
+  });
+
+  it.each([0, -1])(
+    'opens a blob that is not smaller than recorded (difference %i)',
+    async (less) => {
+      const zip = loadCbzFixture('series-vol1.cbz');
+
+      const { result } = await openDocument(zip, { ...baseFile, sizeBytes: zip.size + less });
+
+      expect(result.current.status).toBe('ready');
+    },
+  );
+
   it('is corrupt when the file store fails in any other way', async () => {
     // MemoryFileStore rejects an unknown key with a plain Error.
     const view = renderHook(() => useCbzDocument(baseFile));
