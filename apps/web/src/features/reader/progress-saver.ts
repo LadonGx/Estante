@@ -6,7 +6,7 @@
  */
 import { FEEDBACK_LABELS } from '../../constants/labels';
 import { nowIso } from '../../data/clock';
-import { progressRepo } from '../../data/repos';
+import { progressRepo, workFileRepo } from '../../data/repos';
 import type { ToastContextValue } from '../../ui';
 import { isQuotaError } from './quota-error';
 
@@ -20,8 +20,10 @@ interface Entry {
   issued: number;
   lastSaved: number;
   lastFailed: number;
-  /** When the failure being shown happened. */
+  /** When the failed write being shown started: a row written later is not its own. */
   failedAt: string | null;
+  /** When the last write of this file finished well. */
+  savedAt: string | null;
   /** The person closed the toast: it stays away until a save works or the file is opened again. */
   closedByUser: boolean;
   dismissing: boolean;
@@ -38,6 +40,7 @@ function entryOf(workFileId: string): Entry {
       lastSaved: 0,
       lastFailed: 0,
       failedAt: null,
+      savedAt: null,
       closedByUser: false,
       dismissing: false,
     };
@@ -65,12 +68,19 @@ export function noteProgress(workFileId: string, write: ProgressWrite): void {
   entryOf(workFileId).latest = write;
 }
 
-/** Another writer (another tab, a manual mark) changed the row after the failure. */
-async function isSuperseded(workFileId: string, failedAt: string | null): Promise<boolean> {
+/**
+ * Nothing left to retry: the file was deleted, or another writer (another tab, a manual mark)
+ * changed the row since the failed write started.
+ */
+async function isObsolete(workFileId: string, entry: Entry): Promise<boolean> {
+  const { failedAt, savedAt } = entry;
   if (failedAt === null) return false;
   try {
+    if ((await workFileRepo.get(workFileId)) === undefined) return true;
     const row = await progressRepo.getByWorkFileId(workFileId);
-    return row !== undefined && row.updatedAt > failedAt;
+    // An older write of this reader may have finished after the failed one started.
+    const own = savedAt !== null && savedAt > failedAt ? savedAt : failedAt;
+    return row !== undefined && row.updatedAt > own;
   } catch {
     // Cannot tell: the write below reports its own failure.
     return false;
@@ -79,7 +89,7 @@ async function isSuperseded(workFileId: string, failedAt: string | null): Promis
 
 async function retry(workFileId: string, toast: ToastContextValue): Promise<void> {
   const entry = entryOf(workFileId);
-  if (await isSuperseded(workFileId, entry.failedAt)) return;
+  if (await isObsolete(workFileId, entry)) return;
   // Read after the await: a page turned meanwhile is the one to write.
   if (entry.latest) saveProgress(workFileId, entry.latest, toast);
 }
@@ -98,9 +108,11 @@ export function saveProgress(
   entry.latest = write;
   entry.issued += 1;
   const order = entry.issued;
+  const startedAt = nowIso();
 
   void write().then(
     () => {
+      entry.savedAt = nowIso();
       if (order < entry.lastSaved) return;
       entry.lastSaved = order;
       if (order < entry.lastFailed) return;
@@ -113,7 +125,7 @@ export function saveProgress(
       onFailure?.();
       if (order < entry.lastFailed) return;
       entry.lastFailed = order;
-      entry.failedAt = nowIso();
+      entry.failedAt = startedAt;
       if (entry.closedByUser) return;
       toast.show({
         key: toastKey(workFileId),

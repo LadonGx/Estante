@@ -187,7 +187,8 @@ const latestSaves = new Map<string, number>();
 
 /**
  * Saves one work's reader settings. A failure shows a toast whose retry writes the same values,
- * also after the form is gone; a newer save that works closes it. Resolves `false` when it failed.
+ * also after the form is gone; a newer save that works closes it. Resolves `false` when it failed
+ * and no newer save took its place.
  */
 async function writeReaderSettings(
   workId: string,
@@ -206,18 +207,18 @@ async function writeReaderSettings(
     return true;
   } catch (error) {
     console.error('Could not save reader settings', error);
-    if (latestSaves.get(workId) === order) {
-      toast.show({
-        key,
-        tone: 'error',
-        message: FEEDBACK_LABELS.readerSettingsFailed,
-        description: isQuotaError(error) ? FEEDBACK_LABELS.noSpace : undefined,
-        action: {
-          label: FEEDBACK_LABELS.retry,
-          onClick: () => void writeReaderSettings(workId, values, toast),
-        },
-      });
-    }
+    // The form already shows the values of the newer save, which carry this change too.
+    if (latestSaves.get(workId) !== order) return true;
+    toast.show({
+      key,
+      tone: 'error',
+      message: FEEDBACK_LABELS.readerSettingsFailed,
+      description: isQuotaError(error) ? FEEDBACK_LABELS.noSpace : undefined,
+      action: {
+        label: FEEDBACK_LABELS.retry,
+        onClick: () => void writeReaderSettings(workId, values, toast),
+      },
+    });
     return false;
   }
 }

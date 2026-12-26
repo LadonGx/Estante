@@ -1,4 +1,11 @@
-import { fireEvent, render as renderBare, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_READER_SETTINGS, type WorkKind } from '@estante/shared';
@@ -431,6 +438,35 @@ describe('ReaderSettingsForm', () => {
       />,
     );
     expect(screen.getByText('90')).toBeInTheDocument();
+  });
+
+  it('keeps the newer choice when an older save fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const workId = await createWork('book');
+    let failFirst!: (error: Error) => void;
+    vi.spyOn(readerSettingsRepo, 'save').mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          failFirst = reject;
+        }),
+    );
+    render(
+      <ReaderSettingsForm workId={workId} kind="book" sections={['text']} value={DEFAULT_VALUES} />,
+    );
+    const increase = screen.getByRole('button', { name: 'Aumentar tamanho da fonte' });
+
+    fireEvent.click(increase);
+    fireEvent.click(increase);
+    await act(async () => failFirst(new Error('disk')));
+
+    expect(screen.getByText('120')).toBeInTheDocument();
+    expect(screen.queryByText(FEEDBACK_LABELS.readerSettingsFailed)).not.toBeInTheDocument();
+    // The next change builds on the newest choice, not on the stored value.
+    fireEvent.click(increase);
+    await waitForStored(workId, {
+      visual: { ...DEFAULT_VALUES.visual },
+      text: { ...DEFAULT_VALUES.text, fontSize: 130 },
+    });
   });
 
   it('persists two different controls changed back-to-back', async () => {

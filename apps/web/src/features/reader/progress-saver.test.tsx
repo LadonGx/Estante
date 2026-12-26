@@ -2,9 +2,12 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FEEDBACK_LABELS } from '../../constants/labels';
-import { progressRepo } from '../../data/repos';
+import { progressRepo, workFileRepo } from '../../data/repos';
 import { ToastProvider, useToast, type ToastContextValue } from '../../ui';
 import { noteProgress, openProgress, saveProgress, type ProgressWrite } from './progress-saver';
+
+type StoredFile = Awaited<ReturnType<typeof workFileRepo.get>>;
+type StoredRow = Awaited<ReturnType<typeof progressRepo.getByWorkFileId>>;
 
 let toast: ToastContextValue;
 
@@ -22,6 +25,7 @@ beforeEach(() => {
   counter += 1;
   fileId = `file-${counter}`;
   vi.spyOn(progressRepo, 'getByWorkFileId').mockResolvedValue(undefined);
+  vi.spyOn(workFileRepo, 'get').mockResolvedValue({ id: fileId } as StoredFile);
   render(
     <ToastProvider>
       <Capture
@@ -55,6 +59,12 @@ function deferred() {
 async function save(write: ProgressWrite, onFailure?: () => void): Promise<void> {
   await act(async () => saveProgress(fileId, write, toast, onFailure));
 }
+
+/** Lets the clock move past the current millisecond. */
+const tick = async (): Promise<void> => {
+  const start = Date.now();
+  await vi.waitUntil(() => Date.now() > start, { interval: 1 });
+};
 
 const toasts = () => screen.queryAllByText(FEEDBACK_LABELS.progressFailed);
 const retryButton = () => screen.getByRole('button', { name: FEEDBACK_LABELS.retry });
@@ -153,10 +163,53 @@ describe('saveProgress', () => {
     await save(write);
     vi.mocked(progressRepo.getByWorkFileId).mockResolvedValue({
       updatedAt: '9999-01-01T00:00:00.000Z',
-    } as Awaited<ReturnType<typeof progressRepo.getByWorkFileId>>);
+    } as StoredRow);
 
     await click(retryButton());
 
     expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not write over a position saved by someone else while the write was failing', async () => {
+    const slow = deferred();
+    const write = vi.fn<ProgressWrite>(slow.write);
+    await save(write);
+    await tick();
+    const updatedAt = new Date().toISOString();
+    await tick();
+    await act(async () => slow.reject(new Error('disk')));
+    vi.mocked(progressRepo.getByWorkFileId).mockResolvedValue({ updatedAt } as StoredRow);
+
+    await click(retryButton());
+
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('still retries when the newer row came from an older write of this reader', async () => {
+    const old = deferred();
+    await save(old.write);
+    const latest = vi.fn<ProgressWrite>().mockRejectedValueOnce(new Error('disk'));
+    latest.mockResolvedValue(undefined);
+    await save(latest);
+    await tick();
+    const updatedAt = new Date().toISOString();
+    await act(async () => old.resolve());
+    vi.mocked(progressRepo.getByWorkFileId).mockResolvedValue({ updatedAt } as StoredRow);
+
+    await click(retryButton());
+
+    expect(latest).toHaveBeenCalledTimes(2);
+    expect(toasts()).toHaveLength(0);
+  });
+
+  it('gives up on a retry when the file was deleted meanwhile', async () => {
+    const write = failing();
+    await save(write);
+    vi.mocked(workFileRepo.get).mockResolvedValue(undefined);
+
+    await click(retryButton());
+
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(toasts()).toHaveLength(0);
   });
 });

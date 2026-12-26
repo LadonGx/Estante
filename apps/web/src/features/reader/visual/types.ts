@@ -52,7 +52,7 @@ export interface CbzDocument {
 export interface PageImageState {
   /** Object URL of the page, `null` while loading, disabled or failed. */
   url: string | null;
-  /** The page could not be extracted or decoded: show "Página não pôde ser exibida". */
+  /** The page could not be extracted or decoded: show the failed-page card. */
   failed: boolean;
 }
 
