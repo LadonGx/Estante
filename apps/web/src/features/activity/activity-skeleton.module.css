@@ -1,0 +1,25 @@
+.dayHeading {
+  height: 1.3em;
+  font-size: 1.0625rem;
+}
+
+.title {
+  height: 1.3em;
+  font-size: 0.9375rem;
+}
+
+.subtitle {
+  height: 1.3em;
+  font-size: 0.8125rem;
+}
+
+.time {
+  height: 1.3em;
+  font-size: 0.8125rem;
+}
+
+.cover {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: var(--radius-sm);
+}

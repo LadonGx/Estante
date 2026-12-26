@@ -3,10 +3,11 @@ import type { ReactElement } from 'react';
 import { useNavigate } from 'react-router';
 import type { Work, WorkFile } from '@estante/shared';
 import { ROUTES } from '../../app/routes';
-import { ACTIVITY_LABELS, NAV_LABELS, NEW_LABELS } from '../../constants/labels';
+import { ACTIVITY_LABELS, LOADING_LABELS, NAV_LABELS, NEW_LABELS } from '../../constants/labels';
 import { ACTIVITY_LIMIT, useNewFilesSnapshot } from '../../data/repos';
-import { Button, EmptyState, IconSparkle } from '../../ui';
+import { Button, EmptyState, IconSparkle, SkeletonScreen, useDelayedLoading } from '../../ui';
 import { ActivityList } from '../activity/activity-list';
+import { ActivitySkeleton } from '../activity/activity-skeleton';
 import { useNow } from '../activity/use-now';
 import { buildNewEntries, type NewEntry } from './new-entries';
 import { NewRow } from './new-row';
@@ -39,6 +40,8 @@ export function NewPage(): ReactElement {
   const navigate = useNavigate();
 
   const entries = useMemo(() => (snapshot ? buildNewEntries(snapshot) : null), [snapshot]);
+  const isLoading = snapshot === undefined || entries === null;
+  const showSkeleton = useDelayedLoading(isLoading);
 
   const fileCountByWorkId = useMemo(() => {
     const counts = new Map<string, number>();
@@ -49,9 +52,18 @@ export function NewPage(): ReactElement {
     return counts;
   }, [snapshot]);
 
-  if (snapshot === undefined || entries === null) {
+  if (isLoading || showSkeleton) {
+    if (showSkeleton) {
+      return (
+        <SkeletonScreen label={LOADING_LABELS.new} className={styles.page}>
+          <h1 className={styles.title}>{NAV_LABELS.new}</h1>
+          <ActivitySkeleton />
+        </SkeletonScreen>
+      );
+    }
+
     return (
-      <section className={styles.page}>
+      <section className={styles.page} aria-busy="true">
         <h1 className={styles.title}>{NAV_LABELS.new}</h1>
       </section>
     );

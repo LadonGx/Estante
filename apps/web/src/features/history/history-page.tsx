@@ -2,10 +2,24 @@ import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import type { ReactElement } from 'react';
 import { useNavigate } from 'react-router';
 import { ROUTES } from '../../app/routes';
-import { ACTIVITY_LABELS, HISTORY_LABELS, NAV_LABELS, WORK_LABELS } from '../../constants/labels';
+import {
+  ACTIVITY_LABELS,
+  HISTORY_LABELS,
+  LOADING_LABELS,
+  NAV_LABELS,
+  WORK_LABELS,
+} from '../../constants/labels';
 import { ACTIVITY_LIMIT, useHistorySnapshot, workRepo } from '../../data/repos';
-import { Button, EmptyState, IconHistory, useToast } from '../../ui';
+import {
+  Button,
+  EmptyState,
+  IconHistory,
+  SkeletonScreen,
+  useDelayedLoading,
+  useToast,
+} from '../../ui';
 import { ActivityList } from '../activity/activity-list';
+import { ActivitySkeleton } from '../activity/activity-skeleton';
 import { useNow } from '../activity/use-now';
 import { buildHistoryEntries, type HistoryEntry } from './history-entries';
 import { HistoryRow, historyRowIso } from './history-row';
@@ -37,6 +51,8 @@ export function HistoryPage(): ReactElement {
   const removingRef = useRef(new Set<string>());
 
   const entries = useMemo(() => (snapshot ? buildHistoryEntries(snapshot) : null), [snapshot]);
+  const isLoading = snapshot === undefined || entries === null;
+  const showSkeleton = useDelayedLoading(isLoading);
 
   const registerLink = useCallback((workId: string, node: HTMLAnchorElement | null): void => {
     if (node === null) {
@@ -93,9 +109,20 @@ export function HistoryPage(): ReactElement {
     [entries, toast],
   );
 
-  if (snapshot === undefined || entries === null) {
+  if (isLoading || showSkeleton) {
+    if (showSkeleton) {
+      return (
+        <SkeletonScreen label={LOADING_LABELS.history} className={styles.page}>
+          <h1 ref={headingRef} tabIndex={-1} className={styles.title}>
+            {NAV_LABELS.history}
+          </h1>
+          <ActivitySkeleton />
+        </SkeletonScreen>
+      );
+    }
+
     return (
-      <section className={styles.page}>
+      <section className={styles.page} aria-busy="true">
         <h1 ref={headingRef} tabIndex={-1} className={styles.title}>
           {NAV_LABELS.history}
         </h1>

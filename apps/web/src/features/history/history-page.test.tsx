@@ -311,15 +311,47 @@ afterEach(() => {
 });
 
 describe('HistoryPage (/historico)', () => {
-  it('renders only the heading while loading: no empty state, no list, no aria-busy', () => {
+  it('keeps the heading while loading: no empty state, no list, no skeleton at 100 ms', () => {
     vi.mocked(useHistorySnapshot).mockReturnValue(undefined);
+    vi.useFakeTimers();
     renderHistoryPage();
 
     expect(screen.getByRole('heading', { level: 1, name: 'Histórico' })).toBeInTheDocument();
     expect(screen.queryByText('Nenhuma leitura recente')).not.toBeInTheDocument();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
     expect(screen.queryByText('Mostrando os 200 mais recentes.')).not.toBeInTheDocument();
-    expect(document.querySelector('[aria-busy]')).toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Histórico' })).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(document.querySelector('[aria-hidden="true"]')).toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+  });
+
+  it('shows the activity skeleton past 200 ms while keeping the heading visible', () => {
+    vi.mocked(useHistorySnapshot).mockReturnValue(undefined);
+    vi.useFakeTimers();
+    renderHistoryPage();
+
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(document.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThan(0);
+
+    act(() => {
+      vi.advanceTimersByTime(800);
+    });
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Histórico' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Carregando o Histórico');
+    expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+    // The fake rows never enter the accessibility tree as a list.
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 
   it('shows the empty state and navigates to the library', async () => {
