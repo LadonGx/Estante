@@ -485,6 +485,17 @@ describe('write failures', () => {
     expect(fileStore.deletedKeys()).toContain('files/wf1.cbz');
   });
 
+  it('keeps a cover that already existed when the file write fails', async () => {
+    const fileStore = new FailingStore((key) => key.startsWith('files/'), new Error('disk'));
+    await fileStore.put('covers/wf1', COVER);
+    const harness = setup({ fileStore });
+    await harness.handle(request(loadFixture('series-vol1.cbz')));
+
+    expect(harness.ofType('error')).toHaveLength(1);
+    expect(fileStore.keys()).toEqual(['covers/wf1']);
+    expect(fileStore.deletedKeys()).toEqual(['files/wf1.cbz']);
+  });
+
   it('ignores delete errors during rollback and still posts the original error', async () => {
     const fileStore = new FailingStore(
       (key) => key.startsWith('covers/'),
