@@ -160,7 +160,6 @@ export const WORK_LABELS = {
   totalSize: 'Tamanho total',
   notFound: 'Obra não encontrada ou removida',
   removed: 'Obra removida',
-  actionFailed: 'Não foi possível concluir a ação.',
   newWorkCreated: 'Nova obra criada',
   filesMoved: (title: string): string => `Arquivos movidos para “${title}”`,
   open: 'Abrir',
@@ -270,15 +269,11 @@ export const READER_SETTINGS_LABELS = {
 
 /** Texts of the visual reader (feature 07). */
 export const READER_LABELS = {
-  loading: 'Carregando…',
   notFound: 'Arquivo não encontrado ou removido',
   backToLibrary: BACK_TO_LIBRARY,
   backToWork: 'Voltar para a obra',
   epubUnavailable: 'O leitor de EPUB ainda não está disponível.',
   pdfUnavailable: 'O leitor de PDF ainda não está disponível.',
-  missingBlob: 'Este arquivo não está mais neste aparelho.',
-  cannotOpen: 'Não foi possível abrir este arquivo.',
-  pageFailed: 'Página não pôde ser exibida',
   pageAlt: (page: number, total: number): string => `Página ${page} de ${total}`,
   nextUp: (label: string): string => `Próximo: ${label}`,
   readNext: 'Ler próximo',
@@ -347,7 +342,6 @@ export const EPUB_SHORTCUTS: ReadonlyArray<{ keys: string; description: string }
 
 /** Texts of the PDF reader (feature 09). */
 export const PDF_LABELS = {
-  passwordProtected: 'Este PDF é protegido por senha e não pode ser aberto.',
   document: 'Páginas do PDF',
   pageControls: 'Página e zoom',
   pageIndicator: (page: number, total: number): string =>
