@@ -1,3 +1,4 @@
+import { DEFAULT_APP_SETTINGS } from '@estante/shared';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockViewport, renderApp } from '../../app/test-utils';
@@ -65,6 +66,7 @@ describe('SettingsPage', () => {
 
   it('saves "Continuar lendo" and the grid density', async () => {
     await appSettingsRepo.createIfMissing({
+      ...DEFAULT_APP_SETTINGS,
       theme: 'matte',
       sidebar: false,
       gridDensity: 'comfortable',
@@ -103,6 +105,7 @@ describe('SettingsPage', () => {
 
   it('shows retryable error toasts and keeps controls at saved values when settings writes fail', async () => {
     await appSettingsRepo.createIfMissing({
+      ...DEFAULT_APP_SETTINGS,
       theme: 'matte',
       sidebar: false,
       gridDensity: 'comfortable',

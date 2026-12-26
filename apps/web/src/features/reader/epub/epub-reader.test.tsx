@@ -20,6 +20,7 @@ import {
   type ReaderSettings,
   type Work,
   type WorkFile,
+  defaultWorkFields,
 } from '@estante/shared';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { workPath } from '../../../app/routes';
@@ -134,6 +135,7 @@ function makeWork(): Work {
     lastReadAt: null,
     hiddenFromHistoryAt: null,
     source: { type: 'local' },
+    ...defaultWorkFields(),
   };
 }
 
@@ -697,6 +699,24 @@ describe('layout and appearance', () => {
     rerenderWith({ ...session, progress: [makeProgress(session, null)] });
 
     expect(fake.renderer.setStyles).not.toHaveBeenCalled();
+  });
+
+  it('does not lay the book out again when the progress bar changes', async () => {
+    const session = makeSession();
+    const { rerenderWith } = await openReader(session);
+    const { renderer } = fake;
+    renderer.setStyles.mockClear();
+    renderer.setAttribute.mockClear();
+
+    for (const progressBar of ['top', 'hidden', null] as const) {
+      rerenderWith({
+        ...session,
+        readerSettings: makeSettings(session.work.id, { progressBar }),
+      });
+    }
+
+    expect(renderer.setStyles).not.toHaveBeenCalled();
+    expect(renderer.setAttribute).not.toHaveBeenCalled();
   });
 
   it('fixed layout: skips every paginator call, never reads atEnd, hides Aparência', async () => {

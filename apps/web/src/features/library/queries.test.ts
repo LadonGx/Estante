@@ -7,6 +7,7 @@ import {
   type WorkCategory,
   type WorkFile,
   type WorkKind,
+  defaultWorkFields,
 } from '@estante/shared';
 import type { LibrarySnapshot } from '../../data/repos/library-repo';
 import {
@@ -51,6 +52,7 @@ function makeWork(input: WorkInput): Work {
     lastReadAt: input.lastReadAt ?? null,
     hiddenFromHistoryAt: null,
     source: { type: 'local' },
+    ...defaultWorkFields(),
   };
 }
 

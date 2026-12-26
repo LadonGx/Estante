@@ -3,11 +3,13 @@ export { baseRecordSchema, type BaseRecord } from './schemas/base-record';
 export {
   fileFormatSchema,
   originalFormatSchema,
+  progressBarPositionSchema,
   readingDirectionSchema,
   themeNameSchema,
   workKindSchema,
   type FileFormat,
   type OriginalFormat,
+  type ProgressBarPosition,
   type ReadingDirection,
   type ThemeName,
   type WorkKind,

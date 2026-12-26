@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { newId, type Progress, type Work, type WorkFile } from '@estante/shared';
+import { newId, type Progress, type Work, type WorkFile, defaultWorkFields } from '@estante/shared';
 import { workPath } from '../../../../app/routes';
 import { mockViewport } from '../../../../app/test-utils';
 import {
@@ -39,6 +39,7 @@ function makeWork(overrides: Partial<Work> = {}): Work {
     lastReadAt: null,
     hiddenFromHistoryAt: null,
     source: { type: 'local' },
+    ...defaultWorkFields(),
     ...overrides,
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { newId, workSchema, type Work, type WorkKind } from '../index';
+import { defaultWorkFields, newId, workSchema, type Work, type WorkKind } from '../index';
 
 function makeValidWork(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   const now = '2026-12-15T10:00:00.000Z';
@@ -21,6 +21,7 @@ function makeValidWork(overrides: Record<string, unknown> = {}): Record<string, 
     lastReadAt: null,
     hiddenFromHistoryAt: null,
     source: { type: 'local' },
+    ...defaultWorkFields(),
     ...overrides,
   };
 }
@@ -140,5 +141,61 @@ describe('workSchema', () => {
     const record = makeValidWork();
     delete record['updatedAt'];
     expect(workSchema.safeParse(record).success).toBe(false);
+  });
+
+  const accepts = (patch: Record<string, unknown>): boolean =>
+    workSchema.safeParse(makeValidWork(patch)).success;
+
+  it('accepts every status and null, and rejects the others', () => {
+    for (const status of ['ongoing', 'completed', 'hiatus', 'cancelled', null]) {
+      expect(accepts({ status })).toBe(true);
+    }
+    for (const status of ['finished', '', 1, undefined]) expect(accepts({ status })).toBe(false);
+  });
+
+  it.each(['themes', 'altTitles'])('takes a list of strings in %s', (field) => {
+    expect(accepts({ [field]: [] })).toBe(true);
+    expect(accepts({ [field]: ['one', 'two'] })).toBe(true);
+    for (const value of [[1], [null], 'one', null, undefined]) {
+      expect(accepts({ [field]: value })).toBe(false);
+    }
+  });
+
+  it('takes a number or null in each external id', () => {
+    expect(accepts({ externalIds: { anilist: 30002, mal: null } })).toBe(true);
+    expect(accepts({ externalIds: { anilist: null, mal: 2 } })).toBe(true);
+    for (const externalIds of [
+      { anilist: '1', mal: null },
+      { anilist: 1 },
+      { mal: 1 },
+      null,
+      undefined,
+    ]) {
+      expect(accepts({ externalIds })).toBe(false);
+    }
+  });
+
+  it('takes null or a complete AniList metadata source', () => {
+    const source = { provider: 'anilist', language: 'pt-BR', fetchedAt: '2026-12-26T10:00:00Z' };
+    expect(accepts({ metadataSource: null })).toBe(true);
+    expect(accepts({ metadataSource: source })).toBe(true);
+    for (const metadataSource of [
+      { ...source, provider: 'mal' },
+      { ...source, language: 1 },
+      { ...source, fetchedAt: '2026-12-26' },
+      { ...source, fetchedAt: '2026-02-30T10:00:00Z' },
+      { provider: 'anilist', language: 'en' },
+      undefined,
+    ]) {
+      expect(accepts({ metadataSource })).toBe(false);
+    }
+  });
+
+  it('takes a string or null in customCoverKey', () => {
+    expect(accepts({ customCoverKey: 'covers/work-1' })).toBe(true);
+    expect(accepts({ customCoverKey: null })).toBe(true);
+    for (const customCoverKey of [1, undefined]) {
+      expect(accepts({ customCoverKey })).toBe(false);
+    }
   });
 });

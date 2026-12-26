@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { toSortTitle, type Work, type WorkFile } from '@estante/shared';
+import { toSortTitle, type Work, type WorkFile, defaultWorkFields } from '@estante/shared';
 import { FEEDBACK_LABELS, WORK_LABELS } from '../../constants/labels';
 import { mockViewport, renderApp } from '../../app/test-utils';
 import { initAppSettings } from '../../data/app-settings-init';
@@ -46,6 +46,7 @@ async function seedWork(
     lastReadAt: null,
     hiddenFromHistoryAt: null,
     source: { type: 'local' },
+    ...defaultWorkFields(),
   });
   const files: WorkFile[] = [];
   for (const [index, label] of labels.entries()) {

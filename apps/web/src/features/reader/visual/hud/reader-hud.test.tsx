@@ -17,6 +17,7 @@ import {
   type ReaderSettings,
   type Work,
   type WorkFile,
+  defaultWorkFields,
 } from '@estante/shared';
 import { readerPath, workPath } from '../../../../app/routes';
 import { mockViewport } from '../../../../app/test-utils';
@@ -50,6 +51,7 @@ function makeWork(overrides: Partial<Work> = {}): Work {
     lastReadAt: null,
     hiddenFromHistoryAt: null,
     source: { type: 'local' },
+    ...defaultWorkFields(),
     ...overrides,
   };
 }

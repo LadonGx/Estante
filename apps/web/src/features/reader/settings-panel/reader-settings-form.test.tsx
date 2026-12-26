@@ -33,12 +33,30 @@ const DEFAULT_VALUES: ReaderSettingsValues = {
 };
 
 const CUSTOM_VALUES: ReaderSettingsValues = {
-  visual: { mode: 'longStrip', direction: 'rtl', background: 'oled', fit: 'width' },
-  text: { theme: 'sepia', font: 'sans', fontSize: 140, columnWidthCh: 60 },
+  visual: {
+    ...DEFAULT_READER_SETTINGS.visual,
+    mode: 'longStrip',
+    direction: 'rtl',
+    background: 'oled',
+    fit: 'width',
+  },
+  text: {
+    ...DEFAULT_READER_SETTINGS.text,
+    theme: 'sepia',
+    font: 'sans',
+    fontSize: 140,
+    columnWidthCh: 60,
+  },
 };
 
 function customText(): ReaderSettingsValues['text'] {
-  return { theme: 'sepia', font: 'sans', fontSize: 140, columnWidthCh: 60 };
+  return {
+    ...DEFAULT_READER_SETTINGS.text,
+    theme: 'sepia',
+    font: 'sans',
+    fontSize: 140,
+    columnWidthCh: 60,
+  };
 }
 
 async function createWork(kind: WorkKind = 'manga'): Promise<string> {
@@ -140,6 +158,7 @@ describe('ReaderSettingsForm', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Ajustar à largura' }));
     await waitForStored(workId, {
       visual: {
+        ...DEFAULT_VALUES.visual,
         mode: 'longStrip',
         direction: 'rtl',
         background: 'oled',
@@ -152,6 +171,7 @@ describe('ReaderSettingsForm', () => {
   it('saves the full object from every text control and keeps the visual section unchanged', async () => {
     const workId = await createWork('book');
     const visual: ReaderSettingsValues['visual'] = {
+      ...DEFAULT_VALUES.visual,
       mode: 'longStrip',
       direction: 'ltr',
       background: 'oled',
@@ -193,6 +213,7 @@ describe('ReaderSettingsForm', () => {
     await waitForStored(workId, {
       visual,
       text: {
+        ...DEFAULT_VALUES.text,
         theme: 'sepia',
         font: 'sans',
         fontSize: 110,

@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppSettings } from '@estante/shared';
+import { DEFAULT_APP_SETTINGS, type AppSettings } from '@estante/shared';
 import { LIBRARY_LABELS, LOADING_LABELS } from '../../constants/labels';
 import type { LibrarySnapshot } from '../../data/repos';
 import { ToastProvider } from '../../ui';
@@ -37,6 +37,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
   deletedAt: null,
+  ...DEFAULT_APP_SETTINGS,
   theme: 'matte',
   sidebar: false,
   gridDensity: 'comfortable',

@@ -1,5 +1,6 @@
 import {
   computeSortIndex,
+  defaultWorkFields,
   formatFileLabel,
   newId,
   toSortTitle,
@@ -388,6 +389,7 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
           lastReadAt: null,
           hiddenFromHistoryAt: null,
           source: { type: 'local' },
+          ...defaultWorkFields(),
         });
 
         const sortIndex = computeSortIndex({ number, volume, existingSortIndexes: [] });

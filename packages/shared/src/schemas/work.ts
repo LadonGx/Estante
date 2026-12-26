@@ -25,6 +25,19 @@ export const workSchema = baseRecordSchema.extend({
   lastReadAt: isoDateTimeString().nullable(),
   hiddenFromHistoryAt: isoDateTimeString().nullable(),
   source: workSourceSchema,
+  status: z.enum(['ongoing', 'completed', 'hiatus', 'cancelled']).nullable(),
+  themes: z.array(z.string()),
+  altTitles: z.array(z.string()),
+  externalIds: z.object({ anilist: z.number().nullable(), mal: z.number().nullable() }),
+  metadataSource: z
+    .object({
+      provider: z.literal('anilist'),
+      language: z.string(),
+      fetchedAt: isoDateTimeString(),
+    })
+    .nullable(),
+  // Cover chosen by the user: its own blob, never recalculated from the files.
+  customCoverKey: z.string().nullable(),
 });
 
 export type Work = z.infer<typeof workSchema>;

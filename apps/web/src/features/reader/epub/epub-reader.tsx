@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, ReactElement } from 'react';
 import { useNavigate } from 'react-router';
-import { DEFAULT_READER_SETTINGS, type ReaderSettings } from '@estante/shared';
+import { DEFAULT_READER_SETTINGS } from '@estante/shared';
 import { workPath } from '../../../app/routes';
 import { EPUB_LABELS } from '../../../constants/labels';
 import { getFileStore } from '../../../data/file-store';
@@ -25,12 +25,10 @@ import { ExternalLinkDialog } from './hud/external-link-dialog';
 import { mapEpubKey, mapEpubTap, shouldIgnoreBookClick, tapPosition } from './input-handler';
 import { createBookView, openEpub, type OpenedEpub } from './open-book';
 import { adjacentSection, guardSections, type SectionGuard } from './section-guard';
-import { BOOK_THEMES, columnWidthPx, textSettingsToCss } from './text-styles';
+import { BOOK_THEMES, columnWidthPx, textSettingsToCss, type BookText } from './text-styles';
 import type { BookFontUrls, EpubAction, EpubPanel, EpubStatus, EpubTocItem } from './types';
 import { isAtBookEnd, lastLinearIndex, useEpubProgress, type EndProbe } from './use-epub-progress';
 import styles from './epub-reader.module.css';
-
-type BookText = ReaderSettings['text'];
 
 /** What the reader keeps of the opened book while it is mounted. */
 interface Engine {

@@ -1,6 +1,7 @@
 import {
   compareWorkFiles,
   computeSortIndex,
+  defaultWorkFields,
   progressSchema,
   readerSettingsSchema,
   toSortTitle,
@@ -273,6 +274,7 @@ export const workRepo = {
           lastReadAt: null,
           hiddenFromHistoryAt: null,
           source: { type: 'local' },
+          ...defaultWorkFields(),
         },
         now,
       );

@@ -9,6 +9,8 @@ import {
   type Work,
   type WorkFile,
   type WorkKind,
+  defaultWorkFields,
+  DEFAULT_READER_SETTINGS,
 } from '@estante/shared';
 import { ROUTES } from '../../app/routes';
 import {
@@ -123,6 +125,7 @@ async function seedWork({
     lastReadAt: null,
     hiddenFromHistoryAt: null,
     source: { type: 'local' },
+    ...defaultWorkFields(),
   });
 
   const createdFiles: WorkFile[] = [];
@@ -527,8 +530,8 @@ describe('WorkPage (/obra/:workId)', () => {
 
       // Now explicitly pick LTR in reader settings, switch back to HQ and then to Mangá: LTR stays.
       await readerSettingsRepo.save(work.id, {
-        visual: { mode: 'single', direction: 'ltr', background: 'default', fit: 'screen' },
-        text: { theme: 'dark', font: 'serif', fontSize: 100, columnWidthCh: 66 },
+        visual: { ...DEFAULT_READER_SETTINGS.visual, direction: 'ltr' },
+        text: { ...DEFAULT_READER_SETTINGS.text },
       });
 
       fireEvent.click(screen.getByRole('button', { name: 'Mais opções' }));
@@ -1100,6 +1103,7 @@ describe('WorkDetailsCard', () => {
     lastReadAt: null,
     hiddenFromHistoryAt: null,
     source: { type: 'local' },
+    ...defaultWorkFields(),
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     deletedAt: null,

@@ -9,6 +9,7 @@ import {
   type Work,
   type WorkFile,
   type WorkKind,
+  defaultWorkFields,
 } from '@estante/shared';
 import { ROUTES } from '../../app/routes';
 import { mockViewport, renderApp } from '../../app/test-utils';
@@ -243,6 +244,7 @@ function buildSnapshot(count: number): HistorySnapshot {
       lastReadAt: iso,
       hiddenFromHistoryAt: null,
       source: { type: 'local' },
+      ...defaultWorkFields(),
       createdAt: iso,
       updatedAt: iso,
       deletedAt: null,

@@ -14,6 +14,7 @@ import { ReaderHud } from './hud/reader-hud';
 import { mapKey } from './input-map';
 import { LongStripView } from './long-strip-view';
 import { SinglePageView } from './single-page-view';
+import { supportedVisual } from './supported-visual';
 import type {
   LongStripHandle,
   PageSource,
@@ -244,7 +245,9 @@ function ReadyReader({
 
 export function VisualReader({ session }: ReaderEngineProps): ReactElement {
   const cbz = useCbzDocument(session.file);
-  const settings: VisualSettings = session.readerSettings?.visual ?? DEFAULT_READER_SETTINGS.visual;
+  const settings: VisualSettings = supportedVisual(
+    session.readerSettings?.visual ?? DEFAULT_READER_SETTINGS.visual,
+  );
   const direction = effectiveDirection(session.readerSettings, session.work.kind);
   const { retry } = useReaderShell();
   // A ready document is still waiting for its first page: the views report that one.

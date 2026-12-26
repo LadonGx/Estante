@@ -1,4 +1,9 @@
-import { themeNameSchema, type AppSettings } from '@estante/shared';
+import {
+  DEFAULT_APP_SETTINGS,
+  themeNameSchema,
+  type AppSettings,
+  withAppSettingsDefaults,
+} from '@estante/shared';
 import { appSettingsRepo } from './repos/app-settings-repo';
 import { readThemeMirror } from './theme-mirror';
 
@@ -28,6 +33,7 @@ function removeLegacySidebar(): void {
  */
 export async function initAppSettings(): Promise<void> {
   const existing = await appSettingsRepo.createIfMissing({
+    ...DEFAULT_APP_SETTINGS,
     theme: themeNameSchema.parse(readThemeMirror() ?? 'matte'),
     sidebar: readLegacySidebar(),
     gridDensity: 'comfortable',
@@ -37,7 +43,7 @@ export async function initAppSettings(): Promise<void> {
   // Feature 05 added `librarySort`: rows created before it have no value, so backfill the default.
   const stored: Partial<AppSettings> = existing;
   if (stored.librarySort === undefined) {
-    await appSettingsRepo.update({ librarySort: 'title' });
+    await appSettingsRepo.update({ ...withAppSettingsDefaults(existing), librarySort: 'title' });
   }
   removeLegacySidebar();
 }

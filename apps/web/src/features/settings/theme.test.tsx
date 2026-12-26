@@ -1,3 +1,4 @@
+import { DEFAULT_APP_SETTINGS } from '@estante/shared';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FEEDBACK_LABELS } from '../../constants/labels';
@@ -44,6 +45,7 @@ describe('useTheme', () => {
 
   it('reads the stored theme from Dexie', async () => {
     await appSettingsRepo.createIfMissing({
+      ...DEFAULT_APP_SETTINGS,
       theme: 'oled',
       sidebar: false,
       gridDensity: 'comfortable',
@@ -100,6 +102,7 @@ describe('useTheme', () => {
 
   it('reverts attribute, control and theme-mirror on failure, retries, and dismisses stale error when a new theme saves', async () => {
     await appSettingsRepo.createIfMissing({
+      ...DEFAULT_APP_SETTINGS,
       theme: 'matte',
       sidebar: false,
       gridDensity: 'comfortable',
@@ -154,6 +157,7 @@ describe('useTheme', () => {
 
   it('goes back to the theme in the database when an earlier choice was saved meanwhile', async () => {
     await appSettingsRepo.createIfMissing({
+      ...DEFAULT_APP_SETTINGS,
       theme: 'matte',
       sidebar: false,
       gridDensity: 'comfortable',
@@ -188,6 +192,7 @@ describe('useTheme', () => {
 
   it('retries theme save even after the hook unmounts', async () => {
     await appSettingsRepo.createIfMissing({
+      ...DEFAULT_APP_SETTINGS,
       theme: 'matte',
       sidebar: false,
       gridDensity: 'comfortable',

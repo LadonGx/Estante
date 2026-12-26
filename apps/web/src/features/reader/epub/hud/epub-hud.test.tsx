@@ -11,6 +11,7 @@ import {
   type ReaderSettings,
   type Work,
   type WorkFile,
+  defaultWorkFields,
 } from '@estante/shared';
 import { workPath } from '../../../../app/routes';
 import { mockViewport } from '../../../../app/test-utils';
@@ -45,6 +46,7 @@ function makeWork(overrides: Partial<Work> = {}): Work {
     lastReadAt: null,
     hiddenFromHistoryAt: null,
     source: { type: 'local' },
+    ...defaultWorkFields(),
     ...overrides,
   };
 }
@@ -443,7 +445,13 @@ describe('EpubHud — AppearanceSheet and EpubShortcutsOverlay', () => {
       ownerId: null,
       workId: work.id,
       visual: { ...DEFAULT_READER_SETTINGS.visual },
-      text: { theme: 'sepia', font: 'sans', fontSize: 120, columnWidthCh: 60 },
+      text: {
+        ...DEFAULT_READER_SETTINGS.text,
+        theme: 'sepia',
+        font: 'sans',
+        fontSize: 120,
+        columnWidthCh: 60,
+      },
     };
     const onPanelChange = vi.fn();
 

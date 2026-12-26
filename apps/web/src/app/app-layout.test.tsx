@@ -1,3 +1,4 @@
+import { DEFAULT_APP_SETTINGS } from '@estante/shared';
 import { act, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetDbForTests } from '../data/db';
@@ -11,6 +12,7 @@ beforeEach(async () => {
 
 async function seedSidebarSetting(): Promise<void> {
   await appSettingsRepo.createIfMissing({
+    ...DEFAULT_APP_SETTINGS,
     theme: 'matte',
     sidebar: true,
     gridDensity: 'comfortable',

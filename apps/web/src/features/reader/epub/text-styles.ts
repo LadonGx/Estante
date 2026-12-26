@@ -1,7 +1,11 @@
 import type { ReaderSettings } from '@estante/shared';
 import type { BookFontUrls } from './types';
 
-type BookText = ReaderSettings['text'];
+/** Only what changes the layout of the book: another text setting must not lay it out again. */
+export type BookText = Pick<
+  ReaderSettings['text'],
+  'theme' | 'font' | 'fontSize' | 'columnWidthCh'
+>;
 
 /** Background / text / link colors of the book themes (spec 08 › Layout and appearance). */
 export const BOOK_THEMES: Record<

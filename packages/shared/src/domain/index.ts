@@ -20,3 +20,12 @@ export {
   effectiveDirection,
   type DefaultReaderSettings,
 } from './reader-settings-defaults';
+export { DEFAULT_APP_SETTINGS } from './app-settings-defaults';
+export { defaultWorkFields, type NewWorkFields } from './work-defaults';
+export {
+  withAppSettingsDefaults,
+  withReaderSettingsDefaults,
+  withWorkDefaults,
+} from './with-defaults';
+export { displayCoverKey } from './display-cover-key';
+export { effectiveProgressBar } from './effective-progress-bar';
