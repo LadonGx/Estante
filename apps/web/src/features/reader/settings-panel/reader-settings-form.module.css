@@ -205,7 +205,7 @@
 .monoValue {
   min-width: 56px;
   color: var(--text);
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: 0.9375rem;
   font-variant-numeric: tabular-nums;
   text-align: center;

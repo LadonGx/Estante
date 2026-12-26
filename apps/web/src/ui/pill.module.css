@@ -20,18 +20,31 @@
 
 .accent {
   background-color: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
+  color: var(--accent-text);
   border-color: color-mix(in srgb, var(--accent) 36%, transparent);
 }
 
-.success {
-  background-color: color-mix(in srgb, var(--success) 16%, transparent);
-  color: var(--success);
-  border-color: color-mix(in srgb, var(--success) 36%, transparent);
+/* State tones: neutral background and text, only the dot carries the color (contrast). */
+.success,
+.danger {
+  background-color: var(--elevated);
+  color: var(--text);
+  border-color: var(--border);
 }
 
-.warning {
-  background-color: color-mix(in srgb, var(--warning) 16%, transparent);
-  color: var(--warning);
-  border-color: color-mix(in srgb, var(--warning) 36%, transparent);
+.success::before,
+.danger::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.success::before {
+  background-color: var(--success);
+}
+
+.danger::before {
+  background-color: var(--danger);
 }

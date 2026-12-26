@@ -411,6 +411,99 @@ export const PWA_LABELS = {
   update: 'Atualizar',
 } as const;
 
+/** Feedback of actions (spec 12). */
+export const FEEDBACK_LABELS = {
+  retry: 'Tentar de novo',
+  undo: 'Desfazer',
+  closeToast: 'Fechar aviso',
+  noSpace: 'O aparelho está sem espaço. Libere espaço e tente de novo.',
+  densityFailed: 'Não deu para salvar a densidade da grade',
+  sortFailed: 'Não deu para salvar a ordenação',
+  markFailed: 'Não deu para mudar a marcação de leitura',
+  deleteWorkFailed: 'Não deu para excluir a obra',
+  deleteFilesFailed: 'Não deu para excluir os arquivos',
+  moveFilesFailed: 'Não deu para mover os arquivos',
+  splitFilesFailed: 'Não deu para separar os arquivos',
+  editWorkFailed: 'Não deu para salvar a obra',
+  showContinueFailed: 'Não deu para salvar “Mostrar Continuar lendo”',
+  sidebarFailed: 'Não deu para salvar a barra lateral',
+  themeFailed: 'Não deu para salvar o tema',
+  persistFailed: 'Não deu para pedir a proteção do armazenamento',
+  readerSettingsFailed: 'Não deu para salvar as configurações de leitura',
+  progressFailed: 'Não deu para salvar a posição de leitura',
+  hideFromHistoryFailed: 'Não deu para remover do histórico',
+  categoriesFailed: 'Não deu para salvar as categorias',
+  undoFailed: 'Não deu para desfazer',
+  loadWorksFailed: 'Não deu para carregar as obras',
+  manageCategoriesFailed: 'Não deu para salvar a mudança na categoria',
+  markedRead: (title: string): string => `${title}: marcação de lido salva`,
+  markedUnread: (title: string): string => `${title}: marcação de não lido salva`,
+  filesMarkedRead: (count: number): string =>
+    count === 1 ? '1 arquivo marcado como lido' : `${count} arquivos marcados como lidos`,
+  filesMarkedUnread: (count: number): string =>
+    count === 1 ? '1 arquivo marcado como não lido' : `${count} arquivos marcados como não lidos`,
+  categoriesSaved: 'Categorias salvas',
+} as const;
+
+/** Status of the skeleton screens (spec 12). */
+export const LOADING_LABELS = {
+  library: 'Carregando a Biblioteca',
+  work: 'Carregando a obra',
+  new: 'Carregando Novos',
+  history: 'Carregando o Histórico',
+  works: 'Carregando as obras',
+  opening: (label: string): string => `Abrindo ${label}`,
+  openingFile: 'Abrindo o arquivo',
+  page: (page: number): string => `Carregando a página ${page}`,
+} as const;
+
+/** The import running while the user is elsewhere (spec 12). */
+export const IMPORT_TOAST_LABELS = {
+  running: (current: number, total: number): string =>
+    total === 1 ? 'Importando 1 arquivo' : `Importando ${current} de ${total} arquivos`,
+  runningHint: 'Você pode continuar usando o app.',
+  viewQueue: 'Ver fila',
+  done: (count: number): string =>
+    count === 1 ? '1 arquivo importado' : `${count} arquivos importados`,
+  failed: (count: number): string =>
+    count === 1 ? '1 arquivo falhou' : `${count} arquivos falharam`,
+  duplicates: (count: number): string =>
+    count === 1
+      ? '1 arquivo já estava na biblioteca'
+      : `${count} arquivos já estavam na biblioteca`,
+  cancelled: (count: number): string =>
+    count === 1 ? '1 arquivo não foi importado' : `${count} arquivos não foram importados`,
+} as const;
+
+export const READER_ERROR_LABELS = {
+  pageTitle: (page: number): string => `A página ${page} não abriu`,
+  pageHint: 'As outras páginas continuam funcionando.',
+  skipPage: 'Pular página',
+  missingTitle: 'Este arquivo não está mais aqui',
+  missingHint: 'O navegador pode ter apagado para liberar espaço. Seu progresso foi mantido.',
+  reimport: 'Importar de novo',
+  passwordTitle: 'Este documento tem senha',
+  passwordHint:
+    'A Estante ainda não abre arquivos protegidos. Salve uma cópia sem senha e importe.',
+  corruptTitle: 'Não deu para ler este arquivo',
+  corruptHint: 'Ele pode estar incompleto. Tente baixar ou exportar de novo.',
+  backToWork: 'Voltar para a obra',
+} as const;
+
+export const REIMPORT_LABELS = {
+  reading: (percent: number): string => `Lendo ${percent}%`,
+  converting: 'Convertendo',
+  saving: 'Salvando',
+  differentFile: 'Este não é o mesmo arquivo',
+  noSpace: 'Falta espaço neste aparelho. Libere espaço e tente de novo.',
+  failed: 'Não deu para importar este arquivo.',
+} as const;
+
+export const APP_ERROR_LABELS = {
+  title: 'Algo deu errado',
+  reload: 'Recarregar',
+} as const;
+
 export const UNSUPPORTED_BROWSER_LABELS = {
   message:
     'Este navegador (ou a janela anônima) não permite guardar arquivos no aparelho. Use o Chrome, o Edge ou instale o app.',

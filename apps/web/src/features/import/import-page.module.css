@@ -113,7 +113,7 @@
   height: 48px;
   border-radius: var(--radius-md);
   background-color: var(--elevated);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .dropTitle {
@@ -199,7 +199,8 @@
 .percentText {
   flex: none;
   color: var(--muted);
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
   font-size: 0.75rem;
 }
 

@@ -59,7 +59,7 @@
 
 .selected {
   border-color: var(--accent);
-  background-color: color-mix(in srgb, var(--accent) 14%, var(--elevated));
+  background-color: color-mix(in srgb, var(--accent) 12%, var(--elevated));
 }
 
 .coverSlot {

@@ -1,6 +1,7 @@
 .host {
   margin: 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
   font-size: 0.875rem;
   line-height: 1.5;
   color: var(--text);

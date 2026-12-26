@@ -81,7 +81,8 @@
   border-radius: var(--radius-sm);
   background-color: var(--elevated);
   color: var(--text);
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
   font-size: 0.75rem;
   font-weight: 500;
   line-height: 1.3;

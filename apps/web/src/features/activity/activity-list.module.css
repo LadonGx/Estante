@@ -178,7 +178,7 @@
 
 .progressText {
   color: var(--text);
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: 0.75rem;
   font-weight: 500;
   line-height: 1.2;

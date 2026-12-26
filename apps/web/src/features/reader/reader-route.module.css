@@ -22,7 +22,7 @@
   padding: 0 18px;
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  background-color: var(--accent);
+  background-color: var(--fill);
   color: #ffffff;
   font-size: 0.9375rem;
   font-weight: 600;

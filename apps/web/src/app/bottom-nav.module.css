@@ -25,7 +25,7 @@
 }
 
 .link[aria-current='page'] {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* Active indicator: a bar on the top hairline (not color alone). */

@@ -114,6 +114,62 @@ export function IconClose({ size = 20, ...props }: IconProps): ReactElement {
   );
 }
 
+export function IconCheck({ size = 20, ...props }: IconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </svg>
+  );
+}
+
+export function IconAlert({ size = 20, ...props }: IconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <circle cx="12" cy="12" r="8.75" />
+      <path d="M12 7.75v5" />
+      <path d="M12 16.25h.01" />
+    </svg>
+  );
+}
+
+export function IconInfo({ size = 20, ...props }: IconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <circle cx="12" cy="12" r="8.75" />
+      <path d="M12 11.25v5" />
+      <path d="M12 7.75h.01" />
+    </svg>
+  );
+}
+
+/** An open arc; the caller spins it, and it still reads as "working" when it does not move. */
+export function IconSpinner({ size = 20, ...props }: IconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <path d="M12 3.75a8.25 8.25 0 1 0 8.25 8.25" />
+    </svg>
+  );
+}
+
+export function IconImage({ size = 20, ...props }: IconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <rect x="3.75" y="3.75" width="16.5" height="16.5" rx="3" />
+      <circle cx="9" cy="9" r="1.5" />
+      <path d="M4.5 17.5l5-5 3.5 3.5 2.5-2.5 4.5 4.5" />
+    </svg>
+  );
+}
+
+export function IconLock({ size = 20, ...props }: IconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <rect x="4.75" y="10.25" width="14.5" height="10" rx="2.5" />
+      <path d="M8 10.25V7.75a4 4 0 0 1 8 0v2.5" />
+    </svg>
+  );
+}
+
 export function IconArrowLeft({ size = 20, ...props }: IconProps): ReactElement {
   return (
     <svg {...createBaseProps(size, props)}>

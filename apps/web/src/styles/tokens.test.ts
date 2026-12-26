@@ -1,77 +1,69 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-
-type Theme = 'matte' | 'oled' | 'light';
+import { parseThemeBlock, type Theme } from './parse-tokens';
 
 const expectedTokens: Record<Theme, Record<string, string>> = {
   matte: {
     '--bg': '#0a0b0f',
     '--surface': '#121520',
-    '--elevated': '#181c2b',
+    '--elevated': '#1b2030',
     '--border': 'rgba(255, 255, 255, 0.08)',
     '--text': '#f2f4fa',
-    '--muted': '#939bb2',
+    '--muted': '#9aa2b8',
+    '--dim': '#7c849b',
     '--accent': '#8b5cf6',
-    '--success': '#22c55e',
+    '--fill': '#7a48ee',
+    '--accent-text': '#c4b0ff',
+    '--accent-soft': 'rgba(139, 92, 246, 0.24)',
+    '--success': '#3ed07a',
     '--warning': '#f5b041',
+    '--danger': '#ff8b8b',
+    '--danger-fill': '#c93a3a',
+    '--skeleton': 'rgba(148, 163, 220, 0.15)',
     '--reader-bg': '#050608',
   },
   oled: {
     '--bg': '#000000',
-    '--surface': '#0a0b0f',
-    '--elevated': '#12141c',
+    '--surface': '#0d0f15',
+    '--elevated': '#171a24',
     '--border': 'rgba(255, 255, 255, 0.1)',
-    '--text': '#f5f6fa',
-    '--muted': '#8e95aa',
+    '--text': '#f2f4fa',
+    '--muted': '#9aa2b8',
+    '--dim': '#7c849b',
     '--accent': '#8b5cf6',
-    '--success': '#22c55e',
+    '--fill': '#7a48ee',
+    '--accent-text': '#c4b0ff',
+    '--accent-soft': 'rgba(139, 92, 246, 0.24)',
+    '--success': '#3ed07a',
     '--warning': '#f5b041',
+    '--danger': '#ff8b8b',
+    '--danger-fill': '#c93a3a',
+    '--skeleton': 'rgba(148, 163, 220, 0.15)',
     '--reader-bg': '#000000',
   },
   light: {
     '--bg': '#f4f5f8',
     '--surface': '#ffffff',
-    '--elevated': '#eceef4',
+    '--elevated': '#e7eaf1',
     '--border': 'rgba(15, 23, 42, 0.1)',
     '--text': '#121420',
-    '--muted': '#5b6278',
+    '--muted': '#565d73',
+    '--dim': '#646b81',
     '--accent': '#7c3aed',
+    '--fill': '#7c3aed',
+    '--accent-text': '#6d28d9',
+    '--accent-soft': 'rgba(124, 58, 237, 0.13)',
     '--success': '#15803d',
     '--warning': '#d97706',
+    '--danger': '#c02626',
+    '--danger-fill': '#c93a3a',
+    '--skeleton': 'rgba(15, 23, 42, 0.1)',
     '--reader-bg': '#faf8f4',
   },
 };
 
 function readStyle(file: string): string {
   return readFileSync(new URL(file, import.meta.url), 'utf8');
-}
-
-function parseThemeBlock(css: string, theme: Theme): Record<string, string> {
-  const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  const rulePattern = /([^{}]+)\{([^{}]*)\}/g;
-  const declarations: Record<string, string> = {};
-
-  for (const match of withoutComments.matchAll(rulePattern)) {
-    const selector = (match[1] ?? '').trim();
-    const body = match[2] ?? '';
-    const isThemeBlock =
-      selector.includes(`[data-theme='${theme}']`) ||
-      selector.includes(`[data-theme="${theme}"]`) ||
-      (theme === 'matte' && /(^|,)\s*:root\s*(,|$)/.test(selector));
-    if (!isThemeBlock) {
-      continue;
-    }
-
-    for (const declaration of body.matchAll(/(--[a-z-]+)\s*:\s*([^;]+);/g)) {
-      const name = declaration[1];
-      const value = (declaration[2] ?? '').trim();
-      if (name !== undefined) {
-        declarations[name] = value;
-      }
-    }
-  }
-
-  return declarations;
 }
 
 describe('design tokens', () => {
@@ -92,7 +84,6 @@ describe('design tokens', () => {
   it('declares the self-hosted font stacks', () => {
     expect(tokensCss).toContain("'Plus Jakarta Sans Variable', system-ui, sans-serif");
     expect(tokensCss).toContain("'Sora Variable'");
-    expect(tokensCss).toContain("'JetBrains Mono Variable', ui-monospace, monospace");
     expect(tokensCss).toContain("'Literata Variable', Georgia, serif");
   });
 });

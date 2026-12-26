@@ -80,7 +80,8 @@
 
 .fileLabel {
   color: var(--muted);
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
   font-size: 0.75rem;
   white-space: nowrap;
   overflow: hidden;
@@ -99,7 +100,7 @@
   width: 36px;
   height: 36px;
   border-radius: var(--radius-pill);
-  background-color: var(--accent);
+  background-color: var(--fill);
   color: #ffffff;
   text-decoration: none;
 }

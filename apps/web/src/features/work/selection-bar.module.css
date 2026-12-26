@@ -34,7 +34,7 @@
 }
 
 .countNumber {
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
 }
 
@@ -48,10 +48,10 @@
 
 /* Repeated class beats `.button.ghost` colors regardless of stylesheet order. */
 .dangerButton.dangerButton.dangerButton {
-  color: var(--warning);
-  border-color: var(--warning);
+  color: var(--danger);
+  border-color: var(--danger);
 }
 
 .dangerButton.dangerButton.dangerButton:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--warning) 14%, transparent);
+  background-color: var(--elevated);
 }
