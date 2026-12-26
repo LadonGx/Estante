@@ -2,6 +2,7 @@
  * The one wait of the reader (spec 12): route, lazy chunk and document opening share this screen,
  * which covers the engine while it opens underneath.
  */
+import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 import { DEFAULT_READER_SETTINGS } from '@estante/shared';
@@ -11,6 +12,28 @@ import type { ReaderSession } from '../../data/repos';
 import { IconArrowLeft, Skeleton, SkeletonScreen } from '../../ui';
 import { backdropOf } from './reader-backdrop';
 import styles from './reader-loading.module.css';
+
+const MINIMUM_SHAPE_MS = 300;
+
+/**
+ * Whether the page shape still has to stay: 300 ms from the moment it appears. The shape needs the
+ * session, so it can appear long after the chip, whose own minimum is then already served.
+ */
+export function useShapeHold(onScreen: boolean): boolean {
+  const [phase, setPhase] = useState<'absent' | 'holding' | 'served'>('absent');
+
+  // Adjusted while rendering: the hold starts in the same commit that draws the shape.
+  if (onScreen && phase === 'absent') setPhase('holding');
+  if (!onScreen && phase === 'served') setPhase('absent');
+
+  useEffect(() => {
+    if (phase !== 'holding') return;
+    const timer = window.setTimeout(() => setPhase('served'), MINIMUM_SHAPE_MS);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
+
+  return phase === 'holding';
+}
 
 /** Four paragraphs of four lines, the last one short. */
 const PARAGRAPHS = [0, 1, 2, 3];
@@ -88,7 +111,7 @@ export function ReaderLoading({ session, show }: ReaderLoadingProps): ReactEleme
           <>
             <p className={styles.chip} aria-hidden="true">
               <span className={styles.spinner} />
-              {label}
+              <span className={styles.chipText}>{label}</span>
             </p>
             {session ? (
               <div className={styles.shape} data-theme={backdrop.theme}>

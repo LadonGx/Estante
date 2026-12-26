@@ -8,7 +8,7 @@ import { EmptyState, IconBook, useDelayedLoading } from '../../ui';
 import { EpubReader } from './epub/epub-reader';
 import { MissingFileScreen, useReimportState } from './missing-file-screen';
 import { backdropOf } from './reader-backdrop';
-import { ReaderLoading } from './reader-loading';
+import { ReaderLoading, useShapeHold } from './reader-loading';
 import styles from './reader-route.module.css';
 import { ReaderShellContext, type ReaderShell } from './reader-shell';
 import { VisualReader } from './visual/visual-reader';
@@ -82,7 +82,10 @@ export function ReaderRoute(): ReactElement {
   const [settledKey, setSettledKey] = useState<string | null>(null);
   const loading =
     session === undefined || (session !== null && !waitingForImport && settledKey !== engineKey);
-  const show = useDelayedLoading(loading);
+  const delayed = useDelayedLoading(loading);
+  // The one delay is above; this only keeps a shape that appeared late from flashing.
+  const holdingShape = useShapeHold(delayed && Boolean(session));
+  const show = delayed || holdingShape;
 
   const settled = useCallback(() => setSettledKey(engineKey), [engineKey]);
   const retry = useCallback(() => setAttempt((current) => current + 1), []);

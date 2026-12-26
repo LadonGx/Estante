@@ -57,6 +57,13 @@
   transform: translateX(-50%);
 }
 
+/* A flex box cannot ellipsize its own text: the label is the item that shrinks. */
+.chipText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .spinner {
   flex: none;
   width: 14px;

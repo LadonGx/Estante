@@ -1,5 +1,5 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +13,7 @@ import { ReaderRoute, type ReaderEngineProps } from './reader-route';
 import { useReaderShell } from './reader-shell';
 
 // Controls the loading test only; every other test reads the real (fake-indexeddb) session.
-const loading = vi.hoisted(() => ({ forced: false }));
+const loading = vi.hoisted(() => ({ forced: false, release: () => {} }));
 // The CBZ double reports nothing by itself: a test says when the document opened.
 const lifecycle = vi.hoisted(() => ({
   log: [] as string[],
@@ -27,6 +27,12 @@ vi.mock('../../data/repos', async (importOriginal) => {
     ...actual,
     useReaderSession: (workFileId: string) => {
       const session = actual.useReaderSession(workFileId);
+      const [, rerender] = useState(0);
+      // A slow database: the session is withheld until the test releases it.
+      loading.release = () => {
+        loading.forced = false;
+        rerender((count) => count + 1);
+      };
       return loading.forced ? undefined : session;
     },
   };
@@ -204,6 +210,44 @@ describe('ReaderRoute one wait (spec 12)', () => {
     await advance(100);
     expect(overlay()).toBeNull();
     await advance(1000);
+    expect(overlay()).toBeNull();
+  });
+
+  /** The session arrives at 1050 ms, long after the chip served its minimum. */
+  async function openWithSlowDatabase(): Promise<void> {
+    const { files } = await createWorkWithFiles(1);
+    loading.forced = true;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    renderRoute(files[0]!.id);
+    await advance(200);
+    await advance(850);
+    expect(overlay()).not.toBeNull();
+    expect(shape()).toBeNull();
+    await act(async () => loading.release());
+    await flushUntil('visual-reader');
+  }
+
+  it('keeps a shape that arrives late for 300 ms, even when the file is ready at once', async () => {
+    await openWithSlowDatabase();
+    // No second delay: the shape is there as soon as the session is.
+    expect(shape()).not.toBeNull();
+
+    await advance(22);
+    await act(async () => lifecycle.settled());
+    await advance(250);
+    expect(shape()).not.toBeNull();
+    expect(screen.getByTestId('visual-reader').parentElement).toHaveAttribute('inert');
+
+    await advance(50);
+    expect(overlay()).toBeNull();
+  });
+
+  it('adds nothing to a slow file whose session arrived late', async () => {
+    await openWithSlowDatabase();
+
+    await advance(1000);
+    await act(async () => lifecycle.settled());
+
     expect(overlay()).toBeNull();
   });
 

@@ -74,9 +74,12 @@ describe('ReaderSettingsForm', () => {
 
     const retry = await screen.findByRole('button', { name: FEEDBACK_LABELS.retry });
     expect(screen.getByText(FEEDBACK_LABELS.noSpace)).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Rolagem contínua' })).toHaveAttribute(
-      'aria-checked',
-      'false',
+    // The control goes back right after the toast: not necessarily in the same tick.
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'Rolagem contínua' })).toHaveAttribute(
+        'aria-checked',
+        'false',
+      ),
     );
     fireEvent.click(retry);
 
