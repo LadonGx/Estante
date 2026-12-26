@@ -1,11 +1,24 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  act,
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_READER_SETTINGS, type WorkKind } from '@estante/shared';
+import { FEEDBACK_LABELS } from '../../../constants/labels';
 import { resetDbForTests } from '../../../data/db';
 import { readerSettingsRepo, workRepo } from '../../../data/repos';
 import type { ReaderSettingsValues } from '../../../data/repos';
 import { workInput } from '../../../data/repos/test-fixtures';
+import { ToastProvider } from '../../../ui';
 import { ReaderSettingsForm, type ReaderSettingsSection } from './reader-settings-form';
+
+/** The form tells a failed save through a toast. */
+const render = (ui: ReactElement) => renderBare(ui, { wrapper: ToastProvider });
 
 interface FormProps {
   workId: string;
@@ -49,6 +62,43 @@ beforeEach(async () => {
 });
 
 describe('ReaderSettingsForm', () => {
+  it('tells a failed save, keeps the saved value and saves it on "Tentar de novo"', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const workId = await createWork('comic');
+    const save = vi
+      .spyOn(readerSettingsRepo, 'save')
+      .mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'));
+    render(
+      <ReaderSettingsForm
+        workId={workId}
+        kind="comic"
+        sections={['visual']}
+        value={DEFAULT_VALUES}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Rolagem contínua' }));
+
+    const retry = await screen.findByRole('button', { name: FEEDBACK_LABELS.retry });
+    expect(screen.getByText(FEEDBACK_LABELS.noSpace)).toBeInTheDocument();
+    // The control goes back right after the toast: not necessarily in the same tick.
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'Rolagem contínua' })).toHaveAttribute(
+        'aria-checked',
+        'false',
+      ),
+    );
+    fireEvent.click(retry);
+
+    await waitForStored(workId, {
+      ...DEFAULT_VALUES,
+      visual: { ...DEFAULT_VALUES.visual, mode: 'longStrip' },
+    });
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: FEEDBACK_LABELS.retry })).not.toBeInTheDocument();
+    save.mockRestore();
+  });
+
   it('shows the shared header hint and saves the full object from every visual control', async () => {
     const workId = await createWork('comic');
     const text = customText();
@@ -388,6 +438,35 @@ describe('ReaderSettingsForm', () => {
       />,
     );
     expect(screen.getByText('90')).toBeInTheDocument();
+  });
+
+  it('keeps the newer choice when an older save fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const workId = await createWork('book');
+    let failFirst!: (error: Error) => void;
+    vi.spyOn(readerSettingsRepo, 'save').mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          failFirst = reject;
+        }),
+    );
+    render(
+      <ReaderSettingsForm workId={workId} kind="book" sections={['text']} value={DEFAULT_VALUES} />,
+    );
+    const increase = screen.getByRole('button', { name: 'Aumentar tamanho da fonte' });
+
+    fireEvent.click(increase);
+    fireEvent.click(increase);
+    await act(async () => failFirst(new Error('disk')));
+
+    expect(screen.getByText('120')).toBeInTheDocument();
+    expect(screen.queryByText(FEEDBACK_LABELS.readerSettingsFailed)).not.toBeInTheDocument();
+    // The next change builds on the newest choice, not on the stored value.
+    fireEvent.click(increase);
+    await waitForStored(workId, {
+      visual: { ...DEFAULT_VALUES.visual },
+      text: { ...DEFAULT_VALUES.text, fontSize: 130 },
+    });
   });
 
   it('persists two different controls changed back-to-back', async () => {

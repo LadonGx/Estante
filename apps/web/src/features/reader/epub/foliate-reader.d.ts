@@ -14,6 +14,8 @@ declare module '*vendor/foliate-js/epub.js' {
     /** `'no'` for non-linear spine items. */
     linear?: string;
     size: number;
+    /** The URL of the section's document; rejects when the zip entry or a resource is broken. */
+    load(): Promise<string | null>;
   }
 
   export interface FoliateTransformLoadDetail {

@@ -1,17 +1,21 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { DEFAULT_READER_SETTINGS, type Work, type WorkFile } from '@estante/shared';
 import { ROUTES, workPath } from '../../app/routes';
-import { BACK_TO_LIBRARY, CONFIRM_LABELS, WORK_LABELS } from '../../constants/labels';
 import {
-  progressRepo,
+  BACK_TO_LIBRARY,
+  CONFIRM_LABELS,
+  FEEDBACK_LABELS,
+  WORK_LABELS,
+} from '../../constants/labels';
+import {
   useWorkDetails,
   workRepo,
   type ReaderSettingsValues,
   type WorkDetails,
 } from '../../data/repos';
-import { Button, Dialog, EmptyState, IconBook, useToast } from '../../ui';
+import { Button, Dialog, EmptyState, IconBook, useDelayedLoading, useToast } from '../../ui';
 import { WorkCategoriesDialog } from '../categories/work-categories-dialog';
 import {
   ReaderSettingsForm,
@@ -23,7 +27,17 @@ import { FileList } from './file-list';
 import { SynopsisCard } from './synopsis-card';
 import { useWorkRemoval } from './use-work-removal';
 import { WorkDetailsCard } from './work-details-card';
+import {
+  deleteWorkFilesWithFeedback,
+  markWorkFilesWithFeedback,
+  moveWorkFilesWithFeedback,
+  splitWorkFilesWithFeedback,
+  workDeleteFilesToastKey,
+  workDeleteToastKey,
+  workMoveFilesToastKey,
+} from './work-feedback';
 import { WorkHero } from './work-hero';
+import { WorkSkeleton } from './work-skeleton';
 import styles from './work-page.module.css';
 
 function coversAllActiveFiles(
@@ -54,8 +68,11 @@ export function WorkPage(): ReactElement {
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [fileListResetKey, setFileListResetKey] = useState(0);
   const [actionBusy, setActionBusy] = useState(false);
   const actionBusyRef = useRef(false);
+  const mountedRef = useRef(true);
+  const currentWorkIdRef = useRef<string | null>(null);
 
   if (workId !== activeWorkId) {
     setActiveWorkId(workId);
@@ -63,137 +80,158 @@ export function WorkPage(): ReactElement {
     setCategoriesOpen(false);
     setEditOpen(false);
     setDeleteOpen(false);
+    setFileListResetKey((count) => count + 1);
   }
 
   const activeDetails =
     details ?? (removing && lastDetails?.work.id === workId ? lastDetails : null);
+
+  const isLoading = workId !== undefined && details === undefined && activeDetails === null;
+  const showSkeleton = useDelayedLoading(isLoading);
 
   const busy = actionBusy || removing;
 
   const activeFiles = activeDetails?.files;
   const currentWorkId = activeDetails?.work.id ?? null;
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    currentWorkIdRef.current = currentWorkId;
+  }, [currentWorkId]);
+
+  const bumpFileListReset = useCallback((originWorkId: string): void => {
+    if (mountedRef.current && currentWorkIdRef.current === originWorkId) {
+      setFileListResetKey((count) => count + 1);
+    }
+  }, []);
+
   const runAction = useCallback(
-    async (task: () => Promise<void>): Promise<void> => {
-      if (actionBusyRef.current || removing) return;
+    async (task: () => Promise<boolean>): Promise<boolean> => {
+      if (actionBusyRef.current || removing) return false;
       actionBusyRef.current = true;
       setActionBusy(true);
       try {
-        await task();
-      } catch {
-        toast.show({ message: WORK_LABELS.actionFailed });
+        return await task();
       } finally {
         actionBusyRef.current = false;
-        setActionBusy(false);
+        if (mountedRef.current) {
+          setActionBusy(false);
+        }
       }
     },
-    [removing, toast],
+    [removing],
   );
 
   const handleMarkRead = useCallback(
-    async (fileIds: string[]): Promise<void> => {
-      if (fileIds.length === 0) return;
-      await runAction(async () => {
-        await progressRepo.markRead(fileIds);
-      });
+    async (fileIds: string[]): Promise<boolean> => {
+      if (fileIds.length === 0 || currentWorkId === null) return false;
+      return runAction(() =>
+        markWorkFilesWithFeedback({ workId: currentWorkId, fileIds, markAsRead: true, toast }),
+      );
     },
-    [runAction],
+    [currentWorkId, runAction, toast],
   );
 
   const handleMarkUnread = useCallback(
-    async (fileIds: string[]): Promise<void> => {
-      if (fileIds.length === 0) return;
-      await runAction(async () => {
-        await progressRepo.markUnread(fileIds);
-      });
+    async (fileIds: string[]): Promise<boolean> => {
+      if (fileIds.length === 0 || currentWorkId === null) return false;
+      return runAction(() =>
+        markWorkFilesWithFeedback({ workId: currentWorkId, fileIds, markAsRead: false, toast }),
+      );
     },
-    [runAction],
+    [currentWorkId, runAction, toast],
   );
 
   const handleDeleteFiles = useCallback(
-    async (fileIds: string[]): Promise<void> => {
-      if (fileIds.length === 0 || !activeFiles) return;
+    async (fileIds: string[]): Promise<boolean> => {
+      if (fileIds.length === 0 || !activeFiles || currentWorkId === null) return false;
+      const originWorkId = currentWorkId;
       if (coversAllActiveFiles(activeFiles, fileIds)) {
-        if (actionBusyRef.current) return;
-        await runRemoval({
+        if (actionBusyRef.current) return false;
+        return runRemoval({
+          toastKey: workDeleteFilesToastKey(originWorkId),
+          errorMessage: FEEDBACK_LABELS.deleteFilesFailed,
           targetPath: ROUTES.library,
           toastMessage: WORK_LABELS.removed,
           action: () => workRepo.softDeleteFiles(fileIds),
         });
-        return;
       }
 
-      await runAction(async () => {
-        await workRepo.softDeleteFiles(fileIds);
-      });
+      return runAction(() =>
+        deleteWorkFilesWithFeedback({
+          workId: originWorkId,
+          fileIds,
+          toast,
+          onSuccess: () => bumpFileListReset(originWorkId),
+        }),
+      );
     },
-    [activeFiles, runAction, runRemoval],
+    [activeFiles, bumpFileListReset, currentWorkId, runAction, runRemoval, toast],
   );
 
   const handleMoveFiles = useCallback(
-    async (fileIds: string[], target: Work): Promise<void> => {
-      if (fileIds.length === 0 || !activeFiles || currentWorkId === null) return;
-      const emptiesWork = target.id !== currentWorkId && coversAllActiveFiles(activeFiles, fileIds);
+    async (fileIds: string[], target: Work): Promise<boolean> => {
+      if (fileIds.length === 0 || !activeFiles || currentWorkId === null) return false;
+      const originWorkId = currentWorkId;
+      const emptiesWork = target.id !== originWorkId && coversAllActiveFiles(activeFiles, fileIds);
       if (emptiesWork) {
-        if (actionBusyRef.current) return;
-        await runRemoval({
+        if (actionBusyRef.current) return false;
+        return runRemoval({
+          toastKey: workMoveFilesToastKey(originWorkId),
+          errorMessage: FEEDBACK_LABELS.moveFilesFailed,
           targetPath: workPath(target.id),
           toastMessage: WORK_LABELS.filesMoved(target.title),
           action: () => workRepo.moveFilesToWork(fileIds, target.id),
         });
-        return;
       }
 
-      await runAction(async () => {
-        const result = await workRepo.moveFilesToWork(fileIds, target.id);
-        if (result.emptiedWorkIds.includes(currentWorkId)) {
-          await navigate(workPath(target.id), { replace: true });
-          toast.show({ message: WORK_LABELS.filesMoved(target.title) });
-          return;
-        }
-        toast.show({
-          message: WORK_LABELS.filesMoved(target.title),
-          action: {
-            label: WORK_LABELS.open,
-            onClick: () => {
-              void navigate(workPath(target.id));
-            },
-          },
-        });
-      });
+      return runAction(() =>
+        moveWorkFilesWithFeedback({
+          workId: originWorkId,
+          fileIds,
+          target,
+          toast,
+          navigate,
+          isStillOnWork: () => mountedRef.current && currentWorkIdRef.current === originWorkId,
+          onSuccess: () => bumpFileListReset(originWorkId),
+        }),
+      );
     },
-    [activeFiles, currentWorkId, navigate, runAction, runRemoval, toast],
+    [activeFiles, bumpFileListReset, currentWorkId, navigate, runAction, runRemoval, toast],
   );
 
   const handleSplitFiles = useCallback(
-    async (fileIds: string[]): Promise<void> => {
-      if (fileIds.length === 0) return;
-      await runAction(async () => {
-        const { newWork } = await workRepo.splitFilesToNewWork(fileIds);
-        toast.show({
-          message: WORK_LABELS.newWorkCreated,
-          action: {
-            label: WORK_LABELS.open,
-            onClick: () => {
-              void navigate(workPath(newWork.id));
-            },
-          },
-        });
-      });
+    async (fileIds: string[]): Promise<boolean> => {
+      if (fileIds.length === 0 || currentWorkId === null) return false;
+      const originWorkId = currentWorkId;
+      return runAction(() =>
+        splitWorkFilesWithFeedback({
+          workId: originWorkId,
+          fileIds,
+          toast,
+          navigate,
+          onSuccess: () => bumpFileListReset(originWorkId),
+        }),
+      );
     },
-    [navigate, runAction, toast],
+    [bumpFileListReset, currentWorkId, navigate, runAction, toast],
   );
 
   const handleConfirmDeleteWork = useCallback(async (): Promise<void> => {
     if (currentWorkId === null || actionBusyRef.current) return;
-    const succeeded = await runRemoval({
+    await runRemoval({
+      toastKey: workDeleteToastKey(currentWorkId),
+      errorMessage: FEEDBACK_LABELS.deleteWorkFailed,
       targetPath: ROUTES.library,
       toastMessage: WORK_LABELS.removed,
       action: () => workRepo.softDeleteWork(currentWorkId),
     });
-    if (!succeeded) {
-      setDeleteOpen(false);
-    }
   }, [currentWorkId, runRemoval]);
 
   const settingsSections = useMemo<ReaderSettingsSection[]>(() => {
@@ -215,9 +253,13 @@ export function WorkPage(): ReactElement {
     };
   }, [activeDetails?.readerSettings]);
 
-  if (workId !== undefined && details === undefined && activeDetails === null) {
+  if (isLoading || showSkeleton) {
+    if (showSkeleton) {
+      return <WorkSkeleton />;
+    }
+
     return (
-      <section className={styles.page}>
+      <section className={styles.page} aria-busy="true">
         <h1 className="visually-hidden">Obra</h1>
       </section>
     );
@@ -276,6 +318,7 @@ export function WorkPage(): ReactElement {
             progress={progress}
             currentWorkId={work.id}
             busy={busy}
+            resetKey={fileListResetKey}
             onMarkRead={handleMarkRead}
             onMarkUnread={handleMarkUnread}
             onMove={handleMoveFiles}

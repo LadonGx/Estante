@@ -1,54 +1,213 @@
+/*
+ * The area scrolls when the toasts do not fit, and its empty space never takes clicks. The padding
+ * (undone by the negative margin) keeps the shadows from being clipped by the scroll box.
+ *
+ * `--toast-bottom`, `--toast-left` and `--toast-right` move the area away from fixed chrome.
+ */
 .viewport {
+  --toast-offset: var(--toast-bottom, calc(16px + env(safe-area-inset-bottom, 0px)));
   position: fixed;
-  right: 16px;
-  bottom: 16px;
+  right: var(--toast-right, calc(16px + env(safe-area-inset-right, 0px)));
+  bottom: var(--toast-offset);
   z-index: 60;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: min(380px, calc(100vw - 32px));
+  width: min(424px, calc(100vw - 8px));
+  max-height: calc(100vh - var(--toast-offset) - env(safe-area-inset-top, 0px));
+  max-height: calc(100dvh - var(--toast-offset) - env(safe-area-inset-top, 0px));
+  margin: 0 -12px -12px;
+  padding: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   pointer-events: none;
+}
+
+@media (max-width: 767px) {
+  .viewport {
+    --toast-offset: var(
+      --toast-bottom,
+      calc(var(--bottomnav-height) + env(safe-area-inset-bottom, 0px) + 12px)
+    );
+    left: var(--toast-left, calc(12px + env(safe-area-inset-left, 0px)));
+    right: var(--toast-right, calc(12px + env(safe-area-inset-right, 0px)));
+    width: auto;
+  }
+}
+
+/*
+ * Reader: above the bottom tools and progress chip (68px on desktop, 128px on phones), clear of the
+ * side tool rail on desktop and of the page slider on phones.
+ */
+:global(:root[data-toast-area='reader']) {
+  --toast-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  --toast-right: calc(82px + env(safe-area-inset-right, 0px));
+}
+
+@media (max-width: 767px) {
+  :global(:root[data-toast-area='reader']) {
+    --toast-bottom: calc(128px + env(safe-area-inset-bottom, 0px));
+    --toast-left: calc(28px + env(safe-area-inset-left, 0px));
+    --toast-right: calc(12px + env(safe-area-inset-right, 0px));
+  }
 }
 
 .toast {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  border-radius: var(--radius-md);
+  flex: none;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 8px 14px 16px;
   border: 1px solid var(--border);
-  background-color: var(--surface);
+  border-radius: 18px;
+  background-color: var(--elevated);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--reader-bg) 45%, transparent);
   color: var(--text);
   font-family: var(--font-ui);
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
   line-height: 1.4;
+  overflow-wrap: anywhere;
   pointer-events: auto;
+}
+
+/*
+ * With reduced motion, global.css gives every element a 0.01ms transition of `all`, so one that
+ * changes class shows its old values for a frame or two. The empty slot becomes a card by changing
+ * class, and the body and live region inside inherit from it (or swap classes): none may transition.
+ */
+.toast,
+.body,
+.body > div {
+  transition-property: none;
+}
+
+/* The empty live region waiting for the next toast: in the accessibility tree, not on screen. */
+.slot {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background-color: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  color: var(--accent-text);
+}
+
+.toast[data-tone='success'] .icon {
+  background-color: color-mix(in srgb, var(--success) 16%, var(--surface));
+  color: var(--success);
+}
+
+.toast[data-tone='error'] .icon {
+  background-color: color-mix(in srgb, var(--danger) 16%, var(--surface));
+  color: var(--danger);
+}
+
+@keyframes toast-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toast[data-tone='progress'] .icon svg {
+    animation: toast-spin 1s linear infinite;
+  }
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 5px;
+}
+
+/* The live region of a finished toast: its text and action, laid out as part of the body. */
+.content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: stretch;
+  gap: 6px;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .message {
   margin: 0;
+  font-weight: 700;
 }
 
-.action {
-  padding: 6px 10px;
+.description {
+  margin: 0;
+  color: var(--muted);
+}
+
+.bar {
+  align-self: stretch;
+}
+
+.bar > div {
+  height: 4px;
+  border: 0;
+  background-color: var(--border);
+}
+
+.action,
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
   border-radius: var(--radius-pill);
-  border: 1px solid transparent;
   background-color: transparent;
-  color: var(--accent);
   font-family: var(--font-ui);
-  font-size: 0.875rem;
-  font-weight: 600;
-  white-space: nowrap;
   cursor: pointer;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .action {
-    transition: background-color 140ms ease;
-  }
+/* 44px of target without the extra height in the card. */
+.action {
+  margin: -6px 0 -10px -12px;
+  padding: 0 12px;
+  color: var(--accent-text);
+  font-size: 0.9375rem;
+  font-weight: 700;
 }
 
-.action:hover {
-  background-color: var(--elevated);
+.close {
+  flex: none;
+  margin-top: -6px;
+  padding: 0;
+  color: var(--text);
+}
+
+.action:hover,
+.close:hover {
+  background-color: var(--surface);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .action,
+  .close {
+    transition: background-color 140ms ease;
+  }
 }

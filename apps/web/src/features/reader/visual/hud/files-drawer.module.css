@@ -88,8 +88,13 @@
 
 .completed:not(.current) .label,
 .completed:not(.current) .subtitle {
+  color: var(--dim);
+}
+
+/* `--dim` is for `--bg` and `--surface` only; the hover fill is close to `--elevated`. */
+.completed:not(.current):hover .label,
+.completed:not(.current):hover .subtitle {
   color: var(--muted);
-  opacity: 0.72;
 }
 
 .state {
@@ -128,7 +133,7 @@
 
 .progressText {
   color: var(--text);
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: 0.75rem;
   font-weight: 500;
   line-height: 1.2;

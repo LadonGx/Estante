@@ -1,7 +1,16 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import type { ReactElement } from 'react';
+import { ToastProvider } from '../../../ui';
 import { MemoryRouter, useLocation } from 'react-router';
 import { ZipReader } from '@zip.js/zip.js';
 import {
@@ -15,7 +24,12 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { workPath } from '../../../app/routes';
 import { mockViewport } from '../../../app/test-utils';
-import { EPUB_LABELS, READER_LABELS } from '../../../constants/labels';
+import {
+  EPUB_LABELS,
+  FEEDBACK_LABELS,
+  READER_ERROR_LABELS,
+  READER_LABELS,
+} from '../../../constants/labels';
 import { setFileStore } from '../../../data/file-store';
 import { MemoryFileStore } from '../../../data/file-store/memory-file-store';
 import { progressRepo, type ReaderSession } from '../../../data/repos';
@@ -23,6 +37,9 @@ import type { View } from '../../../vendor/foliate-js/view.js';
 import { EpubReader } from './epub-reader';
 import { createBookView } from './open-book';
 import { columnWidthPx } from './text-styles';
+
+/** The reader tells failures through toasts. */
+const render = (ui: ReactElement) => renderBare(ui, { wrapper: ToastProvider });
 
 const fonts = vi.hoisted(() => ({
   urls: {
@@ -361,7 +378,7 @@ describe('opening and restoring', () => {
     expect(fake.resolveNavigation).toHaveBeenCalledWith(CFI);
     expect(fake.init).toHaveBeenCalledTimes(1);
     expect(fake.init).toHaveBeenCalledWith({});
-    expect(screen.queryByText(READER_LABELS.cannotOpen)).not.toBeInTheDocument();
+    expect(screen.queryByText(READER_ERROR_LABELS.corruptTitle)).not.toBeInTheDocument();
   });
 
   it('opens at the start, with no error, when the CFI cannot even be parsed', async () => {
@@ -379,7 +396,7 @@ describe('opening and restoring', () => {
 
     expect(fake.init).toHaveBeenCalledTimes(1);
     expect(fake.init).toHaveBeenCalledWith({});
-    expect(screen.queryByText(READER_LABELS.cannotOpen)).not.toBeInTheDocument();
+    expect(screen.queryByText(READER_ERROR_LABELS.corruptTitle)).not.toBeInTheDocument();
     expect(screen.getByTestId('epub-hud-chips')).toBeInTheDocument();
   });
 
@@ -392,7 +409,7 @@ describe('opening and restoring', () => {
 
     expect(fake.init).toHaveBeenCalledTimes(1);
     expect(fake.init).toHaveBeenCalledWith({});
-    expect(screen.queryByText(READER_LABELS.cannotOpen)).not.toBeInTheDocument();
+    expect(screen.queryByText(READER_ERROR_LABELS.corruptTitle)).not.toBeInTheDocument();
     expect(screen.getByTestId('epub-hud-chips')).toBeInTheDocument();
   });
 
@@ -406,7 +423,7 @@ describe('opening and restoring', () => {
     expect(fake.init).toHaveBeenCalledWith({ lastLocation: CFI });
     expect(fake.goTo).toHaveBeenCalledWith(0);
     expect(warn).toHaveBeenCalled();
-    expect(screen.queryByText(READER_LABELS.cannotOpen)).not.toBeInTheDocument();
+    expect(screen.queryByText(READER_ERROR_LABELS.corruptTitle)).not.toBeInTheDocument();
     expect(screen.getByTestId('epub-hud-chips')).toBeInTheDocument();
   });
 
@@ -470,6 +487,70 @@ describe('opening and restoring', () => {
   });
 });
 
+describe('a section that does not open (spec 12)', () => {
+  interface OpenedBook {
+    sections: Array<{ load(): Promise<string | null>; linear?: string }>;
+    transformTarget: EventTarget;
+  }
+
+  /** Opens the book, then breaks the loading of its second section. */
+  async function openWithBrokenSection() {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // Two chapters.
+    const utils = await openReader(makeSession(), { blob: fixture('no-toc.epub') });
+    const [book] = fake.open.mock.calls[0] as unknown as [OpenedBook];
+    expect(book.sections).toHaveLength(2);
+    book.transformTarget.addEventListener('data', (event) => {
+      (event as CustomEvent<{ data: Promise<string> }>).detail.data = Promise.reject(
+        new Error('broken section'),
+      );
+    });
+    // The placeholder page: jsdom cannot make an object URL of its own Blob.
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:unavailable-page');
+    await act(async () => {
+      await book.sections[1]!.load();
+    });
+    relocate({ section: { current: 1 }, fraction: 0.5, cfi: 'epubcfi(/6/6!/4)' });
+    return { ...utils, book };
+  }
+
+  const title = READER_ERROR_LABELS.pageTitle(2);
+
+  it('keeps the reader open and does not save that position', async () => {
+    const { unmount } = await openWithBrokenSection();
+
+    expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+    expect(screen.getByTestId('epub-hud-chips')).toBeInTheDocument();
+    unmount();
+
+    const locators = recordSpy.mock.calls.map(([input]) => JSON.stringify(input));
+    expect(locators.filter((locator) => locator.includes('/6/6'))).toEqual([]);
+  });
+
+  it('goes to the end card on "Pular página" of the last section', async () => {
+    await openWithBrokenSection();
+    const hidden = chipsHidden();
+
+    fireEvent.click(screen.getByRole('button', { name: READER_ERROR_LABELS.skipPage }));
+
+    expect(screen.queryByRole('heading', { name: title })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: READER_LABELS.readNext })).toBeInTheDocument();
+    expect(chipsHidden()).toBe(hidden);
+  });
+
+  it('loads only that section again on "Tentar de novo": leaves it and comes back', async () => {
+    await openWithBrokenSection();
+    fake.renderer.goTo.mockClear();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+    });
+
+    expect(fake.renderer.goTo.mock.calls.map(([target]) => target.index)).toEqual([0, 1]);
+    expect(fake.open).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('error screens', () => {
   it('shows "missing" when the blob is not in the store (NotFoundError)', async () => {
     class MissingStore extends MemoryFileStore {
@@ -482,7 +563,7 @@ describe('error screens', () => {
 
     render(<Harness session={session} />);
 
-    expect(await screen.findByText(READER_LABELS.missingBlob)).toBeInTheDocument();
+    expect(await screen.findByText(READER_ERROR_LABELS.missingTitle)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: READER_LABELS.backToWork })).toHaveAttribute(
       'href',
       workPath(session.work.id),
@@ -490,21 +571,37 @@ describe('error screens', () => {
     expect(createBookView).not.toHaveBeenCalled();
   });
 
+  it('shows "missing" for a blob smaller than the recorded size', async () => {
+    const session = makeSession();
+    const blob = importFixture('book.epub');
+    session.file.sizeBytes = blob.size + 1;
+    await store.put(session.file.storageKey, blob);
+
+    render(<Harness session={session} />);
+
+    expect(await screen.findByText(READER_ERROR_LABELS.missingTitle)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: READER_ERROR_LABELS.reimport })).toBeInTheDocument();
+    expect(createBookView).not.toHaveBeenCalled();
+  });
+
   it('shows "cannot open" for any other store error', async () => {
     // The memory store throws a plain Error for a missing key.
     render(<Harness session={makeSession()} />);
 
-    expect(await screen.findByText(READER_LABELS.cannotOpen)).toBeInTheDocument();
-    expect(screen.queryByText(READER_LABELS.missingBlob)).not.toBeInTheDocument();
+    expect(await screen.findByText(READER_ERROR_LABELS.corruptTitle)).toBeInTheDocument();
+    expect(screen.queryByText(READER_ERROR_LABELS.missingTitle)).not.toBeInTheDocument();
   });
 
   it('shows "cannot open" for a broken EPUB and never creates the view', async () => {
     const session = makeSession();
-    await store.put(session.file.storageKey, new Blob(['this is not an epub']));
+    const broken = new Blob(['this is not an epub']);
+    // Complete on disk, only not an EPUB: a smaller blob would count as missing.
+    session.file.sizeBytes = broken.size;
+    await store.put(session.file.storageKey, broken);
 
     render(<Harness session={session} />);
 
-    expect(await screen.findByText(READER_LABELS.cannotOpen)).toBeInTheDocument();
+    expect(await screen.findByText(READER_ERROR_LABELS.corruptTitle)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: READER_LABELS.backToWork })).toHaveAttribute(
       'href',
       workPath(session.work.id),
@@ -521,7 +618,7 @@ describe('error screens', () => {
 
     render(<Harness session={session} />);
 
-    expect(await screen.findByText(READER_LABELS.cannotOpen)).toBeInTheDocument();
+    expect(await screen.findByText(READER_ERROR_LABELS.corruptTitle)).toBeInTheDocument();
     expect(error).toHaveBeenCalled();
     expect(fake.close).toHaveBeenCalled();
     expect(closeSpy).toHaveBeenCalledTimes(1);

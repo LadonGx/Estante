@@ -46,7 +46,8 @@ function makeFile(id: string, storageKey = STORAGE_KEY): WorkFile {
     fileName: 'book.pdf',
     format: 'pdf',
     originalFormat: 'pdf',
-    sizeBytes: 10,
+    // The size of the stored blob below: a smaller one counts as missing.
+    sizeBytes: 8,
     sourceSha256: 'a'.repeat(64),
     sha256: 'a'.repeat(64),
     storageKey,
@@ -141,6 +142,16 @@ describe('PDF_ASSET_URLS', () => {
 });
 
 describe('usePdfDocument', () => {
+  it('reports a blob smaller than the recorded size as missing, without opening it', async () => {
+    await seed();
+    const truncated = { ...FILE_A, sizeBytes: FILE_A.sizeBytes + 1 };
+
+    const view = renderHook(() => usePdfDocument(truncated, null));
+
+    await waitFor(() => expect(view.result.current.status).toBe('missing'));
+    expect(mocks.getDocument).not.toHaveBeenCalled();
+  });
+
   it('opens with the exact getDocument parameters (range transport, flags, local assets)', async () => {
     await seed();
     mockOpen(makePdf(3));

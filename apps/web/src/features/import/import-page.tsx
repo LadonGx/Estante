@@ -39,7 +39,7 @@ function toneForState(state: ImportState): PillTone {
     case 'saving':
       return 'accent';
     case 'error':
-      return 'warning';
+      return 'danger';
     case 'queued':
     case 'duplicate':
     case 'cancelled':

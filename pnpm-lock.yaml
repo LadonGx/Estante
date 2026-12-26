@@ -202,9 +202,6 @@ importers:
       '@estante/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@fontsource-variable/jetbrains-mono':
-        specifier: ^5.3.1
-        version: 5.3.1
       '@fontsource-variable/literata':
         specifier: ^5.3.1
         version: 5.3.1
@@ -904,9 +901,6 @@ packages:
     peerDependenciesMeta:
       '@noble/hashes':
         optional: true
-
-  '@fontsource-variable/jetbrains-mono@5.3.1':
-    resolution: {integrity: sha512-vMT6GZLekHGSS+WxmiIcIiA7rStudDPKVMNezDVonS/8cVB12vyF0bhGAHWWBJuTq4c8VYf36/N+eMLhlPsQBg==}
 
   '@fontsource-variable/literata@5.3.1':
     resolution: {integrity: sha512-7RoXGs8zRVm1XR8YIkRrc07hTm+63elDGzMLqBpxI4k99USlITpRBhAYUK7gpl/rNY1ZrMGAdHbi9yg7omPthA==}
@@ -4089,8 +4083,6 @@ snapshots:
       levn: 0.4.1
 
   '@exodus/bytes@1.16.0': {}
-
-  '@fontsource-variable/jetbrains-mono@5.3.1': {}
 
   '@fontsource-variable/literata@5.3.1': {}
 

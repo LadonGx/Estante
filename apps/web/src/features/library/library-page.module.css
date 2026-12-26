@@ -18,6 +18,6 @@
 }
 
 .dangerButton {
-  background-color: var(--warning);
-  color: var(--bg);
+  background-color: var(--danger-fill);
+  color: #ffffff;
 }

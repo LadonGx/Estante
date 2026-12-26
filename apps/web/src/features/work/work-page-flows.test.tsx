@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toSortTitle, type Work, type WorkFile } from '@estante/shared';
+import { FEEDBACK_LABELS, WORK_LABELS } from '../../constants/labels';
 import { mockViewport, renderApp } from '../../app/test-utils';
 import { initAppSettings } from '../../data/app-settings-init';
 import { resetDbForTests } from '../../data/db';
@@ -100,6 +101,7 @@ afterEach(() => {
   observer?.disconnect();
   observer = null;
   cleanup();
+  vi.restoreAllMocks();
   setFileStore(null);
   HTMLDialogElement.prototype.showModal = originalShowModal;
   HTMLDialogElement.prototype.close = originalClose;
@@ -161,5 +163,42 @@ describe('WorkPage flows through the real file list', () => {
     });
     expect(screen.getAllByRole('img', { name: 'Lido' })).toHaveLength(1);
     expect(notFoundSeen).toBe(false);
+  });
+
+  it('keeps the move dialog usable after a failure and retries moving all files without not-found flash', async () => {
+    const { work: source } = await seedWork('Obra Origem', ['Cap. 1']);
+    const { work: target } = await seedWork('Obra Destino', ['Cap. 2']);
+    const spy = vi.spyOn(workRepo, 'moveFilesToWork').mockRejectedValueOnce(new Error('tx failed'));
+
+    const router = await renderApp(`/obra/${source.id}`);
+    await screen.findByRole('heading', { level: 1, name: 'Obra Origem' });
+    watchForNotFound();
+
+    openRowMenuItem('Cap. 1', 'Mover para obra…');
+    const dialog = await screen.findByRole('dialog', { name: 'Mover para obra' });
+    fireEvent.click(await within(dialog).findByRole('radio', { name: /Obra Destino/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Mover' }));
+
+    expect(await screen.findByText(FEEDBACK_LABELS.moveFilesFailed)).toBeInTheDocument();
+    // Dialog remains open and usable alongside the error toast.
+    expect(screen.getByRole('dialog', { name: 'Mover para obra' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Mover' })).not.toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/obra/${target.id}`);
+    });
+    expect(router.state.historyAction).toBe('REPLACE');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Obra Destino' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(WORK_LABELS.filesMoved('Obra Destino'))).toBeInTheDocument();
+    expect(notFoundSeen).toBe(false);
+    expect(spy).toHaveBeenCalledTimes(2);
   });
 });

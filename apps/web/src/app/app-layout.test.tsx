@@ -143,4 +143,15 @@ describe('reader route', () => {
       '/',
     );
   });
+
+  it('sets data-toast-area="reader" on documentElement while mounted and removes it on unmount', async () => {
+    mockViewport(true);
+    const router = await renderApp('/ler/123');
+    expect(document.documentElement.dataset.toastArea).toBe('reader');
+
+    await act(async () => {
+      await router.navigate('/');
+    });
+    expect(document.documentElement.dataset.toastArea).toBeUndefined();
+  });
 });

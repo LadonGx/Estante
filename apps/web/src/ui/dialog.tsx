@@ -3,6 +3,7 @@ import type { KeyboardEvent, MouseEvent, ReactElement, ReactNode, SyntheticEvent
 import styles from './dialog.module.css';
 import { IconButton } from './icon-button';
 import { IconClose } from './icons';
+import { registerModalDialog } from './modal-stack';
 
 export interface DialogProps {
   open: boolean;
@@ -28,8 +29,11 @@ export function Dialog({ open, onClose, title, children, footer }: DialogProps):
     if (!dialog.open) {
       dialog.showModal();
     }
+    const unregister = registerModalDialog(dialog);
 
     return () => {
+      // First, so the toasts leave the dialog before it closes.
+      unregister();
       if (dialog.open) {
         dialog.close();
       }

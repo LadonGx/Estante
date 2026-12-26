@@ -1,15 +1,23 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toSortTitle, type Work, type WorkKind } from '@estante/shared';
+import { FEEDBACK_LABELS, LOADING_LABELS, MOVE_LABELS } from '../../constants/labels';
 import { resetDbForTests } from '../../data/db';
 import { workRepo } from '../../data/repos';
 import { workInput } from '../../data/repos/test-fixtures';
+import { ToastProvider } from '../../ui';
 import { MoveToWorkDialog } from './move-to-work-dialog';
 
 const originalShowModal = HTMLDialogElement.prototype.showModal;
 const originalClose = HTMLDialogElement.prototype.close;
 
+function renderWithToast(ui: ReactElement): ReturnType<typeof render> {
+  return render(<ToastProvider>{ui}</ToastProvider>);
+}
+
 beforeEach(async () => {
+  vi.useRealTimers();
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
     this.setAttribute('open', '');
   };
@@ -20,6 +28,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.restoreAllMocks();
   HTMLDialogElement.prototype.showModal = originalShowModal;
@@ -46,7 +55,7 @@ describe('MoveToWorkDialog', () => {
     const onConfirm = vi.fn();
     const onClose = vi.fn();
 
-    render(
+    renderWithToast(
       <MoveToWorkDialog open currentWorkId={current.id} onClose={onClose} onConfirm={onConfirm} />,
     );
 
@@ -106,7 +115,7 @@ describe('MoveToWorkDialog', () => {
       onConfirm: vi.fn(),
     };
 
-    const { rerender } = render(<MoveToWorkDialog open {...props} />);
+    const { rerender } = renderWithToast(<MoveToWorkDialog open {...props} />);
 
     const group = await screen.findByRole('radiogroup', { name: 'Mover para obra' });
     expect(within(group).getAllByRole('radio')).toHaveLength(1);
@@ -117,10 +126,18 @@ describe('MoveToWorkDialog', () => {
     expect(screen.queryByText('Criada Depois')).not.toBeInTheDocument();
     expect(listSpy).toHaveBeenCalledTimes(1);
 
-    rerender(<MoveToWorkDialog open={false} {...props} />);
+    rerender(
+      <ToastProvider>
+        <MoveToWorkDialog open={false} {...props} />
+      </ToastProvider>,
+    );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    rerender(<MoveToWorkDialog open {...props} />);
+    rerender(
+      <ToastProvider>
+        <MoveToWorkDialog open {...props} />
+      </ToastProvider>,
+    );
     await screen.findByText('Criada Depois');
     expect(listSpy).toHaveBeenCalledTimes(2);
     expect(screen.getAllByRole('radio')).toHaveLength(2);
@@ -130,7 +147,7 @@ describe('MoveToWorkDialog', () => {
     const current = await seedWork('Obra Atual');
     const onClose = vi.fn();
 
-    render(
+    renderWithToast(
       <MoveToWorkDialog open currentWorkId={current.id} onClose={onClose} onConfirm={vi.fn()} />,
     );
 
@@ -149,7 +166,7 @@ describe('MoveToWorkDialog', () => {
     await seedWork('Beta', 'comic');
     await seedWork('Gama', 'manga');
 
-    render(
+    renderWithToast(
       <MoveToWorkDialog open currentWorkId={current.id} onClose={vi.fn()} onConfirm={vi.fn()} />,
     );
 
@@ -184,7 +201,7 @@ describe('MoveToWorkDialog', () => {
     await seedWork('Alfa', 'book');
     await seedWork('Beta', 'comic');
 
-    render(
+    renderWithToast(
       <MoveToWorkDialog open currentWorkId={current.id} onClose={vi.fn()} onConfirm={vi.fn()} />,
     );
 
@@ -202,20 +219,154 @@ describe('MoveToWorkDialog', () => {
     expect(screen.getByRole('button', { name: 'Mover' })).toBeEnabled();
   });
 
-  it('disables footer actions while the parent resolves the confirm', async () => {
+  it('marks Mover as busy without disabling it and ignores repeated clicks while confirming', async () => {
     const current = await seedWork('Obra Atual');
     await seedWork('Alfa', 'book');
+    const onConfirm = vi.fn();
 
-    render(
-      <MoveToWorkDialog open currentWorkId={current.id} onClose={vi.fn()} onConfirm={vi.fn()} />,
+    renderWithToast(
+      <MoveToWorkDialog open currentWorkId={current.id} onClose={vi.fn()} onConfirm={onConfirm} />,
     );
 
     await screen.findByRole('radiogroup', { name: 'Mover para obra' });
     fireEvent.click(screen.getByRole('radio', { name: /Alfa/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Mover' }));
+    const moveButton = screen.getByRole('button', { name: 'Mover' });
+    fireEvent.click(moveButton);
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Mover' })).toBeDisabled());
+    await waitFor(() => expect(moveButton).toHaveAttribute('aria-busy', 'true'));
+    expect(moveButton).not.toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
     expect(screen.getByRole('searchbox', { name: 'Buscar obra' })).toBeDisabled();
+
+    fireEvent.click(moveButton);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the search box usable at once, shows no skeleton at 100 ms, and shows skeleton past 200 ms', async () => {
+    const current = await seedWork('Obra Atual');
+    const target = await seedWork('Alvorada', 'book');
+
+    let resolveList: ((works: Work[]) => void) | null = null;
+    vi.spyOn(workRepo, 'list').mockImplementation(
+      () =>
+        new Promise<Work[]>((resolve) => {
+          resolveList = resolve;
+        }),
+    );
+
+    vi.useFakeTimers();
+    renderWithToast(
+      <MoveToWorkDialog open currentWorkId={current.id} onClose={vi.fn()} onConfirm={vi.fn()} />,
+    );
+
+    const search = screen.getByRole('searchbox', { name: MOVE_LABELS.search });
+    expect(search).toBeEnabled();
+    fireEvent.change(search, { target: { value: 'alvor' } });
+    expect(search).toHaveValue('alvor');
+
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(800);
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(LOADING_LABELS.works);
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveList?.([current, target]);
+      await Promise.resolve();
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+
+    expect(screen.getByRole('radio', { name: /Alvorada/ })).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('does not flash a skeleton when loading finishes within 100 ms', async () => {
+    const current = await seedWork('Obra Atual');
+    const target = await seedWork('Alvorada', 'book');
+
+    let resolveList: ((works: Work[]) => void) | null = null;
+    vi.spyOn(workRepo, 'list').mockImplementation(
+      () =>
+        new Promise<Work[]>((resolve) => {
+          resolveList = resolve;
+        }),
+    );
+
+    vi.useFakeTimers();
+    renderWithToast(
+      <MoveToWorkDialog open currentWorkId={current.id} onClose={vi.fn()} onConfirm={vi.fn()} />,
+    );
+
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveList?.([current, target]);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('radio', { name: /Alvorada/ })).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('shows loadWorksFailed with retry instead of the empty message when workRepo.list rejects', async () => {
+    const current = await seedWork('Obra Atual');
+    await seedWork('Alvorada', 'book');
+    const listSpy = vi.spyOn(workRepo, 'list').mockRejectedValueOnce(new Error('idb failed'));
+
+    renderWithToast(
+      <MoveToWorkDialog open currentWorkId={current.id} onClose={vi.fn()} onConfirm={vi.fn()} />,
+    );
+
+    expect(await screen.findByText(FEEDBACK_LABELS.loadWorksFailed)).toBeInTheDocument();
+    expect(screen.queryByText(MOVE_LABELS.empty)).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+
+    expect(await screen.findByRole('radio', { name: /Alvorada/ })).toBeInTheDocument();
+    expect(screen.queryByText(FEEDBACK_LABELS.loadWorksFailed)).not.toBeInTheDocument();
+    expect(listSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries workRepo.list safely even after the dialog closes', async () => {
+    const current = await seedWork('Obra Atual');
+    await seedWork('Alvorada', 'book');
+    const listSpy = vi.spyOn(workRepo, 'list').mockRejectedValueOnce(new Error('idb failed'));
+
+    const { rerender } = renderWithToast(
+      <MoveToWorkDialog open currentWorkId={current.id} onClose={vi.fn()} onConfirm={vi.fn()} />,
+    );
+
+    expect(await screen.findByText(FEEDBACK_LABELS.loadWorksFailed)).toBeInTheDocument();
+
+    rerender(
+      <ToastProvider>
+        <div>Outra tela</div>
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+
+    await waitFor(() => {
+      expect(screen.queryByText(FEEDBACK_LABELS.loadWorksFailed)).not.toBeInTheDocument();
+    });
+    expect(listSpy).toHaveBeenCalledTimes(2);
   });
 });

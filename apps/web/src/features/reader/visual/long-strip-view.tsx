@@ -8,7 +8,10 @@ import {
 } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode, Ref } from 'react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
-import { READER_LABELS } from '../../../constants/labels';
+import { LOADING_LABELS, READER_LABELS } from '../../../constants/labels';
+import { Skeleton, useDelayedLoading } from '../../../ui';
+import { PageFailed } from '../reader-error';
+import { useReaderSettled } from '../reader-shell';
 import {
   FALLBACK_VIEWPORT_HEIGHT,
   FALLBACK_VIEWPORT_WIDTH,
@@ -72,6 +75,7 @@ interface LongStripPageItemProps {
   estimatedHeight: number;
   offsetY: number;
   measureElement: (node: HTMLDivElement | null) => void;
+  onSkip(pageIndex: number): void;
 }
 
 function LongStripPageItem({
@@ -81,14 +85,20 @@ function LongStripPageItem({
   estimatedHeight,
   offsetY,
   measureElement,
+  onSkip,
 }: LongStripPageItemProps): ReactElement {
-  const { url, failed } = usePageImage(source, pageIndex, true);
+  const [attempt, setAttempt] = useState(0);
+  const { url, failed } = usePageImage(source, pageIndex, true, attempt);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const [errorUrl, setErrorUrl] = useState<string | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
 
   const isFailed = failed || (url !== null && errorUrl === url);
-  const isLoaded = url !== null && !isFailed && loadedUrl === url;
+  const imageReady = url !== null && !isFailed && loadedUrl === url;
+  const placeholder = useDelayedLoading(!imageReady && !isFailed) && !isFailed;
+  // The page takes its real height only once the placeholder is allowed to leave.
+  const isLoaded = imageReady && !placeholder;
+  useReaderSettled(url !== null || isFailed);
 
   const setWrapperRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -114,9 +124,21 @@ function LongStripPageItem({
         transform: `translateY(${offsetY}px)`,
         height: isLoaded ? undefined : `${estimatedHeight}px`,
       }}
+      aria-busy={placeholder || undefined}
     >
+      {placeholder ? (
+        <>
+          <span className="visually-hidden">{LOADING_LABELS.page(pageIndex + 1)}</span>
+          <Skeleton className={styles.pagePlaceholder} radius={0} />
+        </>
+      ) : null}
       {isFailed ? (
-        <div className={styles.pageFailed}>{READER_LABELS.pageFailed}</div>
+        <PageFailed
+          className={styles.pageFailed}
+          pageNumber={pageIndex + 1}
+          onRetry={() => setAttempt((current) => current + 1)}
+          onSkip={() => onSkip(pageIndex)}
+        />
       ) : url !== null ? (
         <img
           src={url}
@@ -282,6 +304,15 @@ export function LongStripView({
 
   useImperativeHandle(ref, () => ({ scrollToPage }), [scrollToPage]);
 
+  const endCardRef = useRef<HTMLDivElement | null>(null);
+  const skipPage = useCallback(
+    (pageIndex: number) => {
+      if (pageIndex + 1 < total) scrollToPage(pageIndex + 1);
+      else endCardRef.current?.scrollIntoView?.({ block: 'start' });
+    },
+    [total, scrollToPage],
+  );
+
   useEffect(() => {
     let rafId: number | null = null;
 
@@ -403,12 +434,17 @@ export function LongStripView({
                 estimatedHeight={virtualItem.size}
                 offsetY={offsetY}
                 measureElement={virtualizer.measureElement}
+                onSkip={skipPage}
               />
             );
           })}
         </div>
       </div>
-      {endCard ? <div className={styles.endCard}>{endCard}</div> : null}
+      {endCard ? (
+        <div ref={endCardRef} className={styles.endCard}>
+          {endCard}
+        </div>
+      ) : null}
     </div>
   );
 }

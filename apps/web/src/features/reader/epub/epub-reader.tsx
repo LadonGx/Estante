@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, ReactElement } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { DEFAULT_READER_SETTINGS, type ReaderSettings } from '@estante/shared';
 import { workPath } from '../../../app/routes';
-import { EPUB_LABELS, READER_LABELS } from '../../../constants/labels';
+import { EPUB_LABELS } from '../../../constants/labels';
 import { getFileStore } from '../../../data/file-store';
 import type { ReaderSession } from '../../../data/repos';
 import type { EPUB } from '../../../vendor/foliate-js/epub.js';
@@ -13,15 +13,18 @@ import type {
   FoliateRelocateDetail,
   View,
 } from '../../../vendor/foliate-js/view.js';
-import { EmptyState, IconBook } from '../../../ui';
-import buttonStyles from '../../../ui/button.module.css';
+import { MissingFileScreen } from '../missing-file-screen';
+import { backdropOf } from '../reader-backdrop';
+import { PageFailed, ReaderErrorScreen, RetryActions } from '../reader-error';
 import type { ReaderEngineProps } from '../reader-route';
+import { useReaderSettled, useReaderShell } from '../reader-shell';
 import { EndOfFileCard } from '../visual/end-of-file-card';
 import { loadBookFonts, measureChWidthPx } from './book-fonts';
 import { EpubHud } from './hud/epub-hud';
 import { ExternalLinkDialog } from './hud/external-link-dialog';
 import { mapEpubKey, mapEpubTap, shouldIgnoreBookClick, tapPosition } from './input-handler';
 import { createBookView, openEpub, type OpenedEpub } from './open-book';
+import { adjacentSection, guardSections, type SectionGuard } from './section-guard';
 import { BOOK_THEMES, columnWidthPx, textSettingsToCss } from './text-styles';
 import type { BookFontUrls, EpubAction, EpubPanel, EpubStatus, EpubTocItem } from './types';
 import { isAtBookEnd, lastLinearIndex, useEpubProgress, type EndProbe } from './use-epub-progress';
@@ -146,7 +149,12 @@ function resolvesToSection(view: View, book: EPUB, cfi: string): boolean {
  * Opens at the saved position, or at the start: no saved position, a CFI that does not resolve,
  * or a restore that throws. Never an error screen.
  */
-async function openAtSavedPosition(view: View, book: EPUB, cfi: string | null): Promise<void> {
+async function openAtSavedPosition(
+  view: View,
+  book: EPUB,
+  cfi: string | null,
+  failed: ReadonlySet<number>,
+): Promise<void> {
   if (cfi === null || !resolvesToSection(view, book, cfi)) {
     await view.init({});
     return;
@@ -155,12 +163,16 @@ async function openAtSavedPosition(view: View, book: EPUB, cfi: string | null): 
     await view.init({ lastLocation: cfi });
   } catch (error) {
     console.warn('Could not restore the reading position', error);
+    // The position cannot be found in a section that did not load: stay on that section.
+    const saved = view.resolveNavigation(cfi)?.index;
     // The failed restore may have left a section on screen: go to the first one explicitly.
     await view.goTo(
-      Math.max(
-        0,
-        book.sections.findIndex((section) => section.linear !== 'no'),
-      ),
+      saved !== undefined && failed.has(saved)
+        ? saved
+        : Math.max(
+            0,
+            book.sections.findIndex((section) => section.linear !== 'no'),
+          ),
     );
   }
 }
@@ -186,29 +198,11 @@ function goToEdge(engine: Engine, edge: 'first' | 'last'): Promise<unknown> | un
   return view.goTo(Math.max(0, index));
 }
 
-function ErrorScreen({ message, workId }: { message: string; workId: string }): ReactElement {
-  return (
-    <div className={styles.errorRoot}>
-      <EmptyState
-        icon={<IconBook size={28} />}
-        title={message}
-        action={
-          <Link
-            to={workPath(workId)}
-            className={`${buttonStyles.button} ${buttonStyles.primary} ${buttonStyles.md}`}
-          >
-            {READER_LABELS.backToWork}
-          </Link>
-        }
-      />
-    </div>
-  );
-}
-
 export function EpubReader({ session }: ReaderEngineProps): ReactElement {
   const navigate = useNavigate();
   const workId = session.work.id;
-  const { storageKey } = session.file;
+  const { storageKey, sizeBytes } = session.file;
+  const { retry } = useReaderShell();
   const { theme, font, fontSize, columnWidthCh } = (
     session.readerSettings ?? DEFAULT_READER_SETTINGS
   ).text;
@@ -233,6 +227,11 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
   const stageRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<Engine | null>(null);
   const sectionIndexRef = useRef<number | null>(null);
+  // The section on screen that did not load; `null` when what is on screen is fine.
+  const [failedSection, setFailedSection] = useState<number | null>(null);
+  const lastCfiRef = useRef<string | null>(initialCfi);
+  const retryingRef = useRef(false);
+  useReaderSettled(status !== 'loading');
 
   const getEndProbe = useCallback((): EndProbe | null => {
     const engine = engineRef.current;
@@ -372,6 +371,7 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
     let cancelled = false;
     let opened: OpenedEpub | null = null;
     let view: View | null = null;
+    let guard: SectionGuard | null = null;
     // The documents of the book sections that carry our key/click listeners.
     const attached = new Map<Document, () => void>();
 
@@ -396,6 +396,7 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
         void opened.close();
         opened = null;
       }
+      guard?.release();
     };
 
     /** An unmount while an `await` was pending: release what was created in the meantime. */
@@ -434,6 +435,12 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
       const probe = getEndProbe();
       if (!probe || !isAtBookEnd(probe, sectionIndex)) setEndCardOpen(false);
 
+      const failed = sectionIndex !== null && guard?.failed.has(sectionIndex) === true;
+      setFailedSection(failed ? sectionIndex : null);
+      // A section that did not open is not where the reader is, nor is the neighbor a retry passes
+      // through: the saved position stays.
+      if (failed || retryingRef.current) return;
+      if (detail.cfi) lastCfiRef.current = detail.cfi;
       reportRef.current({ cfi: detail.cfi, fraction: detail.fraction, sectionIndex });
     };
 
@@ -453,12 +460,18 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
         return;
       }
       if (cancelled) return;
+      // A write cut in the middle: the file counts as missing, so it can be imported again.
+      if (blob.size < sizeBytes) {
+        setStatus('missing');
+        return;
+      }
 
       try {
         // `openEpub` installs the security hooks: they exist before any section is loaded.
         opened = await openEpub(blob);
         if (abandoned()) return;
         const { book } = opened;
+        guard = guardSections(book);
 
         const fonts = await loadBookFonts().catch((error: unknown) => {
           console.warn('Could not load the book fonts', error);
@@ -485,7 +498,7 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
         // Before the first section loads: the paginator applies its styles to every section.
         applyTextSettings(engine, textRef.current);
 
-        await openAtSavedPosition(element, book, initialCfi);
+        await openAtSavedPosition(element, book, initialCfi, guard.failed);
         if (abandoned()) return;
         setStatus('ready');
       } catch (error) {
@@ -502,7 +515,7 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
       cancelled = true;
       teardown();
     };
-  }, [storageKey, initialCfi, getEndProbe]);
+  }, [storageKey, sizeBytes, initialCfi, getEndProbe]);
 
   // Theme, font, size and column width apply live, without reopening the book.
   useEffect(() => {
@@ -532,11 +545,51 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
     setPendingHref(null);
   };
 
-  if (status === 'missing' || status === 'corrupt') {
+  /** Loads only the failed section again. */
+  const retrySection = async (index: number): Promise<void> => {
+    const engine = engineRef.current;
+    if (!engine || retryingRef.current) return;
+    const { view, book } = engine;
+    const { renderer } = view;
+    // The paginator only reloads a section it has left.
+    const other =
+      adjacentSection(book.sections, index, -1) ?? adjacentSection(book.sections, index, 1);
+    // Fixed layout keeps whole spreads, and a book of one section has nowhere to go: reopen.
+    if (view.isFixedLayout || other === null || !renderer.goTo) {
+      retry();
+      return;
+    }
+
+    const cfi = lastCfiRef.current;
+    const saved = cfi === null ? null : view.resolveNavigation(cfi);
+    retryingRef.current = true;
+    try {
+      await renderer.goTo({ index: other });
+    } finally {
+      retryingRef.current = false;
+    }
+    await renderer.goTo(saved && saved.index === index ? saved : { index, anchor: () => 0 });
+  };
+
+  const skipSection = (index: number): void => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const { view, book } = engine;
+    const next = adjacentSection(book.sections, index, 1);
+    if (next === null) setEndCardOpen(true);
+    // The next section of a fixed layout may share the spread: turn the page instead.
+    else fire(view.isFixedLayout ? view.next() : view.goTo(next));
+  };
+
+  if (status === 'missing') {
+    return <MissingFileScreen file={session.file} workId={workId} {...backdropOf(session)} />;
+  }
+  if (status === 'corrupt') {
     return (
-      <ErrorScreen
-        message={status === 'missing' ? READER_LABELS.missingBlob : READER_LABELS.cannotOpen}
-        workId={workId}
+      <ReaderErrorScreen
+        kind="corrupt"
+        actions={<RetryActions workId={workId} onRetry={retry} />}
+        {...backdropOf(session)}
       />
     );
   }
@@ -557,6 +610,20 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
         aria-label={EPUB_LABELS.book}
         onClick={handleStageClick}
       />
+
+      {ready && failedSection !== null && !endCardOpen ? (
+        <div
+          className={styles.sectionFailed}
+          data-theme={backdropOf(session).theme}
+          style={{ backgroundColor: BOOK_THEMES[theme].background }}
+        >
+          <PageFailed
+            pageNumber={failedSection + 1}
+            onRetry={() => fire(retrySection(failedSection))}
+            onSkip={() => skipSection(failedSection)}
+          />
+        </div>
+      ) : null}
 
       {ready && endCardOpen ? (
         <div className={styles.endOverlay}>

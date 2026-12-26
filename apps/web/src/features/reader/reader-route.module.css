@@ -8,12 +8,6 @@
   color: var(--text);
 }
 
-.loading {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.9375rem;
-}
-
 .linkButton {
   display: inline-flex;
   align-items: center;
@@ -22,7 +16,7 @@
   padding: 0 18px;
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  background-color: var(--accent);
+  background-color: var(--fill);
   color: #ffffff;
   font-size: 0.9375rem;
   font-weight: 600;

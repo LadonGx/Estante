@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { DEFAULT_READER_SETTINGS, effectiveDirection } from '@estante/shared';
 import { workPath } from '../../../app/routes';
-import { READER_LABELS } from '../../../constants/labels';
 import type { ReaderSession } from '../../../data/repos';
-import { EmptyState, IconBook } from '../../../ui';
-import buttonStyles from '../../../ui/button.module.css';
+import { MissingFileScreen } from '../missing-file-screen';
+import { backdropOf } from '../reader-backdrop';
+import { ReaderErrorScreen, RetryActions } from '../reader-error';
 import type { ReaderEngineProps } from '../reader-route';
+import { useReaderSettled, useReaderShell } from '../reader-shell';
 import { EndOfFileCard } from './end-of-file-card';
 import { ReaderHud } from './hud/reader-hud';
 import { mapKey } from './input-map';
@@ -71,33 +72,6 @@ function toggleDocumentFullscreen(): void {
       // Not allowed right now: the reader just stays as it is.
     }
   })();
-}
-
-function ErrorScreen({
-  message,
-  workId,
-  background,
-}: {
-  message: string;
-  workId: string;
-  background: ReaderBackground;
-}): ReactElement {
-  return (
-    <div className={`${rootClassName(background)} ${styles.centered}`} data-background={background}>
-      <EmptyState
-        icon={<IconBook size={28} />}
-        title={message}
-        action={
-          <Link
-            to={workPath(workId)}
-            className={`${buttonStyles.button} ${buttonStyles.primary} ${buttonStyles.md}`}
-          >
-            {READER_LABELS.backToWork}
-          </Link>
-        }
-      />
-    </div>
-  );
 }
 
 interface ReadyReaderProps {
@@ -272,6 +246,9 @@ export function VisualReader({ session }: ReaderEngineProps): ReactElement {
   const cbz = useCbzDocument(session.file);
   const settings: VisualSettings = session.readerSettings?.visual ?? DEFAULT_READER_SETTINGS.visual;
   const direction = effectiveDirection(session.readerSettings, session.work.kind);
+  const { retry } = useReaderShell();
+  // A ready document is still waiting for its first page: the views report that one.
+  useReaderSettled(cbz.status !== 'loading' && cbz.status !== 'ready');
 
   if (cbz.status === 'loading') {
     // A quiet stage: no spinner, the page is about to appear.
@@ -296,11 +273,17 @@ export function VisualReader({ session }: ReaderEngineProps): ReactElement {
     );
   }
 
+  if (cbz.status === 'missing') {
+    return (
+      <MissingFileScreen file={session.file} workId={session.work.id} {...backdropOf(session)} />
+    );
+  }
+
   return (
-    <ErrorScreen
-      message={cbz.status === 'missing' ? READER_LABELS.missingBlob : READER_LABELS.cannotOpen}
-      workId={session.work.id}
-      background={settings.background}
+    <ReaderErrorScreen
+      kind="corrupt"
+      actions={<RetryActions workId={session.work.id} onRetry={retry} />}
+      {...backdropOf(session)}
     />
   );
 }

@@ -181,8 +181,8 @@
 }
 
 .switch:checked {
-  border-color: var(--accent);
-  background-color: var(--accent);
+  border-color: var(--fill);
+  background-color: var(--fill);
 }
 
 .switch:checked::before {
@@ -202,10 +202,10 @@
   line-height: 1.4;
 }
 
-/* Sizes read as data: mono with tabular figures. */
+/* Sizes read as data: tabular figures. */
 .usageValue {
   color: var(--text);
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: 0.9375rem;
   font-variant-numeric: tabular-nums;
 }

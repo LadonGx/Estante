@@ -27,6 +27,8 @@ export function PwaUpdatePrompt(): null {
     if (announcedRef.current) return;
     announcedRef.current = true;
     toast.show({
+      key: 'app-update',
+      tone: 'info',
       message: PWA_LABELS.updateAvailable,
       durationMs: 0,
       action: {

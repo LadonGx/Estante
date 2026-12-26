@@ -1,14 +1,15 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, ReactElement } from 'react';
 import type { Category } from '@estante/shared';
 import { CATEGORY_LABELS, CONFIRM_LABELS } from '../../constants/labels';
+import { CategoryNameError, validateCategoryName, type CategoryNameReason } from '../../data/repos';
+import { Button, Dialog, useToast } from '../../ui';
 import {
-  CategoryNameError,
-  categoryRepo,
-  validateCategoryName,
-  type CategoryNameReason,
-} from '../../data/repos';
-import { Button, Dialog } from '../../ui';
+  manageCategoryActionKey,
+  runManageCategoryAction,
+  type ManageCategoryAction,
+  type ManageCategoryHooks,
+} from './categories-feedback';
 import styles from './manage-categories-dialog.module.css';
 
 export interface ManageCategoriesDialogProps {
@@ -22,6 +23,7 @@ interface ManageCategoriesBodyProps {
 }
 
 function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactElement {
+  const toast = useToast();
   const createErrorId = useId();
   const renameErrorId = useId();
 
@@ -31,16 +33,55 @@ function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactE
   const [editingName, setEditingName] = useState('');
   const [renameError, setRenameError] = useState<CategoryNameReason | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const editingIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    editingIdRef.current = editingId;
+  }, [editingId]);
 
   const deletingCategory =
     confirmDeleteId !== null
       ? (categories.find((category) => category.id === confirmDeleteId) ?? null)
       : null;
+  const createKey = manageCategoryActionKey({ kind: 'create' });
+  const reorderKey = manageCategoryActionKey({ kind: 'reorder' });
+  const isCreating = busyKey === createKey;
 
-  async function handleCreate(event: FormEvent<HTMLFormElement>): Promise<void> {
+  function feedbackHooks(
+    handleSuccess: (action: ManageCategoryAction) => void,
+    handleNameError: (action: ManageCategoryAction, error: CategoryNameError) => void,
+  ): ManageCategoryHooks {
+    return {
+      onStart: (key) => {
+        if (mountedRef.current) setBusyKey(key);
+      },
+      onSuccess: (action) => {
+        if (!mountedRef.current) return;
+        handleSuccess(action);
+      },
+      onNameError: (action, error) => {
+        if (!mountedRef.current) return;
+        handleNameError(action, error);
+      },
+      onFinally: (key) => {
+        if (!mountedRef.current) return;
+        setBusyKey((prev) => (prev === key ? null : prev));
+      },
+    };
+  }
+
+  function handleCreate(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    if (busy) return;
+    if (busyKey !== null) return;
 
     const reason = validateCategoryName(newName, [...categories]);
     if (reason !== null) {
@@ -48,20 +89,20 @@ function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactE
       return;
     }
 
-    setBusy(true);
-    try {
-      await categoryRepo.create(newName);
-      setNewName('');
-      setCreateError(null);
-    } catch (error: unknown) {
-      if (error instanceof CategoryNameError) {
-        setCreateError(error.reason);
-      } else {
-        throw error;
-      }
-    } finally {
-      setBusy(false);
-    }
+    const action: ManageCategoryAction = { kind: 'create', name: newName };
+    runManageCategoryAction(
+      action,
+      toast,
+      feedbackHooks(
+        () => {
+          setNewName((prev) => (prev === action.name ? '' : prev));
+          setCreateError(null);
+        },
+        (_action, error) => {
+          setCreateError(error.reason);
+        },
+      ),
+    );
   }
 
   function startEdit(category: Category): void {
@@ -77,8 +118,8 @@ function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactE
     setRenameError(null);
   }
 
-  async function submitRename(categoryId: string): Promise<void> {
-    if (busy) return;
+  function submitRename(categoryId: string): void {
+    if (busyKey !== null) return;
 
     const reason = validateCategoryName(editingName, [...categories], categoryId);
     if (reason !== null) {
@@ -86,30 +127,34 @@ function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactE
       return;
     }
 
-    setBusy(true);
-    try {
-      await categoryRepo.rename(categoryId, editingName);
-      cancelEdit();
-    } catch (error: unknown) {
-      if (error instanceof CategoryNameError) {
-        setRenameError(error.reason);
-      } else {
-        throw error;
-      }
-    } finally {
-      setBusy(false);
-    }
+    const action: ManageCategoryAction = { kind: 'rename', categoryId, name: editingName };
+    runManageCategoryAction(
+      action,
+      toast,
+      feedbackHooks(
+        () => {
+          if (editingIdRef.current === categoryId) {
+            cancelEdit();
+          }
+        },
+        (_action, error) => {
+          if (editingIdRef.current === categoryId) {
+            setRenameError(error.reason);
+          }
+        },
+      ),
+    );
   }
 
   function handleRenameSubmit(event: FormEvent<HTMLFormElement>, categoryId: string): void {
     event.preventDefault();
-    void submitRename(categoryId);
+    submitRename(categoryId);
   }
 
   function handleRenameKeyDown(event: KeyboardEvent<HTMLInputElement>, categoryId: string): void {
     if (event.key === 'Enter') {
       event.preventDefault();
-      void submitRename(categoryId);
+      submitRename(categoryId);
       return;
     }
     if (event.key === 'Escape') {
@@ -119,19 +164,21 @@ function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactE
     }
   }
 
-  async function handleMove(fromIndex: number, toIndex: number): Promise<void> {
-    if (busy || toIndex < 0 || toIndex >= categories.length) return;
+  function handleMove(fromIndex: number, toIndex: number): void {
+    if (busyKey !== null || toIndex < 0 || toIndex >= categories.length) return;
     const ids = categories.map((category) => category.id);
     const [moved] = ids.splice(fromIndex, 1);
     if (moved === undefined) return;
     ids.splice(toIndex, 0, moved);
 
-    setBusy(true);
-    try {
-      await categoryRepo.reorder(ids);
-    } finally {
-      setBusy(false);
-    }
+    runManageCategoryAction(
+      { kind: 'reorder', categoryIds: ids },
+      toast,
+      feedbackHooks(
+        () => undefined,
+        () => undefined,
+      ),
+    );
   }
 
   function startDelete(categoryId: string): void {
@@ -139,18 +186,28 @@ function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactE
     setConfirmDeleteId(categoryId);
   }
 
-  async function handleConfirmDelete(categoryId: string): Promise<void> {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await categoryRepo.softDelete(categoryId);
-      setConfirmDeleteId(null);
-    } finally {
-      setBusy(false);
-    }
+  function handleConfirmDelete(categoryId: string): void {
+    if (busyKey !== null) return;
+    const action: ManageCategoryAction = { kind: 'delete', categoryId };
+    runManageCategoryAction(
+      action,
+      toast,
+      feedbackHooks(
+        () => {
+          setConfirmDeleteId((prev) => (prev === categoryId ? null : prev));
+        },
+        () => undefined,
+      ),
+    );
   }
 
   if (deletingCategory !== null) {
+    const deleteKey = manageCategoryActionKey({
+      kind: 'delete',
+      categoryId: deletingCategory.id,
+    });
+    const isDeleting = busyKey === deleteKey;
+
     return (
       <div className={styles.confirmBox}>
         <p className={styles.confirmMessage}>
@@ -161,7 +218,7 @@ function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactE
             variant="ghost"
             size="sm"
             onClick={() => setConfirmDeleteId(null)}
-            disabled={busy}
+            disabled={busyKey !== null}
           >
             {CONFIRM_LABELS.cancel}
           </Button>
@@ -169,8 +226,9 @@ function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactE
             variant="primary"
             size="sm"
             className={styles.confirmDeleteButton}
-            onClick={() => void handleConfirmDelete(deletingCategory.id)}
-            disabled={busy}
+            onClick={() => handleConfirmDelete(deletingCategory.id)}
+            busy={isDeleting}
+            disabled={busyKey !== null && !isDeleting}
           >
             {CONFIRM_LABELS.confirm}
           </Button>
@@ -181,7 +239,7 @@ function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactE
 
   return (
     <div className={styles.container}>
-      <form className={styles.createForm} onSubmit={(event) => void handleCreate(event)} noValidate>
+      <form className={styles.createForm} onSubmit={handleCreate} noValidate>
         <div className={styles.createRow}>
           <input
             type="text"
@@ -195,9 +253,15 @@ function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactE
             aria-label={CATEGORY_LABELS.newPlaceholder}
             aria-invalid={createError !== null}
             aria-describedby={createError !== null ? createErrorId : undefined}
-            disabled={busy}
+            disabled={busyKey !== null}
           />
-          <Button type="submit" variant="primary" size="sm" disabled={busy}>
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            busy={isCreating}
+            disabled={busyKey !== null && !isCreating}
+          >
             {CATEGORY_LABELS.add}
           </Button>
         </div>
@@ -214,6 +278,11 @@ function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactE
         <ul className={styles.list}>
           {categories.map((category, index) => {
             const isEditing = editingId === category.id;
+            const renameKey = manageCategoryActionKey({
+              kind: 'rename',
+              categoryId: category.id,
+            });
+            const isRenaming = busyKey === renameKey;
 
             return (
               <li key={category.id} className={styles.item}>
@@ -237,12 +306,23 @@ function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactE
                         aria-label={CATEGORY_LABELS.rename}
                         aria-invalid={renameError !== null}
                         aria-describedby={renameError !== null ? renameErrorId : undefined}
-                        disabled={busy}
+                        disabled={busyKey !== null}
                       />
-                      <Button type="submit" variant="primary" size="sm" disabled={busy}>
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        size="sm"
+                        busy={isRenaming}
+                        disabled={busyKey !== null && !isRenaming}
+                      >
                         {CATEGORY_LABELS.save}
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={cancelEdit} disabled={busy}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={cancelEdit}
+                        disabled={busyKey !== null}
+                      >
                         {CATEGORY_LABELS.cancel}
                       </Button>
                     </div>
@@ -261,8 +341,9 @@ function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactE
                         className={styles.orderButton}
                         aria-label={CATEGORY_LABELS.moveUp}
                         title={CATEGORY_LABELS.moveUp}
-                        disabled={index === 0 || busy}
-                        onClick={() => void handleMove(index, index - 1)}
+                        aria-busy={busyKey === reorderKey}
+                        disabled={index === 0 || busyKey !== null}
+                        onClick={() => handleMove(index, index - 1)}
                       >
                         ↑
                       </button>
@@ -271,8 +352,9 @@ function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactE
                         className={styles.orderButton}
                         aria-label={CATEGORY_LABELS.moveDown}
                         title={CATEGORY_LABELS.moveDown}
-                        disabled={index === categories.length - 1 || busy}
-                        onClick={() => void handleMove(index, index + 1)}
+                        aria-busy={busyKey === reorderKey}
+                        disabled={index === categories.length - 1 || busyKey !== null}
+                        onClick={() => handleMove(index, index + 1)}
                       >
                         ↓
                       </button>
@@ -280,7 +362,7 @@ function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactE
                         variant="ghost"
                         size="sm"
                         onClick={() => startEdit(category)}
-                        disabled={busy}
+                        disabled={busyKey !== null}
                       >
                         {CATEGORY_LABELS.rename}
                       </Button>
@@ -289,7 +371,7 @@ function ManageCategoriesBody({ categories }: ManageCategoriesBodyProps): ReactE
                         size="sm"
                         className={styles.deleteButton}
                         onClick={() => startDelete(category.id)}
-                        disabled={busy}
+                        disabled={busyKey !== null}
                       >
                         {CATEGORY_LABELS.delete}
                       </Button>

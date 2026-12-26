@@ -2,12 +2,26 @@ import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import type { ReactElement } from 'react';
 import { useNavigate } from 'react-router';
 import { ROUTES } from '../../app/routes';
-import { ACTIVITY_LABELS, HISTORY_LABELS, NAV_LABELS, WORK_LABELS } from '../../constants/labels';
-import { ACTIVITY_LIMIT, useHistorySnapshot, workRepo } from '../../data/repos';
-import { Button, EmptyState, IconHistory, useToast } from '../../ui';
+import {
+  ACTIVITY_LABELS,
+  HISTORY_LABELS,
+  LOADING_LABELS,
+  NAV_LABELS,
+} from '../../constants/labels';
+import { ACTIVITY_LIMIT, useHistorySnapshot } from '../../data/repos';
+import {
+  Button,
+  EmptyState,
+  IconHistory,
+  SkeletonScreen,
+  useDelayedLoading,
+  useToast,
+} from '../../ui';
 import { ActivityList } from '../activity/activity-list';
+import { ActivitySkeleton } from '../activity/activity-skeleton';
 import { useNow } from '../activity/use-now';
 import { buildHistoryEntries, type HistoryEntry } from './history-entries';
+import { hideFromHistoryWithFeedback, type HistoryHideHooks } from './history-feedback';
 import { HistoryRow, historyRowIso } from './history-row';
 import styles from '../activity/activity-list.module.css';
 
@@ -35,8 +49,11 @@ export function HistoryPage(): ReactElement {
   const linkRefsRef = useRef(new Map<string, HTMLAnchorElement>());
   const pendingFocusRef = useRef<PendingFocus | null>(null);
   const removingRef = useRef(new Set<string>());
+  const entriesRef = useRef<HistoryEntry[] | null>(null);
 
   const entries = useMemo(() => (snapshot ? buildHistoryEntries(snapshot) : null), [snapshot]);
+  const isLoading = snapshot === undefined || entries === null;
+  const showSkeleton = useDelayedLoading(isLoading);
 
   const registerLink = useCallback((workId: string, node: HTMLAnchorElement | null): void => {
     if (node === null) {
@@ -50,6 +67,7 @@ export function HistoryPage(): ReactElement {
   // that took its place (next, else previous), or to the heading when the list became empty.
   useLayoutEffect(() => {
     if (entries === null) return;
+    entriesRef.current = entries;
     // A removal stays guarded until its row is really gone, so a fast second click on the same
     // button cannot hide the work twice or show the toast twice.
     for (const workId of removingRef.current) {
@@ -72,30 +90,47 @@ export function HistoryPage(): ReactElement {
   const handleRemove = useCallback(
     (entry: HistoryEntry): void => {
       const workId = entry.work.id;
-      if (removingRef.current.has(workId) || entries === null) return;
-      const index = entries.findIndex((item) => item.work.id === workId);
+      if (removingRef.current.has(workId) || entriesRef.current === null) return;
+      const index = entriesRef.current.findIndex((item) => item.work.id === workId);
       if (index < 0) return;
 
-      removingRef.current.add(workId);
-      pendingFocusRef.current = { removedWorkId: workId, index };
-
-      void (async () => {
-        try {
-          await workRepo.hideFromHistory(workId);
-          toast.show({ message: HISTORY_LABELS.removed });
-        } catch {
+      const hooks: HistoryHideHooks = {
+        onStart: () => {
+          const list = entriesRef.current;
+          const currentIndex = list?.findIndex((item) => item.work.id === workId) ?? -1;
+          pendingFocusRef.current =
+            currentIndex >= 0 ? { removedWorkId: workId, index: currentIndex } : null;
+          removingRef.current.add(workId);
+        },
+        onFailure: () => {
           removingRef.current.delete(workId);
           if (pendingFocusRef.current?.removedWorkId === workId) pendingFocusRef.current = null;
-          toast.show({ message: WORK_LABELS.actionFailed });
-        }
-      })();
+        },
+        onUndoSuccess: () => {
+          removingRef.current.delete(workId);
+          if (pendingFocusRef.current?.removedWorkId === workId) pendingFocusRef.current = null;
+        },
+      };
+
+      hideFromHistoryWithFeedback(workId, toast, hooks);
     },
-    [entries, toast],
+    [toast],
   );
 
-  if (snapshot === undefined || entries === null) {
+  if (isLoading || showSkeleton) {
+    if (showSkeleton) {
+      return (
+        <SkeletonScreen label={LOADING_LABELS.history} className={styles.page}>
+          <h1 ref={headingRef} tabIndex={-1} className={styles.title}>
+            {NAV_LABELS.history}
+          </h1>
+          <ActivitySkeleton />
+        </SkeletonScreen>
+      );
+    }
+
     return (
-      <section className={styles.page}>
+      <section className={styles.page} aria-busy="true">
         <h1 ref={headingRef} tabIndex={-1} className={styles.title}>
           {NAV_LABELS.history}
         </h1>

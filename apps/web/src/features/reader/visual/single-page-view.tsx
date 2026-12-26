@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactElement } from 'react';
 import { READER_LABELS } from '../../../constants/labels';
+import { PageFailed } from '../reader-error';
+import { useReaderSettled } from '../reader-shell';
 import { mapSwipe, mapTap } from './input-map';
 import type { InputContext, PageSource, ReaderAction, ReaderDirection, ReaderFit } from './types';
 import { usePageImage } from './use-page-image';
@@ -51,6 +53,7 @@ interface PageImageProps {
   total: number;
   fit: ReaderFit;
   visible: boolean;
+  onSkip(): void;
 }
 
 function PageImage({
@@ -59,13 +62,22 @@ function PageImage({
   total,
   fit,
   visible,
+  onSkip,
 }: PageImageProps): ReactElement | null {
-  const image = usePageImage(source, pageIndex, true);
+  const [attempt, setAttempt] = useState(0);
+  const image = usePageImage(source, pageIndex, true, attempt);
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
   const broken = image.failed || (image.url !== null && brokenUrl === image.url);
+  useReaderSettled(visible && (broken || image.url !== null));
 
   if (broken) {
-    return visible ? <p className={styles.placeholder}>{READER_LABELS.pageFailed}</p> : null;
+    return visible ? (
+      <PageFailed
+        pageNumber={pageIndex + 1}
+        onRetry={() => setAttempt((current) => current + 1)}
+        onSkip={onSkip}
+      />
+    ) : null;
   }
   if (image.url === null) return null;
 
@@ -161,6 +173,7 @@ export function SinglePageView({
           total={total}
           fit={fit}
           visible={index === pageIndex}
+          onSkip={() => onAction('next')}
         />
       ))}
     </div>

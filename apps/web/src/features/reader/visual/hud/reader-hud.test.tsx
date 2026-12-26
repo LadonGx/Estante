@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
-import { createEvent, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  createEvent,
+  fireEvent,
+  render as renderBare,
+  screen,
+  within,
+} from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
+import { ToastProvider } from '../../../../ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_READER_SETTINGS,
@@ -17,6 +24,9 @@ import { READER_LABELS, READER_SHORTCUTS } from '../../../../constants/labels';
 import type { ReaderSession } from '../../../../data/repos';
 import type { ReaderPanel } from '../types';
 import { ReaderHud, type ReaderHudProps } from './reader-hud';
+
+/** The settings sheet tells a failed save through a toast. */
+const render = (ui: ReactElement) => renderBare(ui, { wrapper: ToastProvider });
 
 const NOW = '2026-01-01T12:00:00.000Z';
 const HASH = '0'.repeat(64);

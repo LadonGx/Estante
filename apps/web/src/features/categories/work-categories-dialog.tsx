@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import type { Category } from '@estante/shared';
 import { CATEGORY_LABELS } from '../../constants/labels';
-import { workCategoryRepo } from '../../data/repos';
-import { Button, Dialog } from '../../ui';
+import { Button, Dialog, useToast } from '../../ui';
+import { saveWorkCategories } from './categories-feedback';
 import styles from './work-categories-dialog.module.css';
 
 export interface WorkCategoriesDialogProps {
@@ -15,6 +15,10 @@ export interface WorkCategoriesDialogProps {
   selectedIds: readonly string[];
 }
 
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
 export function WorkCategoriesDialog({
   open,
   onClose,
@@ -23,10 +27,26 @@ export function WorkCategoriesDialog({
   categories,
   selectedIds,
 }: WorkCategoriesDialogProps): ReactElement {
+  const toast = useToast();
   const nextSessionKey = open ? workId : null;
   const [sessionKey, setSessionKey] = useState<string | null>(nextSessionKey);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set(selectedIds));
   const [saving, setSaving] = useState(false);
+  const mountedRef = useRef(true);
+  const openRef = useRef(open);
+  const workIdRef = useRef(workId);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    openRef.current = open;
+    workIdRef.current = workId;
+  }, [open, workId]);
 
   if (sessionKey !== nextSessionKey) {
     setSessionKey(nextSessionKey);
@@ -48,18 +68,36 @@ export function WorkCategoriesDialog({
     });
   }
 
-  async function handleSave(): Promise<void> {
+  function handleSave(): void {
     if (saving) return;
-    setSaving(true);
-    try {
-      const nextIds = categories
-        .filter((category) => checkedIds.has(category.id))
-        .map((category) => category.id);
-      await workCategoryRepo.setCategoriesForWork(workId, nextIds);
+
+    const previousIds = categories
+      .filter((category) => selectedIds.includes(category.id))
+      .map((category) => category.id);
+    const nextIds = categories
+      .filter((category) => checkedIds.has(category.id))
+      .map((category) => category.id);
+
+    if (sameIds(nextIds, previousIds)) {
       onClose();
-    } finally {
-      setSaving(false);
+      return;
     }
+
+    saveWorkCategories({
+      workId,
+      nextIds,
+      previousIds,
+      toast,
+      onStart: () => {
+        if (mountedRef.current) setSaving(true);
+      },
+      onSuccess: () => {
+        if (mountedRef.current && openRef.current && workIdRef.current === workId) onClose();
+      },
+      onFinally: () => {
+        if (mountedRef.current) setSaving(false);
+      },
+    });
   }
 
   return (
@@ -74,8 +112,9 @@ export function WorkCategoriesDialog({
           </Button>
           <Button
             variant="primary"
-            onClick={() => void handleSave()}
-            disabled={saving || categories.length === 0}
+            onClick={handleSave}
+            busy={saving}
+            disabled={!saving && categories.length === 0}
           >
             {CATEGORY_LABELS.save}
           </Button>

@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import {
   effectiveDirection,
   toSortTitle,
@@ -8,6 +10,13 @@ import {
   type WorkFile,
   type WorkKind,
 } from '@estante/shared';
+import { ROUTES } from '../../app/routes';
+import {
+  FEEDBACK_LABELS,
+  FILE_LIST_LABELS,
+  LOADING_LABELS,
+  WORK_LABELS,
+} from '../../constants/labels';
 import { mockViewport, renderApp } from '../../app/test-utils';
 import { initAppSettings } from '../../data/app-settings-init';
 import { resetDbForTests } from '../../data/db';
@@ -17,12 +26,29 @@ import {
   loadWorkDetails,
   progressRepo,
   readerSettingsRepo,
+  useWorkDetails,
   workFileRepo,
   workRepo,
 } from '../../data/repos';
+import { ToastProvider } from '../../ui';
 import type { FileListProps } from './file-list';
 import { SynopsisCard } from './synopsis-card';
 import { WorkDetailsCard } from './work-details-card';
+import { WorkPage } from './work-page';
+
+const realHooks = vi.hoisted(() => ({
+  useWorkDetails: null as
+    null | ((workId: string) => import('../../data/repos').WorkDetails | null | undefined),
+}));
+
+vi.mock('../../data/repos', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../data/repos')>();
+  realHooks.useWorkDetails = actual.useWorkDetails;
+  return {
+    ...actual,
+    useWorkDetails: vi.fn(actual.useWorkDetails),
+  };
+});
 
 let latestFileListProps: FileListProps | null = null;
 
@@ -154,6 +180,7 @@ const originalShowModal = HTMLDialogElement.prototype.showModal;
 const originalClose = HTMLDialogElement.prototype.close;
 
 beforeEach(async () => {
+  vi.useRealTimers();
   hashCounter = 1;
   latestFileListProps = null;
   window.localStorage.clear();
@@ -162,6 +189,12 @@ beforeEach(async () => {
   store = new MemoryFileStore();
   setFileStore(store);
   mockViewport(true);
+
+  const real = realHooks.useWorkDetails;
+  if (real !== null) {
+    vi.mocked(useWorkDetails).mockReset();
+    vi.mocked(useWorkDetails).mockImplementation(real);
+  }
 
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
     this.setAttribute('open', '');
@@ -172,6 +205,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   setFileStore(null);
   vi.unstubAllGlobals();
@@ -180,7 +214,155 @@ afterEach(() => {
   HTMLDialogElement.prototype.close = originalClose;
 });
 
+function renderWorkPage(path: string): ReturnType<typeof createMemoryRouter> {
+  const router = createMemoryRouter(
+    [
+      { path: ROUTES.work, element: <WorkPage /> },
+      { path: ROUTES.library, element: <div>Biblioteca</div> },
+    ],
+    { initialEntries: [path] },
+  );
+  render(
+    <ToastProvider>
+      <RouterProvider router={router} />
+    </ToastProvider>,
+  );
+  return router;
+}
+
 describe('WorkPage (/obra/:workId)', () => {
+  describe('loading skeleton', () => {
+    it('shows no skeleton at 100 ms and swaps straight to the work when data arrives before 200 ms', async () => {
+      const { work } = await seedWork({
+        title: 'Obra Rápida',
+        description: 'Sinopse de teste.',
+      });
+      const loaded = await loadWorkDetails(work.id);
+
+      let currentDetails: typeof loaded | undefined = undefined;
+      vi.mocked(useWorkDetails).mockImplementation(() => currentDetails);
+      vi.useFakeTimers();
+
+      let triggerUpdate: (() => void) | null = null;
+      function WorkPageHarness() {
+        const [, setTick] = useState(0);
+        triggerUpdate = () => setTick((n) => n + 1);
+        return <WorkPage />;
+      }
+
+      const router = createMemoryRouter([{ path: ROUTES.work, element: <WorkPageHarness /> }], {
+        initialEntries: [`/obra/${work.id}`],
+      });
+      render(
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>,
+      );
+
+      expect(screen.getByRole('heading', { level: 1, name: 'Obra' })).toBeInTheDocument();
+      expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(screen.queryByText(LOADING_LABELS.work)).not.toBeInTheDocument();
+      expect(screen.queryByText(WORK_LABELS.notFound)).not.toBeInTheDocument();
+      expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+
+      currentDetails = loaded;
+      act(() => {
+        triggerUpdate?.();
+      });
+
+      expect(screen.getByRole('heading', { level: 1, name: 'Obra Rápida' })).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('shows the work skeleton past 200 ms, announces status at 1 s, then swaps to content', async () => {
+      const { work } = await seedWork({
+        title: 'Obra Lenta',
+        description: 'Sinopse longa de exemplo.',
+      });
+      const loaded = await loadWorkDetails(work.id);
+
+      let currentDetails: typeof loaded | undefined = undefined;
+      vi.mocked(useWorkDetails).mockImplementation(() => currentDetails);
+      vi.useFakeTimers();
+
+      let triggerUpdate: (() => void) | null = null;
+      function WorkPageHarness() {
+        const [, setTick] = useState(0);
+        triggerUpdate = () => setTick((n) => n + 1);
+        return <WorkPage />;
+      }
+
+      const router = createMemoryRouter([{ path: ROUTES.work, element: <WorkPageHarness /> }], {
+        initialEntries: [`/obra/${work.id}`],
+      });
+      render(
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>,
+      );
+
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(screen.getByRole('status')).toBeInTheDocument();
+      expect(document.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThan(0);
+
+      act(() => {
+        vi.advanceTimersByTime(800);
+      });
+      expect(screen.getByRole('status')).toHaveTextContent(LOADING_LABELS.work);
+      expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+      expect(screen.queryByText(WORK_LABELS.notFound)).not.toBeInTheDocument();
+      // Static section headings render immediately in the accessibility tree (not aria-hidden);
+      // the data-dependent files heading stays a skeleton block instead of guessing a label.
+      const synopsisHeading = screen.getByRole('heading', { level: 2, name: WORK_LABELS.synopsis });
+      expect(synopsisHeading).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { level: 2, name: WORK_LABELS.details }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('heading', { level: 2, name: FILE_LIST_LABELS.files }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('heading', { level: 2, name: FILE_LIST_LABELS.chapters }),
+      ).not.toBeInTheDocument();
+      // Synopsis skeleton reserves 4 clamped lines plus the "Mostrar mais" toggle slot.
+      const synopsisCard = synopsisHeading.closest('section');
+      expect(synopsisCard).not.toBeNull();
+      expect(synopsisCard!.querySelectorAll('[aria-hidden="true"] > span > span')).toHaveLength(4);
+      expect(synopsisCard!.children).toHaveLength(3);
+
+      currentDetails = loaded;
+      act(() => {
+        triggerUpdate?.();
+      });
+
+      expect(screen.getByRole('heading', { level: 1, name: 'Obra Lenta' })).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('never shows a skeleton when the work is not found', () => {
+      vi.mocked(useWorkDetails).mockReturnValue(null);
+      vi.useFakeTimers();
+
+      renderWorkPage('/obra/id-inexistente');
+
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+
+      expect(screen.getByText(WORK_LABELS.notFound)).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(screen.queryByText(LOADING_LABELS.work)).not.toBeInTheDocument();
+    });
+  });
+
   describe('hero CTA resolution', () => {
     it('shows "Começar a ler" pointing to the first file when there is no progress', async () => {
       const { work, files } = await seedWork({
@@ -497,8 +679,10 @@ describe('WorkPage (/obra/:workId)', () => {
         expect(await loadWorkDetails(work.id)).toBeNull();
       });
 
-      // While the repo promise is still unresolved, the page stays on the last details and never flashes not-found.
+      // While the repo promise is still unresolved, the page stays on the last details and never flashes not-found or skeleton.
       expect(screen.queryByText('Obra não encontrada ou removida')).not.toBeInTheDocument();
+      expect(screen.queryByText(LOADING_LABELS.work)).not.toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
       expect(screen.getByRole('heading', { level: 1, name: 'Obra Removível' })).toBeInTheDocument();
 
       await act(async () => {
@@ -514,9 +698,17 @@ describe('WorkPage (/obra/:workId)', () => {
       expect((await store.usage()).usedBytes).toBe(0);
     });
 
-    it('clears the removing flag and shows an error toast if deletion fails', async () => {
+    it('clears the removing flag, keeps the confirm dialog usable, and retries deletion without flashing not-found', async () => {
       const { work } = await seedWork({ title: 'Obra Protegida' });
-      vi.spyOn(workRepo, 'softDeleteWork').mockRejectedValue(new Error('disk full'));
+      const originalSoftDeleteWork = workRepo.softDeleteWork.bind(workRepo);
+      const deferred = createDeferred<void>();
+      const spy = vi
+        .spyOn(workRepo, 'softDeleteWork')
+        .mockRejectedValueOnce(new Error('disk full'))
+        .mockImplementationOnce(async (id) => {
+          await originalSoftDeleteWork(id);
+          await deferred.promise;
+        });
 
       const router = await renderApp(`/obra/${work.id}`);
       await screen.findByRole('heading', { level: 1, name: 'Obra Protegida' });
@@ -526,8 +718,63 @@ describe('WorkPage (/obra/:workId)', () => {
       const confirmDialog = screen.getByRole('dialog', { name: 'Excluir obra' });
       fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Excluir' }));
 
-      expect(await screen.findByText('Não foi possível concluir a ação.')).toBeInTheDocument();
+      expect(await screen.findByText(FEEDBACK_LABELS.deleteWorkFailed)).toBeInTheDocument();
       expect(router.state.location.pathname).toBe(`/obra/${work.id}`);
+      // Dialog stays open and usable alongside the error toast.
+      expect(screen.getByRole('dialog', { name: 'Excluir obra' })).toBeInTheDocument();
+      expect(within(confirmDialog).getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+
+      fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+
+      await waitFor(async () => {
+        expect(await loadWorkDetails(work.id)).toBeNull();
+      });
+      expect(screen.queryByText(WORK_LABELS.notFound)).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Obra Protegida' })).toBeInTheDocument();
+
+      await act(async () => {
+        deferred.resolve();
+        await deferred.promise;
+      });
+
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe('/');
+      });
+      expect(router.state.historyAction).toBe('REPLACE');
+      expect(screen.getByText(WORK_LABELS.removed)).toBeInTheDocument();
+      expect(screen.queryByText(FEEDBACK_LABELS.deleteWorkFailed)).not.toBeInTheDocument();
+      expect(spy).toHaveBeenCalledTimes(2);
+    });
+
+    it('retries a failed work deletion even after leaving the work page', async () => {
+      const { work } = await seedWork({ title: 'Obra Deletada Fora' });
+      const spy = vi
+        .spyOn(workRepo, 'softDeleteWork')
+        .mockRejectedValueOnce(new Error('tx failed'));
+
+      const router = await renderApp(`/obra/${work.id}`);
+      await screen.findByRole('heading', { level: 1, name: 'Obra Deletada Fora' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Mais opções' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Excluir obra' }));
+      const confirmDialog = screen.getByRole('dialog', { name: 'Excluir obra' });
+      fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Excluir' }));
+
+      expect(await screen.findByText(FEEDBACK_LABELS.deleteWorkFailed)).toBeInTheDocument();
+      fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Cancelar' }));
+
+      await act(async () => {
+        await router.navigate('/novos');
+      });
+      await screen.findByRole('heading', { level: 1, name: 'Novos' });
+
+      fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+
+      expect(await screen.findByText(WORK_LABELS.removed)).toBeInTheDocument();
+      expect(await workRepo.get(work.id)).toBeUndefined();
+      // Stays on /novos instead of yanking the user back to /.
+      expect(router.state.location.pathname).toBe('/novos');
+      expect(spy).toHaveBeenCalledTimes(2);
     });
 
     it('deletes the last file through the page callback without flashing and ends on /', async () => {
@@ -617,30 +864,182 @@ describe('WorkPage (/obra/:workId)', () => {
       });
     });
 
-    it('updates CTA via onMarkRead / onMarkUnread and swallows callback errors with a toast', async () => {
+    it('updates CTA via onMarkRead / onMarkUnread, supports undo and retries failures', async () => {
       const { work, files } = await seedWork({
         title: 'Obra de Progresso',
         files: [{ label: 'Cap. 1' }, { label: 'Cap. 2' }],
       });
 
+      await progressRepo.recordReadingSession({
+        workFileId: files[0]!.id,
+        locator: { type: 'cbz', pageIndex: 9, total: 24 },
+        fraction: 10 / 24,
+        reachedEnd: false,
+      });
+
       await renderApp(`/obra/${work.id}`);
-      await screen.findByRole('link', { name: 'Começar a ler' });
+      await screen.findByRole('link', { name: 'Continuar · Cap. 1' });
 
       await act(async () => {
         await latestFileListProps!.onMarkRead([files[0]!.id]);
       });
+      expect(await screen.findByText(FEEDBACK_LABELS.filesMarkedRead(1))).toBeInTheDocument();
       expect(await screen.findByRole('link', { name: 'Continuar · Cap. 2' })).toBeInTheDocument();
 
-      await act(async () => {
-        await latestFileListProps!.onMarkUnread([files[0]!.id]);
+      // Undo restores the exact previous page (pageIndex: 9).
+      fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.undo }));
+      await waitFor(async () => {
+        const restored = await progressRepo.getByWorkFileId(files[0]!.id);
+        expect(restored?.completed).toBe(false);
+        expect(restored?.locator).toEqual({ type: 'cbz', pageIndex: 9, total: 24 });
       });
+      expect(await screen.findByRole('link', { name: 'Continuar · Cap. 1' })).toBeInTheDocument();
+
+      // Bulk mark read + mark unread
+      await act(async () => {
+        await latestFileListProps!.onMarkRead([files[0]!.id, files[1]!.id]);
+      });
+      expect(await screen.findByText(FEEDBACK_LABELS.filesMarkedRead(2))).toBeInTheDocument();
+      expect(await screen.findByRole('link', { name: 'Ler novamente' })).toBeInTheDocument();
+
+      await act(async () => {
+        await latestFileListProps!.onMarkUnread([files[0]!.id, files[1]!.id]);
+      });
+      expect(await screen.findByText(FEEDBACK_LABELS.filesMarkedUnread(2))).toBeInTheDocument();
       expect(await screen.findByRole('link', { name: 'Começar a ler' })).toBeInTheDocument();
+
+      // Reject markRead with QuotaExceededError -> error toast with noSpace + retry succeeds
+      const quotaError = Object.assign(new Error('wrapper'), {
+        inner: Object.assign(new Error('quota'), { name: 'QuotaExceededError' }),
+      });
+      const markSpy = vi.spyOn(progressRepo, 'markRead').mockRejectedValueOnce(quotaError);
+      await act(async () => {
+        await expect(latestFileListProps!.onMarkRead([files[0]!.id])).resolves.toBe(false);
+      });
+      expect(await screen.findByText(FEEDBACK_LABELS.markFailed)).toBeInTheDocument();
+      expect(screen.getByText(FEEDBACK_LABELS.noSpace)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+      expect(await screen.findByText(FEEDBACK_LABELS.filesMarkedRead(1))).toBeInTheDocument();
+      expect(markSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps mark undo and retry working after navigating away, including failed undo retry', async () => {
+      const { work, files } = await seedWork({
+        title: 'Obra Navegada',
+        files: [{ label: 'Cap. 1' }, { label: 'Cap. 2' }],
+      });
+
+      const router = await renderApp(`/obra/${work.id}`);
+      await screen.findByRole('heading', { level: 1, name: 'Obra Navegada' });
 
       vi.spyOn(progressRepo, 'markRead').mockRejectedValueOnce(new Error('tx failed'));
       await act(async () => {
-        await expect(latestFileListProps!.onMarkRead([files[0]!.id])).resolves.toBeUndefined();
+        await latestFileListProps!.onMarkRead([files[0]!.id, files[1]!.id]);
       });
-      expect(await screen.findByText('Não foi possível concluir a ação.')).toBeInTheDocument();
+      expect(await screen.findByText(FEEDBACK_LABELS.markFailed)).toBeInTheDocument();
+
+      await act(async () => {
+        await router.navigate('/');
+      });
+      await screen.findByRole('heading', { level: 1, name: 'Biblioteca' });
+
+      // Retry after leaving the work page
+      fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+      expect(await screen.findByText(FEEDBACK_LABELS.filesMarkedRead(2))).toBeInTheDocument();
+      expect((await progressRepo.getByWorkFileId(files[0]!.id))?.completed).toBe(true);
+      expect((await progressRepo.getByWorkFileId(files[1]!.id))?.completed).toBe(true);
+
+      // Fail undo once, then retry undo after unmount
+      const undoSpy = vi
+        .spyOn(progressRepo, 'undoMark')
+        .mockRejectedValueOnce(new Error('tx failed'));
+      fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.undo }));
+      expect(await screen.findByText(FEEDBACK_LABELS.undoFailed)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+      await waitFor(async () => {
+        expect((await progressRepo.getByWorkFileId(files[0]!.id))?.completed).toBe(false);
+        expect((await progressRepo.getByWorkFileId(files[1]!.id))?.completed).toBe(false);
+      });
+      expect(screen.queryByText(FEEDBACK_LABELS.undoFailed)).not.toBeInTheDocument();
+      expect(undoSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('shows retryable errors for partial delete, partial move, and split failures', async () => {
+      const { work: source, files: sourceFiles } = await seedWork({
+        title: 'Série Erros',
+        files: [{ label: 'Cap. 1' }, { label: 'Cap. 2' }, { label: 'Cap. 3' }],
+      });
+      const { work: target } = await seedWork({
+        title: 'Série Alvo',
+        files: [{ label: 'Cap. 1' }],
+      });
+
+      await renderApp(`/obra/${source.id}`);
+      await screen.findByRole('heading', { level: 1, name: 'Série Erros' });
+
+      // Partial delete failure + retry
+      const deleteSpy = vi
+        .spyOn(workRepo, 'softDeleteFiles')
+        .mockRejectedValueOnce(new Error('tx failed'));
+      await act(async () => {
+        await expect(latestFileListProps!.onDelete([sourceFiles[2]!.id])).resolves.toBe(false);
+      });
+      expect(await screen.findByText(FEEDBACK_LABELS.deleteFilesFailed)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+      await waitFor(async () => {
+        expect((await loadWorkDetails(source.id))?.files).toHaveLength(2);
+      });
+      expect(screen.queryByText(FEEDBACK_LABELS.deleteFilesFailed)).not.toBeInTheDocument();
+      expect(deleteSpy).toHaveBeenCalledTimes(2);
+
+      // Partial move failure + retry
+      const moveSpy = vi
+        .spyOn(workRepo, 'moveFilesToWork')
+        .mockRejectedValueOnce(new Error('tx failed'));
+      await act(async () => {
+        await expect(latestFileListProps!.onMove([sourceFiles[1]!.id], target)).resolves.toBe(
+          false,
+        );
+      });
+      expect(await screen.findByText(FEEDBACK_LABELS.moveFilesFailed)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+      expect(await screen.findByText(WORK_LABELS.filesMoved('Série Alvo'))).toBeInTheDocument();
+      expect(screen.queryByText(FEEDBACK_LABELS.moveFilesFailed)).not.toBeInTheDocument();
+      expect(moveSpy).toHaveBeenCalledTimes(2);
+
+      // Seed one more file so split is valid, then fail split + retry
+      const extraFile = await workFileRepo.create({
+        workId: source.id,
+        fileName: 'extra.cbz',
+        format: 'cbz',
+        originalFormat: 'cbz',
+        sizeBytes: 512,
+        sourceSha256: nextHash(),
+        sha256: nextHash(),
+        storageKey: `files/${source.id}-extra.cbz`,
+        coverKey: null,
+        label: 'Cap. 4',
+        title: null,
+        number: 4,
+        volume: null,
+        sortIndex: 4,
+        pageCount: 12,
+        importedAt: new Date(2026, 0, 5).toISOString(),
+      });
+
+      const splitSpy = vi
+        .spyOn(workRepo, 'splitFilesToNewWork')
+        .mockRejectedValueOnce(new Error('tx failed'));
+      await act(async () => {
+        await expect(latestFileListProps!.onSplit([extraFile.id])).resolves.toBe(false);
+      });
+      expect(await screen.findByText(FEEDBACK_LABELS.splitFilesFailed)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+      expect(await screen.findByText(WORK_LABELS.newWorkCreated)).toBeInTheDocument();
+      expect(screen.queryByText(FEEDBACK_LABELS.splitFilesFailed)).not.toBeInTheDocument();
+      expect(splitSpy).toHaveBeenCalledTimes(2);
     });
   });
 });

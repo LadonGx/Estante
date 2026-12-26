@@ -14,11 +14,13 @@ interface Settled extends PageImageState {
  * Object URL of one page while `enabled` (the page is inside the window). Extraction is aborted and
  * the URL revoked when `enabled` turns false, when the page or source changes and on unmount; an
  * aborted page never gets an object URL. A failed load (not an abort) → `{ url: null, failed: true }`.
+ * A new `attempt` loads this page again.
  */
 export function usePageImage(
   source: PageSource | null,
   pageIndex: number,
   enabled: boolean,
+  attempt = 0,
 ): PageImageState {
   const [settled, setSettled] = useState<Settled | null>(null);
 
@@ -51,7 +53,7 @@ export function usePageImage(
       // Drop the result so a later re-enable never shows the revoked URL.
       setSettled(null);
     };
-  }, [source, pageIndex, enabled]);
+  }, [source, pageIndex, enabled, attempt]);
 
   if (!enabled || !source || !settled) return IDLE;
   if (settled.source !== source || settled.pageIndex !== pageIndex) return IDLE;

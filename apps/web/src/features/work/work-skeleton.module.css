@@ -1,0 +1,125 @@
+.cover {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+}
+
+.badgePill {
+  font-size: 0.75rem;
+  height: calc(1.4em + 8px);
+  border-radius: var(--radius-pill);
+}
+
+.title {
+  width: min(320px, 78vw);
+  font-size: clamp(1.5rem, 3vw, 2.25rem);
+  height: 1.15em;
+}
+
+.authors {
+  width: 164px;
+  font-size: 0.9375rem;
+  height: 1.4em;
+}
+
+.cta {
+  width: 168px;
+  height: 40px;
+  border-radius: var(--radius-pill);
+}
+
+.iconButton {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-pill);
+}
+
+.synopsisLines {
+  display: flex;
+  flex-direction: column;
+}
+
+.synopsisLineRow {
+  display: flex;
+  align-items: center;
+  height: 1.6em;
+}
+
+.synopsisLine {
+  height: 0.95em;
+}
+
+.synopsisToggle {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: calc(1.4em + 4px);
+  pointer-events: none;
+  cursor: default;
+}
+
+.synopsisToggleBar {
+  height: 1em;
+}
+
+.filesHeadingSlot {
+  display: flex;
+  align-items: center;
+  height: 1.3em;
+}
+
+.filesHeadingBar {
+  height: 1em;
+}
+
+.filterPill {
+  width: 132px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+}
+
+.sortButton {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+}
+
+.selectButton {
+  width: 96px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+}
+
+.skeletonRow {
+  pointer-events: none;
+}
+
+.rowLabel {
+  font-size: 0.9375rem;
+  height: 1.3em;
+}
+
+.rowState {
+  width: 48px;
+  height: 14px;
+}
+
+.rowMenuSlot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+
+.detailCell {
+  display: flex;
+  align-items: center;
+  height: 1.4em;
+}
+
+.detailBar {
+  height: 0.95em;
+}

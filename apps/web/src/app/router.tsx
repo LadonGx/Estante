@@ -5,6 +5,7 @@ import { ImportPage } from '../features/import/import-page';
 import { LibraryPage } from '../features/library/library-page';
 import { NewPage } from '../features/new/new-page';
 import { SettingsPage } from '../features/settings/settings-page';
+import { AppErrorFallback } from './app-error-boundary';
 import { AppLayout } from './app-layout';
 import { NotFoundPage } from './pages/not-found-page';
 import { ReaderRoute } from '../features/reader/reader-route';
@@ -16,6 +17,7 @@ import { ROUTES } from './routes';
 export const routes: RouteObject[] = [
   {
     element: <AppLayout />,
+    errorElement: <AppErrorFallback />,
     children: [
       { path: ROUTES.library, element: <LibraryPage /> },
       { path: ROUTES.new, element: <NewPage /> },
@@ -28,6 +30,7 @@ export const routes: RouteObject[] = [
   },
   {
     element: <ReaderLayout />,
+    errorElement: <AppErrorFallback />,
     children: [{ path: ROUTES.reader, element: <ReaderRoute /> }],
   },
 ];

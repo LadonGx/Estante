@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render as renderBare, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
+import { ToastProvider } from '../../../../ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_READER_SETTINGS,
@@ -18,6 +19,9 @@ import type { ReaderSession } from '../../../../data/repos';
 import type { EpubPanel, EpubTocItem } from '../types';
 import { EpubHud, type EpubHudProps } from './epub-hud';
 import progressChipStyles from './progress-chip.module.css';
+
+/** The appearance sheet tells a failed save through a toast. */
+const render = (ui: ReactElement) => renderBare(ui, { wrapper: ToastProvider });
 
 const NOW = '2026-01-01T12:00:00.000Z';
 const HASH = '0'.repeat(64);

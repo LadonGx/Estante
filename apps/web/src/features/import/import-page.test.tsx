@@ -128,6 +128,8 @@ describe('ImportPage (/importar)', () => {
     });
 
     expect(await screen.findByText('Erro: Formato não suportado')).toBeInTheDocument();
+    // A failed import uses the `danger` pill tone.
+    expect(screen.getByText('Erro: Formato não suportado').className).toContain('danger');
     expect(await workRepo.list()).toHaveLength(1);
     expect(await workFileRepo.list()).toHaveLength(1);
   });

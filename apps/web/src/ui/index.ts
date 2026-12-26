@@ -11,16 +11,22 @@ export { IconButton } from './icon-button';
 export type { IconButtonProps } from './icon-button';
 
 export {
+  IconAlert,
   IconArrowLeft,
   IconBook,
+  IconCheck,
   IconChevronDown,
   IconClose,
   IconHistory,
+  IconImage,
   IconImport,
+  IconInfo,
   IconLibrary,
+  IconLock,
   IconSearch,
   IconSettings,
   IconSparkle,
+  IconSpinner,
 } from './icons';
 export type { IconProps } from './icons';
 
@@ -33,8 +39,19 @@ export type { PillProps, PillTone } from './pill';
 export { ProgressBar } from './progress-bar';
 export type { ProgressBarProps } from './progress-bar';
 
+export { Skeleton, SkeletonScreen } from './skeleton';
+export type { SkeletonProps, SkeletonScreenProps } from './skeleton';
+
 export { Tabs } from './tabs';
 export type { TabItem, TabsProps } from './tabs';
 
 export { ToastProvider, useToast } from './toast';
-export type { ToastAction, ToastContextValue, ToastOptions, ToastProviderProps } from './toast';
+export type {
+  ToastAction,
+  ToastContextValue,
+  ToastOptions,
+  ToastProviderProps,
+  ToastTone,
+} from './toast';
+
+export { useDelayedLoading } from './use-delayed-loading';

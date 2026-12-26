@@ -35,14 +35,14 @@
 }
 
 .input[aria-invalid='true'] {
-  border-color: var(--warning);
+  border-color: var(--danger);
 }
 
 .error {
   margin: 0;
   font-size: 0.8125rem;
   line-height: 1.4;
-  color: var(--warning);
+  color: var(--danger);
 }
 
 .empty {
@@ -128,7 +128,7 @@
 }
 
 .deleteButton {
-  color: var(--warning);
+  color: var(--danger);
 }
 
 .editForm {
@@ -162,6 +162,6 @@
 }
 
 .confirmDeleteButton {
-  background-color: var(--warning);
-  color: var(--bg);
+  background-color: var(--danger-fill);
+  color: #ffffff;
 }

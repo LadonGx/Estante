@@ -17,11 +17,13 @@ export interface FileListProps {
   progress: Progress[];
   currentWorkId: string;
   busy: boolean;
-  onMarkRead: (fileIds: string[]) => Promise<void>;
-  onMarkUnread: (fileIds: string[]) => Promise<void>;
-  onMove: (fileIds: string[], target: Work) => Promise<void>;
-  onSplit: (fileIds: string[]) => Promise<void>;
-  onDelete: (fileIds: string[]) => Promise<void>;
+  /** Incrementing this closes any open dialog and exits selection mode (e.g. after a toast retry). */
+  resetKey?: number;
+  onMarkRead: (fileIds: string[]) => Promise<boolean | void>;
+  onMarkUnread: (fileIds: string[]) => Promise<boolean | void>;
+  onMove: (fileIds: string[], target: Work) => Promise<boolean | void>;
+  onSplit: (fileIds: string[]) => Promise<boolean | void>;
+  onDelete: (fileIds: string[]) => Promise<boolean | void>;
 }
 
 type FileFilter = 'all' | 'unread';
@@ -64,6 +66,7 @@ export function FileList({
   progress,
   currentWorkId,
   busy,
+  resetKey = 0,
   onMarkRead,
   onMarkUnread,
   onMove,
@@ -77,10 +80,23 @@ export function FileList({
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [dialog, setDialog] = useState<FileListDialog>(null);
   const [pending, setPending] = useState(false);
+  const [prevResetKey, setPrevResetKey] = useState(resetKey);
   const inFlightRef = useRef(false);
+  const selectionModeRef = useRef(selectionMode);
   const toolbarRef = useRef<HTMLDivElement>(null);
   // Entering or leaving selection mode unmounts the focused button: move focus to its replacement.
   const moveFocusOnModeChangeRef = useRef(false);
+
+  if (resetKey !== prevResetKey) {
+    setPrevResetKey(resetKey);
+    setDialog(null);
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  }
+
+  useEffect(() => {
+    selectionModeRef.current = selectionMode;
+  }, [selectionMode]);
 
   useEffect(() => {
     if (!moveFocusOnModeChangeRef.current) return;
@@ -127,22 +143,29 @@ export function FileList({
     setDialog(null);
   }, []);
 
-  const runAction = useCallback(async (action: () => Promise<void>): Promise<void> => {
+  const runAction = useCallback(async (action: () => Promise<boolean | void>): Promise<void> => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setPending(true);
+    let succeeded = true;
     try {
-      await action();
+      const result = await action();
+      if (result === false) succeeded = false;
     } catch {
       // The page catches repo errors and shows the toast; callbacks never reject by contract.
+      succeeded = false;
     } finally {
-      // After an action finishes: close dialogs and leave selection mode, even on a rejection.
       inFlightRef.current = false;
       setPending(false);
-      setDialog(null);
-      moveFocusOnModeChangeRef.current = true;
-      setSelectionMode(false);
-      setSelectedIds(new Set());
+      // On failure, keep the dialog open and usable alongside the error toast.
+      if (succeeded) {
+        setDialog(null);
+        if (selectionModeRef.current) {
+          moveFocusOnModeChangeRef.current = true;
+          setSelectionMode(false);
+          setSelectedIds(new Set());
+        }
+      }
     }
   }, []);
 
@@ -377,6 +400,7 @@ export function FileList({
       <MoveToWorkDialog
         open={dialog?.type === 'move'}
         currentWorkId={currentWorkId}
+        busy={isBusy}
         onClose={closeDialog}
         onConfirm={handleMoveConfirm}
       />

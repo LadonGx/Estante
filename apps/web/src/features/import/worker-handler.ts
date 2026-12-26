@@ -125,11 +125,17 @@ export function createImportWorkerHandler(
     progress(fileId, 'saving');
     const storageKey = fileKey(workFileId, storedFormat);
     const coverStoreKey = coverKey(workFileId);
+    // Only what this call started to write is rolled back: a re-import may find a cover in place.
+    const started: string[] = [];
     try {
+      started.push(storageKey);
       await fileStore.put(storageKey, blob);
-      if (cover) await fileStore.put(coverStoreKey, cover);
+      if (cover) {
+        started.push(coverStoreKey);
+        await fileStore.put(coverStoreKey, cover);
+      }
     } catch (error) {
-      await rollback(cover ? [storageKey, coverStoreKey] : [storageKey]);
+      await rollback(started);
       throw error;
     }
 

@@ -5,6 +5,7 @@ import { toSortTitle, type Progress, type WorkFile } from '@estante/shared';
 import { resetDbForTests } from '../../data/db';
 import { workRepo } from '../../data/repos';
 import { workInput } from '../../data/repos/test-fixtures';
+import { ToastProvider } from '../../ui';
 import { FileList, getFileListHeading, type FileListProps } from './file-list';
 
 const WORK_ID = '01950000-0000-7000-8000-000000000001';
@@ -98,7 +99,11 @@ function renderFileList(props: FileListProps): ReturnType<typeof render> {
     ],
     { initialEntries: ['/'] },
   );
-  return render(<RouterProvider router={router} />);
+  return render(
+    <ToastProvider>
+      <RouterProvider router={router} />
+    </ToastProvider>,
+  );
 }
 
 function getRows(): HTMLElement[] {
@@ -860,7 +865,9 @@ describe('FileList selection mode', () => {
     expect(onDelete).toHaveBeenCalledWith(['f1']);
 
     expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
-    expect(within(dialog).getByRole('button', { name: 'Excluir' })).toBeDisabled();
+    const confirmDeleteButton = within(dialog).getByRole('button', { name: 'Excluir' });
+    expect(confirmDeleteButton).toHaveAttribute('aria-busy', 'true');
+    expect(confirmDeleteButton).not.toBeDisabled();
     expect(barButton('Mover para obra…')).toBeDisabled();
     expect(barButton('Separar')).toBeDisabled();
     expect(barButton('Marcar como lido')).toBeDisabled();

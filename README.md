@@ -52,7 +52,7 @@ Todas as capturas abaixo foram feitas no build de produção com o tema padrão 
 
 O repositório é um monorepo gerenciado com `pnpm` workspaces dividido hoje em dois pacotes:
 
-- `apps/web`: aplicação web (PWA) construída com **React 19**, **Vite 8**, **React Router 8** e **TypeScript 6** em modo estrito (`strict`), com virtualização via `@tanstack/react-virtual` e fontes auto-hospedadas (`Plus Jakarta Sans`, `Sora`, `JetBrains Mono` e `Literata`).
+- `apps/web`: aplicação web (PWA) construída com **React 19**, **Vite 8**, **React Router 8** e **TypeScript 6** em modo estrito (`strict`), com virtualização via `@tanstack/react-virtual` e fontes auto-hospedadas (`Plus Jakarta Sans`, `Sora` e `Literata`).
 - `packages/shared`: tipos, utilitários compartilhados e esquemas de validação **Zod 4** (`uuid` v7 para geração de identificadores no cliente).
 
 Camadas principais da aplicação atual:

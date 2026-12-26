@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { createElement, StrictMode, type ReactNode } from 'react';
+import { ToastProvider } from '../../../ui';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type { Locator } from '@estante/shared';
 import { progressRepo } from '../../../data/repos';
@@ -33,6 +34,7 @@ function args(overrides: Partial<UsePdfProgressArgs> = {}): UsePdfProgressArgs {
 function renderProgress(initial: UsePdfProgressArgs) {
   return renderHook((props: UsePdfProgressArgs) => usePdfProgress(props), {
     initialProps: initial,
+    wrapper: ToastProvider,
   });
 }
 
@@ -502,7 +504,7 @@ describe('usePdfProgress failures', () => {
 
 describe('usePdfProgress under StrictMode', () => {
   function strictWrapper({ children }: { children: ReactNode }) {
-    return createElement(StrictMode, null, children);
+    return createElement(StrictMode, null, createElement(ToastProvider, null, children));
   }
 
   it('writes the initial page only once when effects run twice on mount', () => {

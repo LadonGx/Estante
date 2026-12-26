@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { progressRepo } from '../../../data/repos';
+import { ToastProvider } from '../../../ui';
 import {
   EPUB_PROGRESS_DEBOUNCE_MS,
   isAtBookEnd,
@@ -38,7 +39,7 @@ function reflowable(atEnd: boolean): EndProbe {
 function renderProgress(workFileId: string, getEndProbe: () => EndProbe | null = () => null) {
   return renderHook(
     (props: { workFileId: string; getEndProbe: () => EndProbe | null }) => useEpubProgress(props),
-    { initialProps: { workFileId, getEndProbe } },
+    { initialProps: { workFileId, getEndProbe }, wrapper: ToastProvider },
   );
 }
 

@@ -44,3 +44,8 @@
 .action {
   margin-top: 8px;
 }
+
+/* Two actions side by side; a single one is untouched. */
+.action > :not(:only-child) {
+  margin: 4px 6px;
+}

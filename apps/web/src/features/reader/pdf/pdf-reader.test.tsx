@@ -1,14 +1,31 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import type { ReactElement } from 'react';
+import { ToastProvider } from '../../../ui';
 import { MemoryRouter, useLocation } from 'react-router';
 import { newId, type Progress, type Work, type WorkFile } from '@estante/shared';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { workPath } from '../../../app/routes';
 import { mockViewport } from '../../../app/test-utils';
-import { EPUB_LABELS, PDF_LABELS, READER_LABELS } from '../../../constants/labels';
+import {
+  EPUB_LABELS,
+  PDF_LABELS,
+  READER_ERROR_LABELS,
+  READER_LABELS,
+} from '../../../constants/labels';
 import { setFileStore, type FileStore } from '../../../data/file-store';
 import { MemoryFileStore } from '../../../data/file-store/memory-file-store';
 import { progressRepo, type ReaderSession } from '../../../data/repos';
+
+/** The reader tells failures through toasts. */
+const render = (ui: ReactElement) => renderBare(ui, { wrapper: ToastProvider });
 
 const mocks = vi.hoisted(() => {
   class PasswordException extends Error {
@@ -94,7 +111,8 @@ function makeFile(workId: string, index: number): WorkFile {
     fileName: `manual-${index}.pdf`,
     format: 'pdf',
     originalFormat: 'pdf',
-    sizeBytes: 2048,
+    // The size of the stored blob below: a smaller one counts as missing.
+    sizeBytes: 8,
     sourceSha256: HASH,
     sha256: HASH,
     storageKey: `files/manual-${index}.pdf`,
@@ -438,8 +456,8 @@ describe('error screens', () => {
 
     render(<Harness session={session} />);
 
-    await screen.findByText(READER_LABELS.missingBlob);
-    expectErrorScreen(READER_LABELS.missingBlob, session);
+    await screen.findByText(READER_ERROR_LABELS.missingTitle);
+    expectErrorScreen(READER_ERROR_LABELS.missingTitle, session);
     expect(mocks.getDocument).not.toHaveBeenCalled();
   });
 
@@ -450,8 +468,8 @@ describe('error screens', () => {
 
     render(<Harness session={session} />);
 
-    await screen.findByText(PDF_LABELS.passwordProtected);
-    expectErrorScreen(PDF_LABELS.passwordProtected, session);
+    await screen.findByText(READER_ERROR_LABELS.passwordTitle);
+    expectErrorScreen(READER_ERROR_LABELS.passwordTitle, session);
   });
 
   it('shows the cannot-open screen for a corrupt file', async () => {
@@ -461,8 +479,8 @@ describe('error screens', () => {
 
     render(<Harness session={session} />);
 
-    await screen.findByText(READER_LABELS.cannotOpen);
-    expectErrorScreen(READER_LABELS.cannotOpen, session);
+    await screen.findByText(READER_ERROR_LABELS.corruptTitle);
+    expectErrorScreen(READER_ERROR_LABELS.corruptTitle, session);
   });
 
   it('shows the cannot-open screen for a document without pages', async () => {
@@ -472,8 +490,8 @@ describe('error screens', () => {
 
     render(<Harness session={session} />);
 
-    await screen.findByText(READER_LABELS.cannotOpen);
-    expectErrorScreen(READER_LABELS.cannotOpen, session);
+    await screen.findByText(READER_ERROR_LABELS.corruptTitle);
+    expectErrorScreen(READER_ERROR_LABELS.corruptTitle, session);
   });
 });
 

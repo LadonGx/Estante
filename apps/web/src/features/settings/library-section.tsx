@@ -1,11 +1,11 @@
 import type { ReactElement } from 'react';
 import type { AppSettings } from '@estante/shared';
 import { DENSITY_LABELS, SETTINGS_SECTION_LABELS } from '../../constants/labels';
-import { initAppSettings } from '../../data/app-settings-init';
-import { appSettingsRepo, useAppSettings } from '../../data/repos/app-settings-repo';
-import type { AppSettingsPatch } from '../../data/repos/app-settings-repo';
+import { useAppSettings } from '../../data/repos/app-settings-repo';
+import { useToast } from '../../ui';
 import { SegmentedControl } from '../reader/settings-panel/segmented-control';
 import type { SegmentedOption } from '../reader/settings-panel/segmented-control';
+import { saveGridDensity, saveShowContinueReading } from './settings-feedback';
 import styles from './settings-page.module.css';
 
 type GridDensity = AppSettings['gridDensity'];
@@ -17,16 +17,11 @@ const DENSITY_OPTIONS: SegmentedOption<GridDensity>[] = (
 /** Library preferences: "Continuar lendo" and the grid density, both saved in `AppSettings`. */
 export function LibrarySection(): ReactElement {
   const settings = useAppSettings();
+  const toast = useToast();
   // `undefined` = first query pending; `null` = no settings row yet (defaults apply).
   const ready = settings !== undefined;
   const showContinueReading = settings?.showContinueReading ?? true;
   const gridDensity: GridDensity = settings?.gridDensity ?? 'comfortable';
-
-  function update(patch: AppSettingsPatch): void {
-    void initAppSettings()
-      .then(() => appSettingsRepo.update(patch))
-      .catch((error: unknown) => console.error('Could not save library settings', error));
-  }
 
   return (
     <section className={styles.section}>
@@ -39,7 +34,7 @@ export function LibrarySection(): ReactElement {
             type="checkbox"
             role="switch"
             checked={showContinueReading}
-            onChange={(event) => update({ showContinueReading: event.target.checked })}
+            onChange={(event) => saveShowContinueReading(event.target.checked, toast)}
             className={styles.switch}
           />
         </label>
@@ -50,7 +45,7 @@ export function LibrarySection(): ReactElement {
             label={SETTINGS_SECTION_LABELS.gridDensity}
             options={DENSITY_OPTIONS}
             value={gridDensity}
-            onChange={(value) => update({ gridDensity: value })}
+            onChange={(value) => saveGridDensity(value, toast)}
           />
         </div>
       </fieldset>

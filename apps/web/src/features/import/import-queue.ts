@@ -593,8 +593,11 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
   };
 }
 
-/** Exported for tests only; the app uses `getImportQueue()`. */
-export function createLazyBrowserWorkerPort(): CallbackWorkerPort {
+/**
+ * A port with its own import worker, spawned on the first message. The queue has one (through
+ * `getImportQueue()`); each re-import creates another and calls `terminate()` when it ends.
+ */
+export function createLazyBrowserWorkerPort(): CallbackWorkerPort & { terminate(): void } {
   let worker: Worker | null = null;
   const listeners = new Set<(message: ImportWorkerResponse) => void>();
   const errorListeners = new Set<() => void>();
@@ -625,6 +628,10 @@ export function createLazyBrowserWorkerPort(): CallbackWorkerPort {
   }
 
   return {
+    terminate(): void {
+      worker?.terminate();
+      worker = null;
+    },
     postMessage(message: ImportWorkerRequest): void {
       ensureWorker().postMessage(message);
     },

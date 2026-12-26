@@ -1,9 +1,18 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FileStore, FileStoreUsage } from '../../data/file-store';
-import { SETTINGS_SECTION_LABELS } from '../../constants/labels';
+import { FEEDBACK_LABELS, SETTINGS_SECTION_LABELS } from '../../constants/labels';
+import { ToastProvider } from '../../ui';
 import { formatSize } from '../work/format-size';
 import { readStorageInfo, StorageSection } from './storage-section';
+
+function renderStorage(store: FileStore, storage: StorageManager) {
+  return render(
+    <ToastProvider>
+      <StorageSection store={store} storage={storage} />
+    </ToastProvider>,
+  );
+}
 
 const MB = 1024 * 1024;
 const GB = 1024 * 1024 * 1024;
@@ -138,7 +147,7 @@ describe('StorageSection', () => {
   it('shows the usage and a progress bar when there is a quota', async () => {
     const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: 120 * GB }));
 
-    render(<StorageSection store={store} storage={storageDouble({})} />);
+    renderStorage(store, storageDouble({}));
 
     expect(
       await screen.findByText(`${formatSize(812 * MB)} de ${formatSize(120 * GB)}`),
@@ -151,7 +160,7 @@ describe('StorageSection', () => {
   it('shows only the usage without a quota', async () => {
     const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: null }));
 
-    render(<StorageSection store={store} storage={storageDouble({})} />);
+    renderStorage(store, storageDouble({}));
 
     expect(await screen.findByText(formatSize(812 * MB))).toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
@@ -160,7 +169,7 @@ describe('StorageSection', () => {
   it('shows the label without a number before the first read resolves', () => {
     const { store } = createStore(() => new Promise<FileStoreUsage>(() => {}));
 
-    render(<StorageSection store={store} storage={storageDouble({})} />);
+    renderStorage(store, storageDouble({}));
 
     expect(screen.getByText(SETTINGS_SECTION_LABELS.storageUsed)).toBeInTheDocument();
     expect(screen.queryByText('0 B')).not.toBeInTheDocument();
@@ -178,7 +187,7 @@ describe('StorageSection', () => {
     });
     const storage = storageDouble({ persisted: async () => persisted, persist });
 
-    render(<StorageSection store={store} storage={storage} />);
+    renderStorage(store, storage);
 
     expect(await screen.findByText(SETTINGS_SECTION_LABELS.notPersisted)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: SETTINGS_SECTION_LABELS.persist }));
@@ -188,12 +197,12 @@ describe('StorageSection', () => {
     expect(usage).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps the button and shows a hint when persistence is refused', async () => {
+  it('keeps the button, shows a hint, and shows no error toast when persistence is refused', async () => {
     const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: null }));
     const persist = vi.fn(async () => false);
     const storage = storageDouble({ persisted: async () => false, persist });
 
-    render(<StorageSection store={store} storage={storage} />);
+    renderStorage(store, storage);
 
     fireEvent.click(await screen.findByRole('button', { name: SETTINGS_SECTION_LABELS.persist }));
 
@@ -202,6 +211,8 @@ describe('StorageSection', () => {
     expect(
       screen.getByRole('button', { name: SETTINGS_SECTION_LABELS.persist }),
     ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText(FEEDBACK_LABELS.persistFailed)).not.toBeInTheDocument();
   });
 
   it('drops the refusal hint once persistence is granted elsewhere', async () => {
@@ -212,7 +223,7 @@ describe('StorageSection', () => {
       persist: async () => false,
     });
 
-    render(<StorageSection store={store} storage={storage} />);
+    renderStorage(store, storage);
     fireEvent.click(await screen.findByRole('button', { name: SETTINGS_SECTION_LABELS.persist }));
     expect(await screen.findByText(SETTINGS_SECTION_LABELS.persistRefused)).toBeInTheDocument();
 
@@ -224,7 +235,7 @@ describe('StorageSection', () => {
     expect(screen.queryByText(SETTINGS_SECTION_LABELS.persistRefused)).not.toBeInTheDocument();
   });
 
-  it('asks the browser only once while a request is pending', async () => {
+  it('marks the button busy and asks the browser only once while a request is pending', async () => {
     const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: null }));
     let resolvePersist: (granted: boolean) => void = () => undefined;
     const persist = vi.fn(
@@ -235,23 +246,78 @@ describe('StorageSection', () => {
     );
     const storage = storageDouble({ persisted: async () => false, persist });
 
-    render(<StorageSection store={store} storage={storage} />);
+    renderStorage(store, storage);
     const button = await screen.findByRole('button', { name: SETTINGS_SECTION_LABELS.persist });
     fireEvent.click(button);
-    await waitFor(() => expect(button).toBeDisabled());
+    await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'true'));
+    expect(button).not.toBeDisabled();
     fireEvent.click(button);
     expect(persist).toHaveBeenCalledTimes(1);
 
     resolvePersist(false);
     expect(await screen.findByText(SETTINGS_SECTION_LABELS.persistRefused)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: SETTINGS_SECTION_LABELS.persist })).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: SETTINGS_SECTION_LABELS.persist }),
+    ).not.toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('shows a retryable error toast when persist() rejects and succeeds on retry', async () => {
+    let persisted = false;
+    const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: null }));
+    const persist = vi
+      .fn<() => Promise<boolean>>()
+      .mockRejectedValueOnce(new Error('storage error'))
+      .mockImplementationOnce(async () => {
+        persisted = true;
+        return true;
+      });
+    const storage = storageDouble({ persisted: async () => persisted, persist });
+
+    renderStorage(store, storage);
+    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_SECTION_LABELS.persist }));
+
+    expect(await screen.findByText(FEEDBACK_LABELS.persistFailed)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+
+    expect(await screen.findByText(SETTINGS_SECTION_LABELS.persisted)).toBeInTheDocument();
+    expect(screen.queryByText(FEEDBACK_LABELS.persistFailed)).not.toBeInTheDocument();
+    expect(persist).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries persist() from the error toast even after StorageSection unmounts', async () => {
+    const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: null }));
+    const persist = vi
+      .fn<() => Promise<boolean>>()
+      .mockRejectedValueOnce(new Error('storage error'))
+      .mockResolvedValueOnce(true);
+    const storage = storageDouble({ persisted: async () => false, persist });
+
+    const { rerender } = render(
+      <ToastProvider>
+        <StorageSection store={store} storage={storage} />
+      </ToastProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_SECTION_LABELS.persist }));
+    expect(await screen.findByText(FEEDBACK_LABELS.persistFailed)).toBeInTheDocument();
+
+    rerender(
+      <ToastProvider>
+        <div />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+    await waitFor(() => expect(persist).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(FEEDBACK_LABELS.persistFailed)).not.toBeInTheDocument();
   });
 
   it('re-reads the usage when the page becomes visible again', async () => {
     let usedBytes = 100 * MB;
     const { store } = createStore(async () => ({ usedBytes, quotaBytes: null }));
 
-    render(<StorageSection store={store} storage={storageDouble({})} />);
+    renderStorage(store, storageDouble({}));
     expect(await screen.findByText(formatSize(100 * MB))).toBeInTheDocument();
 
     usedBytes = 200 * MB;
@@ -263,7 +329,7 @@ describe('StorageSection', () => {
   it('shows only the usage on Tier 2 browsers without persistence APIs', async () => {
     const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: null }));
 
-    render(<StorageSection store={store} storage={storageDouble({})} />);
+    renderStorage(store, storageDouble({}));
 
     expect(await screen.findByText(formatSize(812 * MB))).toBeInTheDocument();
     expect(screen.queryByText(SETTINGS_SECTION_LABELS.persisted)).not.toBeInTheDocument();

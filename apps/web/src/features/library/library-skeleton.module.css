@@ -1,0 +1,108 @@
+.tablist {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  max-width: 100%;
+  overflow: hidden;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+}
+
+.tabPill {
+  flex: none;
+  height: 34px;
+  border-radius: var(--radius-pill);
+}
+
+.managePill {
+  flex: none;
+  width: 164px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+}
+
+.densityPill {
+  height: 32px;
+  border-radius: var(--radius-pill);
+}
+
+.sortSelect {
+  width: 196px;
+  height: 38px;
+  border-radius: var(--radius-pill);
+}
+
+.continueCover {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: var(--radius-sm);
+}
+
+.continueTitle {
+  height: 14px;
+  width: 78%;
+}
+
+.continueSub {
+  height: 12px;
+  width: 52%;
+}
+
+.continueBar {
+  height: 4px;
+  width: 100%;
+  margin-top: 2px;
+  border-radius: var(--radius-pill);
+}
+
+.cardCover {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+
+.cardTitleBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 3px;
+  height: 2.7em;
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.cardTitleBoxCompact {
+  gap: 5px;
+  padding-top: 2px;
+  height: 2.6em;
+  font-size: 0.8125rem;
+  line-height: 1.3;
+}
+
+.cardLinePrimary {
+  height: 12px;
+  width: 82%;
+}
+
+.cardLineSecondary {
+  height: 12px;
+  width: 56%;
+}
+
+.listCover {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: var(--radius-sm);
+}
+
+.listTitle {
+  height: 15px;
+  width: 44%;
+}
+
+.listMeta {
+  height: 12px;
+  width: 28%;
+}
