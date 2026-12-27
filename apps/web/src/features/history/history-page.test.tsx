@@ -398,13 +398,24 @@ function historyRows(): NodeListOf<Element> {
 }
 
 /**
+ * Turns of the event loop, not a delay: a loading timer already due fires in the first one, and the
+ * effects that cancel it, or the skeleton it asks for, are done by the end of the second.
+ */
+async function settleLoadingTimer(): Promise<void> {
+  for (let turn = 0; turn < 2; turn += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+  }
+}
+
+/**
  * Drawing 200 rows can outlast the 200 ms loading delay, and the skeleton then covers the list that
  * was already there (and would take an open dialog with it). Waits for the list that stays.
  */
 async function waitForFinalList(count: number): Promise<void> {
   await screen.findByText('Hoje', { selector: 'h2' });
-  // One turn of React's queue: the loading timer is now either cancelled or already rendered.
-  await act(async () => {});
+  await settleLoadingTimer();
   await waitFor(() => {
     expect(screen.queryByText('Carregando o Histórico')).not.toBeInTheDocument();
     expect(historyRows()).toHaveLength(count);

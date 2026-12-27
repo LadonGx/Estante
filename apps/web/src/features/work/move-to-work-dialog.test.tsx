@@ -35,7 +35,12 @@ configure({ asyncUtilTimeout: 4000 });
 async function findList(): Promise<HTMLElement> {
   const list = { name: MOVE_LABELS.title };
   await screen.findByRole('radiogroup', list);
-  await act(async () => {});
+  // Turns of the event loop, not a delay: by the end the timer was cancelled or drew the skeleton.
+  for (let turn = 0; turn < 2; turn += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+  }
   return screen.findByRole('radiogroup', list);
 }
 
