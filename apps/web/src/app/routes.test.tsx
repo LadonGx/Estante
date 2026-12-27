@@ -1,10 +1,14 @@
+import { defaultWorkFields, toSortTitle, type FileFormat } from '@estante/shared';
 import { fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ROUTES, libraryKindPath, readerPath, workPath } from './routes';
+import { resetDbForTests } from '../data/db';
+import { workFileRepo, workRepo } from '../data/repos';
+import { ROUTES, libraryKindPath, readerPath, workPath, type LibraryKind } from './routes';
 import { mockViewport, renderApp } from './test-utils';
 
-beforeEach(() => {
+beforeEach(async () => {
   window.localStorage.clear();
+  await resetDbForTests();
   mockViewport(true);
 });
 
@@ -56,20 +60,61 @@ describe('placeholder pages', () => {
   });
 });
 
-describe('Ler menu', () => {
-  it.each([
-    ['Mangás', 'manga'],
-    ['HQs', 'comic'],
-    ['Livros', 'book'],
-    ['Documentos', 'document'],
-  ])('"%s" navigates to /?aba=%s', async (label, kind) => {
-    const router = await renderApp('/novos');
-    fireEvent.click(screen.getByRole('button', { name: 'Ler' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: label }));
+describe('aba links', () => {
+  it.each<[LibraryKind, string]>([
+    ['manga', 'Mangás'],
+    ['comic', 'HQs'],
+    ['book', 'Livros'],
+    ['document', 'Documentos'],
+  ])('/?aba=%s opens Biblioteca with the "%s" tab active', async (kind, label) => {
+    const work = await workRepo.create({
+      ...defaultWorkFields(),
+      title: 'Obra de Teste',
+      sortTitle: toSortTitle('Obra de Teste'),
+      seriesKey: null,
+      kind,
+      authors: [],
+      description: null,
+      genres: [],
+      year: null,
+      coverKey: null,
+      lastReadAt: null,
+      hiddenFromHistoryAt: null,
+      source: { type: 'local' },
+    });
+    const format: FileFormat = kind === 'book' ? 'epub' : kind === 'document' ? 'pdf' : 'cbz';
+    const hash = '0'.repeat(64);
+    await workFileRepo.create({
+      workId: work.id,
+      fileName: `obra.${format}`,
+      format,
+      originalFormat: format,
+      sizeBytes: 512,
+      sourceSha256: hash,
+      sha256: hash,
+      storageKey: `files/${work.id}.${format}`,
+      coverKey: null,
+      label: 'Obra de Teste',
+      title: null,
+      number: null,
+      volume: null,
+      sortIndex: 1,
+      pageCount: format === 'epub' ? null : 20,
+      importedAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    const router = await renderApp(libraryKindPath(kind));
 
     expect(router.state.location.pathname).toBe('/');
     expect(router.state.location.search).toBe(`?aba=${kind}`);
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Biblioteca' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(await screen.findByRole('tab', { name: label })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
   });
 });
 

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import type { ChangeEvent, KeyboardEvent, ReactElement } from 'react';
+import type { ChangeEvent, KeyboardEvent, ReactElement, Ref } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { SEARCH_LABEL } from '../constants/labels';
 import { IconSearch } from '../ui';
@@ -12,12 +12,19 @@ interface Draft {
   value: string;
 }
 
+export interface SearchFieldProps {
+  className?: string;
+  inputRef?: Ref<HTMLInputElement>;
+  /** Called when the user focuses or edits the field. */
+  onInteract?: () => void;
+}
+
 /**
  * Search of the persistent app shell (spec 05):
  * on the library route typing updates `q` in place (keeping `aba`); on any other route typing
  * only changes the field and Enter navigates to `/?q=<term>`.
  */
-export function SearchField({ className }: { className?: string }): ReactElement {
+export function SearchField({ className, inputRef, onInteract }: SearchFieldProps): ReactElement {
   const inputId = useId();
   const location = useLocation();
   const navigate = useNavigate();
@@ -36,6 +43,7 @@ export function SearchField({ className }: { className?: string }): ReactElement
 
   function handleChange(event: ChangeEvent<HTMLInputElement>): void {
     const next = event.target.value;
+    onInteract?.();
     setDraft({ path: location.pathname, value: next });
     if (!onLibrary) {
       return;
@@ -78,11 +86,13 @@ export function SearchField({ className }: { className?: string }): ReactElement
         <IconSearch size={18} />
       </span>
       <input
+        ref={inputRef}
         id={inputId}
         type="search"
         className={styles.input}
         placeholder={SEARCH_LABEL}
         value={value}
+        onFocus={onInteract}
         onChange={handleChange}
         onKeyDown={handleKeyDown}
       />

@@ -4,14 +4,50 @@
   z-index: 30;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   height: var(--mobileheader-height);
   padding: 0 12px 0 16px;
   background-color: var(--bg);
   border-bottom: 1px solid var(--border);
 }
 
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
 .search {
   flex: 1;
   min-width: 0;
+}
+
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .close {
+    transition: background-color 140ms ease;
+  }
+}
+
+.close:hover {
+  background-color: var(--elevated);
 }

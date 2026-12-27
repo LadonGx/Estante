@@ -1,16 +1,12 @@
-import { NavLink, useNavigate } from 'react-router';
+import { NavLink } from 'react-router';
 import type { ReactElement } from 'react';
 import { NAV_LABELS, NAVIGATION_LABELS } from '../constants/labels';
-import { Menu } from '../ui';
+import actionStyles from './action-button.module.css';
 import { Logo } from './logo';
-import {
-  HISTORY_NAV_ITEM,
-  IMPORT_NAV_ITEM,
-  KIND_ITEMS,
-  LIBRARY_NAV_ITEM,
-  NEW_NAV_ITEM,
-} from './nav-items';
+import { IconPlus } from './nav-icons';
+import { TOP_BAR_NAV_ITEMS } from './nav-items';
 import type { NavItem } from './nav-items';
+import { ROUTES } from './routes';
 import { SearchField } from './search-field';
 import { SettingsButton } from './settings-button';
 import styles from './top-bar.module.css';
@@ -24,32 +20,32 @@ function TopBarLink({ item }: { item: NavItem }): ReactElement {
 }
 
 export function TopBar(): ReactElement {
-  const navigate = useNavigate();
-
   return (
     <header className={styles.bar}>
-      <Logo />
-      <nav aria-label={NAVIGATION_LABELS.main} className={styles.nav}>
-        <TopBarLink item={LIBRARY_NAV_ITEM} />
-        <div className={styles.read}>
-          <Menu
-            label={NAV_LABELS.read}
-            items={KIND_ITEMS.map((kind) => ({
-              id: kind.kind,
-              label: kind.label,
-              onSelect: () => {
-                void navigate(kind.to);
-              },
-            }))}
-          />
+      <div className={styles.inner}>
+        <div className={styles.left}>
+          <Logo />
+          <nav aria-label={NAVIGATION_LABELS.main} className={styles.nav}>
+            {TOP_BAR_NAV_ITEMS.map((item) => (
+              <TopBarLink key={item.id} item={item} />
+            ))}
+          </nav>
         </div>
-        <TopBarLink item={NEW_NAV_ITEM} />
-        <TopBarLink item={HISTORY_NAV_ITEM} />
-        <TopBarLink item={IMPORT_NAV_ITEM} />
-      </nav>
-      <div className={styles.actions}>
-        <SearchField className={styles.search} />
-        <SettingsButton />
+        <div className={styles.searchSlot}>
+          <SearchField className={styles.search} />
+        </div>
+        <div className={styles.actions}>
+          <NavLink
+            to={ROUTES.import}
+            end
+            aria-label={NAV_LABELS.import}
+            title={NAV_LABELS.import}
+            className={actionStyles.actionButton}
+          >
+            <IconPlus />
+          </NavLink>
+          <SettingsButton />
+        </div>
       </div>
     </header>
   );

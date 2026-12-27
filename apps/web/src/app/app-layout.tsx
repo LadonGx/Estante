@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { useSidebarSetting } from '../features/settings/sidebar-setting';
 import { BottomNav } from './bottom-nav';
 import { MobileHeader } from './mobile-header';
+import { SearchField } from './search-field';
 import { Sidebar } from './sidebar';
 import { TopBar } from './top-bar';
 import { DESKTOP_QUERY, useMediaQuery } from './use-media-query';
@@ -15,9 +16,10 @@ export function AppLayout(): ReactElement {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const { sidebar, ready } = useSidebarSetting();
 
-  // On desktop the shell depends on the saved sidebar preference: render nothing (the page
-  // background is already themed) until it is known, instead of showing the top bar and then
-  // swapping it for the sidebar. Mobile ignores the preference and renders immediately.
+  // Normal startup runs `initAppSettings()` before the router mounts, so `useAppSettings()`
+  // returns the cached row on the first render and `ready` is already true. Keep this guard for
+  // the fallback case where settings were not cached yet (e.g. if `initAppSettings()` failed), so
+  // desktop never swaps the top bar for the sidebar.
   if (isDesktop && !ready) {
     return <div className={styles.root} aria-busy="true" />;
   }
@@ -31,6 +33,11 @@ export function AppLayout(): ReactElement {
       {variant === 'mobile' ? <MobileHeader /> : null}
       <main className={styles.main}>
         <div className={styles.content}>
+          {variant === 'sidebar' ? (
+            <div className={styles.sidebarSearch}>
+              <SearchField className={styles.sidebarSearchField} />
+            </div>
+          ) : null}
           <Outlet />
         </div>
       </main>

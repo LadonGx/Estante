@@ -1,25 +1,34 @@
-import { Link, NavLink } from 'react-router';
+import { NavLink } from 'react-router';
 import type { ReactElement, ReactNode } from 'react';
 import { NAV_LABELS, NAVIGATION_LABELS } from '../constants/labels';
-import { IconBook, IconHistory, IconImport, IconLibrary, IconSparkle } from '../ui';
+import { IconHistory, IconLibrary, IconSettings, IconSparkle } from '../ui';
 import { Logo } from './logo';
-import {
-  HISTORY_NAV_ITEM,
-  IMPORT_NAV_ITEM,
-  KIND_ITEMS,
-  LIBRARY_NAV_ITEM,
-  NEW_NAV_ITEM,
-} from './nav-items';
+import { IconPlus } from './nav-icons';
+import { BOTTOM_NAV_ITEMS } from './nav-items';
 import type { NavItem } from './nav-items';
-import { SearchField } from './search-field';
-import { SettingsButton } from './settings-button';
+import { ROUTES } from './routes';
 import styles from './sidebar.module.css';
 
-function SidebarLink({ item, icon }: { item: NavItem; icon: ReactNode }): ReactElement {
+const ICONS: Record<NavItem['id'], ReactNode> = {
+  library: <IconLibrary />,
+  new: <IconSparkle />,
+  history: <IconHistory />,
+  import: <IconPlus />,
+};
+
+function SidebarLink({
+  to,
+  label,
+  icon,
+}: {
+  to: string;
+  label: string;
+  icon: ReactNode;
+}): ReactElement {
   return (
-    <NavLink to={item.to} end className={styles.link}>
+    <NavLink to={to} end className={styles.link}>
       <span className={styles.icon}>{icon}</span>
-      {item.label}
+      <span>{label}</span>
     </NavLink>
   );
 }
@@ -29,31 +38,16 @@ export function Sidebar(): ReactElement {
     <aside className={styles.sidebar}>
       <div className={styles.header}>
         <Logo />
-        <SettingsButton />
       </div>
-      <SearchField />
       <nav aria-label={NAVIGATION_LABELS.sidebar} className={styles.nav}>
-        <SidebarLink item={LIBRARY_NAV_ITEM} icon={<IconLibrary />} />
-        <div className={styles.group}>
-          <span className={styles.groupLabel}>
-            <span className={styles.icon}>
-              <IconBook />
-            </span>
-            {NAV_LABELS.read}
-          </span>
-          <ul className={styles.subList}>
-            {KIND_ITEMS.map((kind) => (
-              <li key={kind.kind}>
-                <Link to={kind.to} className={styles.subLink}>
-                  {kind.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
+        <div className={styles.primary}>
+          {BOTTOM_NAV_ITEMS.map((item) => (
+            <SidebarLink key={item.id} to={item.to} label={item.label} icon={ICONS[item.id]} />
+          ))}
         </div>
-        <SidebarLink item={NEW_NAV_ITEM} icon={<IconSparkle />} />
-        <SidebarLink item={HISTORY_NAV_ITEM} icon={<IconHistory />} />
-        <SidebarLink item={IMPORT_NAV_ITEM} icon={<IconImport />} />
+        <div className={styles.footer}>
+          <SidebarLink to={ROUTES.settings} label={NAV_LABELS.settings} icon={<IconSettings />} />
+        </div>
       </nav>
     </aside>
   );

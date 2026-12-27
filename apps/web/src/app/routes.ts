@@ -8,7 +8,7 @@ export const ROUTES = {
   settings: '/configuracoes',
 } as const;
 
-/** Filter values of the `Ler ▾` menu; feature 05 reads them from the `aba` query param. */
+/** Filter values read from the `aba` query param on the library route. */
 export type LibraryKind = 'manga' | 'comic' | 'book' | 'document';
 
 export function workPath(workId: string): string {
