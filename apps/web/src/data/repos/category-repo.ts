@@ -31,7 +31,9 @@ const RESERVED_NORMALIZED = new Set(RESERVED_TAB_NAMES.map(toSortTitle));
 /**
  * Shared by the UI and the repository so they cannot drift. Returns the rejection reason or `null`
  * when the name is valid: trimmed 1–40 characters, not a fixed tab name, and unique among active
- * categories case- and accent-insensitively (`toSortTitle`).
+ * categories case- and accent-insensitively (`toSortTitle`). Keeping the stored name of the same
+ * category (`ignoreId`, after trimming both) is accepted before any other check, so an existing
+ * category that now breaks a rule (reserved, too long, duplicate) can still be saved unchanged.
  */
 export function validateCategoryName(
   name: string,
@@ -39,6 +41,10 @@ export function validateCategoryName(
   ignoreId?: string,
 ): CategoryNameReason | null {
   const trimmed = name.trim();
+  if (ignoreId !== undefined) {
+    const stored = existing.find((category) => category.id === ignoreId && isActive(category));
+    if (stored !== undefined && stored.name.trim() === trimmed) return null;
+  }
   if (trimmed.length === 0) return 'empty';
   if (trimmed.length > MAX_CATEGORY_NAME_LENGTH) return 'too-long';
 

@@ -234,7 +234,11 @@ describe('history and manual marks / hiding', () => {
 
 describe('loadNewFilesSnapshot', () => {
   it('returns empty lists on an empty database', async () => {
-    expect(await loadNewFilesSnapshot()).toEqual({ files: [], works: [] });
+    expect(await loadNewFilesSnapshot()).toEqual({
+      files: [],
+      works: [],
+      firstFileIds: new Set(),
+    });
   });
 
   it('orders files by importedAt desc, whatever the creation order', async () => {
@@ -303,5 +307,116 @@ describe('loadNewFilesSnapshot', () => {
     expect(snapshot.works.map((row) => row.id).sort()).toEqual(
       [first.work.id, second.work.id].sort(),
     );
+  });
+
+  it('returns the only file of a work as its first file', async () => {
+    const work = await createReadableWork('Solo', null);
+    const file = await createFile(work.id, { importedAt: stamp(10) });
+
+    const snapshot = await loadNewFilesSnapshot();
+
+    expect([...snapshot.firstFileIds]).toEqual([file.id]);
+  });
+
+  it('ties files imported in the same second and picks the first in reading order', async () => {
+    const work = await createReadableWork('Series', null);
+    const firstInReadingOrder = await createFile(work.id, {
+      label: 'Cap. 1',
+      fileName: 'cap-1.cbz',
+      number: 1,
+      sortIndex: 1,
+      importedAt: '2026-01-01T00:00:10.900Z',
+    });
+    await createFile(work.id, {
+      label: 'Cap. 2',
+      fileName: 'cap-2.cbz',
+      number: 2,
+      sortIndex: 2,
+      importedAt: '2026-01-01T00:00:10.100Z',
+    });
+
+    const snapshot = await loadNewFilesSnapshot();
+
+    expect([...snapshot.firstFileIds]).toEqual([firstInReadingOrder.id]);
+  });
+
+  it('compares importedAt by time, not by text', async () => {
+    const work = await createReadableWork('Offsets', null);
+    // 00:00 UTC, written with an offset so its text sorts after the later 02:00 UTC stamp.
+    const early = await createFile(work.id, {
+      importedAt: '2026-01-01T03:00:00+03:00',
+    });
+    await createFile(work.id, { importedAt: '2026-01-01T02:00:00Z' });
+
+    const snapshot = await loadNewFilesSnapshot();
+
+    expect([...snapshot.firstFileIds]).toEqual([early.id]);
+  });
+
+  it('keeps the old first file when a new chapter is added later', async () => {
+    const work = await createReadableWork('Series', null);
+    const first = await createFile(work.id, {
+      label: 'Cap. 1',
+      number: 1,
+      sortIndex: 1,
+      importedAt: stamp(10),
+    });
+    const added = await createFile(work.id, {
+      label: 'Cap. 2',
+      number: 2,
+      sortIndex: 2,
+      importedAt: stamp(20),
+    });
+
+    const snapshot = await loadNewFilesSnapshot();
+
+    expect(snapshot.files.map((file) => file.id)).toEqual([added.id, first.id]);
+    expect([...snapshot.firstFileIds]).toEqual([first.id]);
+  });
+
+  it('points to a first file outside the 200-file page, so no file on screen is first', async () => {
+    const work = await createReadableWork('Long series', null);
+    const files: WorkFile[] = [];
+    for (let index = 0; index <= ACTIVITY_LIMIT; index += 1) {
+      files.push(
+        await createFile(work.id, {
+          label: `Cap. ${index}`,
+          number: index,
+          sortIndex: index,
+          importedAt: stamp(index),
+        }),
+      );
+    }
+    const oldest = files[0]!;
+
+    const snapshot = await loadNewFilesSnapshot();
+
+    expect(snapshot.files).toHaveLength(ACTIVITY_LIMIT);
+    expect(snapshot.firstFileIds.size).toBe(1);
+    expect(snapshot.firstFileIds.has(oldest.id)).toBe(true);
+    expect(snapshot.files.every((file) => !snapshot.firstFileIds.has(file.id))).toBe(true);
+  });
+
+  it('moves to the next file when the first file is deleted', async () => {
+    const work = await createReadableWork('Series', null);
+    const first = await createFile(work.id, {
+      label: 'Cap. 1',
+      number: 1,
+      sortIndex: 1,
+      importedAt: stamp(10),
+    });
+    const next = await createFile(work.id, {
+      label: 'Cap. 2',
+      number: 2,
+      sortIndex: 2,
+      importedAt: stamp(20),
+    });
+
+    await workRepo.softDeleteFiles([first.id]);
+
+    const snapshot = await loadNewFilesSnapshot();
+
+    expect(snapshot.files.map((file) => file.id)).toEqual([next.id]);
+    expect([...snapshot.firstFileIds]).toEqual([next.id]);
   });
 });

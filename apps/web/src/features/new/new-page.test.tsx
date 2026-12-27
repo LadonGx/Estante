@@ -225,7 +225,7 @@ function buildSnapshot(count: number): NewFilesSnapshot {
     });
   }
 
-  return { files, works };
+  return { files, works, firstFileIds: new Set(files.map((file) => file.id)) };
 }
 
 beforeEach(async () => {

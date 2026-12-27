@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { newId, type Category } from '@estante/shared';
 import { categoryRepo, CategoryNameError, validateCategoryName } from './category-repo';
 import { db, resetDbForTests } from '../db';
 import { workCategoryRepo } from './work-category-repo';
@@ -13,6 +14,22 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+/** Raw row: bypasses `create`, so reserved or otherwise invalid names can exist from before. */
+async function addRawCategory(name: string, sortIndex = 0): Promise<Category> {
+  const now = '2026-01-01T00:00:00.000Z';
+  const category: Category = {
+    id: newId(),
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null,
+    ownerId: null,
+    name,
+    sortIndex,
+  };
+  await db.categories.add(category);
+  return category;
+}
 
 describe('categoryRepo.create', () => {
   it('stores the trimmed name and assigns sortIndex max + 1, starting at 0', async () => {
@@ -278,5 +295,82 @@ describe('categoryRepo.softDelete', () => {
     await expect(
       categoryRepo.softDelete('0190a000-0000-7000-8000-000000000000'),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('unchanged stored names and the reserved Documentos name', () => {
+  it('accepts saving, updating and reordering an existing category named Documentos', async () => {
+    const category = await addRawCategory('Documentos');
+    const work = await workRepo.create(workInput({ title: 'Com Documentos' }));
+    await workCategoryRepo.setCategoriesForWork(work.id, [category.id]);
+
+    expect(validateCategoryName('Documentos', [category], category.id)).toBeNull();
+    expect(validateCategoryName('  Documentos  ', [category], category.id)).toBeNull();
+
+    const renamed = await categoryRepo.rename(category.id, '  Documentos  ');
+    expect(renamed.name).toBe('Documentos');
+    const updated = await categoryRepo.update(category.id, { name: 'Documentos' });
+    expect(updated.name).toBe('Documentos');
+
+    const other = await categoryRepo.create('Outros');
+    await categoryRepo.reorder([other.id, category.id]);
+    const ordered = await categoryRepo.listOrdered();
+    expect(ordered.map((row) => row.name)).toEqual(['Outros', 'Documentos']);
+    expect(ordered.map((row) => row.sortIndex)).toEqual([0, 1]);
+
+    const links = await workCategoryRepo.listByCategory(category.id);
+    expect(links.map((link) => link.workId)).toEqual([work.id]);
+  });
+
+  it('refuses renaming an existing Documentos category to a reserved name variant', async () => {
+    const category = await addRawCategory('Documentos');
+
+    await expect(categoryRepo.rename(category.id, 'documentos')).rejects.toMatchObject({
+      name: 'CategoryNameError',
+      reason: 'reserved',
+    });
+    await expect(categoryRepo.update(category.id, { name: 'DOCUMENTOS' })).rejects.toMatchObject({
+      reason: 'reserved',
+    });
+    expect((await categoryRepo.get(category.id))?.name).toBe('Documentos');
+  });
+
+  it('refuses renaming or updating another category to Documentos', async () => {
+    await addRawCategory('Documentos');
+    const other = await categoryRepo.create('Outros');
+
+    await expect(categoryRepo.rename(other.id, 'Documentos')).rejects.toMatchObject({
+      reason: 'reserved',
+    });
+    await expect(categoryRepo.update(other.id, { name: 'documentos' })).rejects.toMatchObject({
+      reason: 'reserved',
+    });
+    expect((await categoryRepo.get(other.id))?.name).toBe('Outros');
+  });
+
+  it('accepts PDFs as a new category and refuses Documentos in create', async () => {
+    const pdfs = await categoryRepo.create('PDFs');
+    expect(pdfs.name).toBe('PDFs');
+
+    await expect(categoryRepo.create('Documentos')).rejects.toMatchObject({
+      name: 'CategoryNameError',
+      reason: 'reserved',
+    });
+    await expect(categoryRepo.create('documentos')).rejects.toMatchObject({ reason: 'reserved' });
+  });
+
+  it('accepts an unchanged stored name that breaks another rule', async () => {
+    const longName = 'x'.repeat(41);
+    const longCategory = await addRawCategory(longName);
+    expect((await categoryRepo.rename(longCategory.id, longName)).name).toBe(longName);
+    expect((await categoryRepo.update(longCategory.id, { name: `  ${longName}  ` })).name).toBe(
+      longName,
+    );
+
+    const first = await addRawCategory('Repetida', 1);
+    const second = await addRawCategory('Repetida', 2);
+    expect(validateCategoryName('Repetida', [first, second], second.id)).toBeNull();
+    expect((await categoryRepo.rename(second.id, 'Repetida')).name).toBe('Repetida');
+    expect((await categoryRepo.update(second.id, { name: 'Repetida' })).name).toBe('Repetida');
   });
 });
