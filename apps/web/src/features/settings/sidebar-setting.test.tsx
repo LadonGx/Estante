@@ -1,3 +1,4 @@
+import { DEFAULT_APP_SETTINGS } from '@estante/shared';
 import { act, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FEEDBACK_LABELS } from '../../constants/labels';
@@ -23,6 +24,7 @@ describe('useSidebarSetting', () => {
 
   it('reads the stored value from Dexie', async () => {
     await appSettingsRepo.createIfMissing({
+      ...DEFAULT_APP_SETTINGS,
       theme: 'matte',
       sidebar: true,
       gridDensity: 'comfortable',

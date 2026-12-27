@@ -10,7 +10,7 @@ import {
 import type { ReactElement } from 'react';
 import { ToastProvider } from '../../../ui';
 import { MemoryRouter, useLocation } from 'react-router';
-import { newId, type Progress, type Work, type WorkFile } from '@estante/shared';
+import { newId, type Progress, type Work, type WorkFile, defaultWorkFields } from '@estante/shared';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { workPath } from '../../../app/routes';
 import { mockViewport } from '../../../app/test-utils';
@@ -97,6 +97,7 @@ function makeWork(): Work {
     lastReadAt: null,
     hiddenFromHistoryAt: null,
     source: { type: 'local' },
+    ...defaultWorkFields(),
   };
 }
 

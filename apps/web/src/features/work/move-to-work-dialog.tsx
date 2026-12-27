@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactElement } from 'react';
-import { toSortTitle, type Work } from '@estante/shared';
+import { displayCoverKey, toSortTitle, type Work } from '@estante/shared';
 import {
   FEEDBACK_LABELS,
   KIND_SINGULAR_LABELS,
@@ -263,7 +263,7 @@ export function MoveToWorkDialog({
             >
               <span className={styles.coverSlot}>
                 <WorkCover
-                  coverKey={work.coverKey}
+                  coverKey={displayCoverKey(work)}
                   title={work.title}
                   size="sm"
                   className={styles.cover}

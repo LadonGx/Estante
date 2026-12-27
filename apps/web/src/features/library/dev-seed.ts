@@ -1,5 +1,6 @@
 import {
   computeSortIndex,
+  defaultWorkFields,
   formatFileLabel,
   toSortTitle,
   type FileFormat,
@@ -65,6 +66,7 @@ export async function seedSyntheticWorks(count: number): Promise<void> {
           lastReadAt: null,
           hiddenFromHistoryAt: null,
           source: { type: 'local' },
+          ...defaultWorkFields(),
         });
 
         const existingSortIndexes: number[] = [];

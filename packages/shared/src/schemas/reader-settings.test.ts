@@ -1,5 +1,12 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { newId, readerSettingsSchema, type ReadingDirection, type ReaderSettings } from '../index';
+import {
+  DEFAULT_READER_SETTINGS,
+  newId,
+  readerSettingsSchema,
+  type ProgressBarPosition,
+  type ReadingDirection,
+  type ReaderSettings,
+} from '../index';
 
 function makeValidReaderSettings(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   const now = '2026-12-15T10:00:00.000Z';
@@ -10,20 +17,47 @@ function makeValidReaderSettings(overrides: Record<string, unknown> = {}): Recor
     deletedAt: null,
     ownerId: null,
     workId: newId(),
-    visual: { mode: 'single', direction: null, background: 'default', fit: 'screen' },
-    text: { theme: 'dark', font: 'serif', fontSize: 100, columnWidthCh: 66 },
+    visual: { ...DEFAULT_READER_SETTINGS.visual },
+    text: { ...DEFAULT_READER_SETTINGS.text },
     ...overrides,
   };
 }
 
+const visualWith = (patch: Record<string, unknown>): Record<string, unknown> => ({
+  ...DEFAULT_READER_SETTINGS.visual,
+  ...patch,
+});
+
+const textWith = (patch: Record<string, unknown>): Record<string, unknown> => ({
+  ...DEFAULT_READER_SETTINGS.text,
+  ...patch,
+});
+
+const acceptsVisual = (patch: Record<string, unknown>): boolean =>
+  readerSettingsSchema.safeParse(makeValidReaderSettings({ visual: visualWith(patch) })).success;
+
+const acceptsText = (patch: Record<string, unknown>): boolean =>
+  readerSettingsSchema.safeParse(makeValidReaderSettings({ text: textWith(patch) })).success;
+
 describe('readerSettingsSchema', () => {
   it('matches the spec contract types', () => {
     expectTypeOf<ReaderSettings['visual']['direction']>().toEqualTypeOf<ReadingDirection | null>();
-    expectTypeOf<ReaderSettings['visual']['mode']>().toEqualTypeOf<'single' | 'longStrip'>();
+    expectTypeOf<ReaderSettings['visual']['mode']>().toEqualTypeOf<
+      'single' | 'longStrip' | 'double'
+    >();
     expectTypeOf<ReaderSettings['visual']['background']>().toEqualTypeOf<
       'default' | 'oled' | 'white'
     >();
-    expectTypeOf<ReaderSettings['visual']['fit']>().toEqualTypeOf<'screen' | 'width'>();
+    expectTypeOf<ReaderSettings['visual']['fit']>().toEqualTypeOf<
+      'screen' | 'width' | 'original'
+    >();
+    expectTypeOf<ReaderSettings['visual']['stripWidth']>().toEqualTypeOf<number | null>();
+    expectTypeOf<
+      ReaderSettings['visual']['progressBar']
+    >().toEqualTypeOf<ProgressBarPosition | null>();
+    expectTypeOf<
+      ReaderSettings['text']['progressBar']
+    >().toEqualTypeOf<ProgressBarPosition | null>();
     expectTypeOf<ReaderSettings['text']['theme']>().toEqualTypeOf<
       'paper' | 'sepia' | 'dark' | 'oled'
     >();
@@ -47,7 +81,7 @@ describe('readerSettingsSchema', () => {
       expect(
         readerSettingsSchema.safeParse(
           makeValidReaderSettings({
-            visual: { mode: 'longStrip', direction, background: 'oled', fit: 'width' },
+            visual: visualWith({ mode: 'longStrip', direction, background: 'oled', fit: 'width' }),
           }),
         ).success,
       ).toBe(true);
@@ -56,7 +90,7 @@ describe('readerSettingsSchema', () => {
       expect(
         readerSettingsSchema.safeParse(
           makeValidReaderSettings({
-            text: { theme: 'paper', font: 'sans', fontSize, columnWidthCh: 50 },
+            text: textWith({ theme: 'paper', font: 'sans', fontSize, columnWidthCh: 50 }),
           }),
         ).success,
       ).toBe(true);
@@ -64,7 +98,7 @@ describe('readerSettingsSchema', () => {
     expect(
       readerSettingsSchema.safeParse(
         makeValidReaderSettings({
-          text: { theme: 'oled', font: 'serif', fontSize: 150, columnWidthCh: 72 },
+          text: textWith({ theme: 'oled', font: 'serif', fontSize: 150, columnWidthCh: 72 }),
         }),
       ).success,
     ).toBe(true);
@@ -75,7 +109,7 @@ describe('readerSettingsSchema', () => {
       expect(
         readerSettingsSchema.safeParse(
           makeValidReaderSettings({
-            text: { theme: 'dark', font: 'serif', fontSize, columnWidthCh: 66 },
+            text: textWith({ theme: 'dark', font: 'serif', fontSize, columnWidthCh: 66 }),
           }),
         ).success,
       ).toBe(false);
@@ -87,7 +121,7 @@ describe('readerSettingsSchema', () => {
       expect(
         readerSettingsSchema.safeParse(
           makeValidReaderSettings({
-            text: { theme: 'dark', font: 'serif', fontSize: 100, columnWidthCh },
+            text: textWith({ theme: 'dark', font: 'serif', fontSize: 100, columnWidthCh }),
           }),
         ).success,
       ).toBe(false);
@@ -98,28 +132,48 @@ describe('readerSettingsSchema', () => {
     expect(
       readerSettingsSchema.safeParse(
         makeValidReaderSettings({
-          visual: { mode: 'double', direction: null, background: 'default', fit: 'screen' },
+          visual: visualWith({
+            mode: 'triple',
+            direction: null,
+            background: 'default',
+            fit: 'screen',
+          }),
         }),
       ).success,
     ).toBe(false);
     expect(
       readerSettingsSchema.safeParse(
         makeValidReaderSettings({
-          visual: { mode: 'single', direction: 'ttb', background: 'default', fit: 'screen' },
+          visual: visualWith({
+            mode: 'single',
+            direction: 'ttb',
+            background: 'default',
+            fit: 'screen',
+          }),
         }),
       ).success,
     ).toBe(false);
     expect(
       readerSettingsSchema.safeParse(
         makeValidReaderSettings({
-          visual: { mode: 'single', direction: null, background: 'beige', fit: 'screen' },
+          visual: visualWith({
+            mode: 'single',
+            direction: null,
+            background: 'beige',
+            fit: 'screen',
+          }),
         }),
       ).success,
     ).toBe(false);
     expect(
       readerSettingsSchema.safeParse(
         makeValidReaderSettings({
-          visual: { mode: 'single', direction: null, background: 'default', fit: 'height' },
+          visual: visualWith({
+            mode: 'single',
+            direction: null,
+            background: 'default',
+            fit: 'height',
+          }),
         }),
       ).success,
     ).toBe(false);
@@ -129,14 +183,14 @@ describe('readerSettingsSchema', () => {
     expect(
       readerSettingsSchema.safeParse(
         makeValidReaderSettings({
-          text: { theme: 'night', font: 'serif', fontSize: 100, columnWidthCh: 66 },
+          text: textWith({ theme: 'night', font: 'serif', fontSize: 100, columnWidthCh: 66 }),
         }),
       ).success,
     ).toBe(false);
     expect(
       readerSettingsSchema.safeParse(
         makeValidReaderSettings({
-          text: { theme: 'dark', font: 'mono', fontSize: 100, columnWidthCh: 66 },
+          text: textWith({ theme: 'dark', font: 'mono', fontSize: 100, columnWidthCh: 66 }),
         }),
       ).success,
     ).toBe(false);
@@ -164,5 +218,65 @@ describe('readerSettingsSchema', () => {
     const record = makeValidReaderSettings();
     delete record['updatedAt'];
     expect(readerSettingsSchema.safeParse(record).success).toBe(false);
+  });
+
+  const PROGRESS_BARS = ['left', 'top', 'right', 'bottom', 'hidden', null];
+
+  it.each([
+    ['mode', ['single', 'longStrip', 'double']],
+    ['fit', ['screen', 'width', 'original']],
+    ['autoScrollMode', ['continuous', 'step']],
+    ['scrollStyle', ['smooth', 'instant']],
+    ['progressBar', PROGRESS_BARS],
+  ])('accepts every value of visual.%s and rejects the others', (field, values) => {
+    for (const value of values) expect(acceptsVisual({ [field]: value })).toBe(true);
+    for (const value of ['other', '', 1, undefined]) {
+      expect(acceptsVisual({ [field]: value })).toBe(false);
+    }
+  });
+
+  it('accepts every text.progressBar and rejects the others', () => {
+    for (const progressBar of PROGRESS_BARS) expect(acceptsText({ progressBar })).toBe(true);
+    for (const progressBar of ['other', '', 1, undefined]) {
+      expect(acceptsText({ progressBar })).toBe(false);
+    }
+  });
+
+  it.each([
+    'doubleOffset',
+    'stretchSmall',
+    'cropBorders',
+    'warmFilter',
+    'grayscale',
+    'swipeToTurn',
+  ])('takes only a boolean in visual.%s', (field) => {
+    for (const value of [true, false]) expect(acceptsVisual({ [field]: value })).toBe(true);
+    for (const value of ['true', 0, null, undefined]) {
+      expect(acceptsVisual({ [field]: value })).toBe(false);
+    }
+  });
+
+  it.each([
+    ['brightness', 30, 100],
+    ['stripWidth', 10, 100],
+    ['stripGap', 0, 48],
+    ['autoTurnSeconds', 3, 60],
+    ['autoScrollSpeed', 20, 500],
+    ['scrollStep', 25, 100],
+  ])('limits visual.%s to the integers %i..%i', (field, min, max) => {
+    for (const value of [min, max]) expect(acceptsVisual({ [field]: value })).toBe(true);
+    for (const value of [min - 1, max + 1, min + 0.5, String(min), Number.NaN, undefined]) {
+      expect(acceptsVisual({ [field]: value })).toBe(false);
+    }
+    expect(acceptsVisual({ [field]: null })).toBe(field === 'stripWidth');
+  });
+
+  it('requires every new field', () => {
+    const visual = visualWith({});
+    const text = textWith({});
+    delete visual['brightness'];
+    delete text['progressBar'];
+    expect(readerSettingsSchema.safeParse(makeValidReaderSettings({ visual })).success).toBe(false);
+    expect(readerSettingsSchema.safeParse(makeValidReaderSettings({ text })).success).toBe(false);
   });
 });

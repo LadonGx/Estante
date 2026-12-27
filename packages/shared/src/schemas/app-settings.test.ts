@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   appSettingsSchema,
+  DEFAULT_APP_SETTINGS,
   librarySortSchema,
   newId,
   type AppSettings,
@@ -16,11 +17,8 @@ function makeValidAppSettings(overrides: Record<string, unknown> = {}): Record<s
     updatedAt: now,
     deletedAt: null,
     ownerId: null,
-    theme: 'matte',
+    ...DEFAULT_APP_SETTINGS,
     sidebar: true,
-    gridDensity: 'comfortable',
-    showContinueReading: true,
-    librarySort: 'title',
     ...overrides,
   };
 }
@@ -107,5 +105,19 @@ describe('appSettingsSchema', () => {
     const record = makeValidAppSettings();
     delete record['updatedAt'];
     expect(appSettingsSchema.safeParse(record).success).toBe(false);
+  });
+
+  it.each([
+    ['metadataLanguage', ['pt-BR', 'en']],
+    ['organizeByFileName', [true, false]],
+    ['progressBar', ['left', 'top', 'right', 'bottom', 'hidden']],
+    ['defaultComicKind', ['comic', 'manga']],
+  ])('requires %s and accepts only its values', (field, values) => {
+    const accepts = (value: unknown): boolean =>
+      appSettingsSchema.safeParse(makeValidAppSettings({ [field]: value })).success;
+    for (const value of values) expect(accepts(value)).toBe(true);
+    for (const value of ['other', '', 'true', 1, null, undefined]) {
+      expect(accepts(value)).toBe(false);
+    }
   });
 });

@@ -1,6 +1,11 @@
-import type { ReaderSettings } from '@estante/shared';
 import { describe, expect, it } from 'vitest';
-import { BOOK_FONT_FAMILY, BOOK_THEMES, columnWidthPx, textSettingsToCss } from './text-styles';
+import {
+  BOOK_FONT_FAMILY,
+  BOOK_THEMES,
+  columnWidthPx,
+  textSettingsToCss,
+  type BookText,
+} from './text-styles';
 import type { BookFontUrls } from './types';
 
 const FONTS: BookFontUrls = {
@@ -10,7 +15,7 @@ const FONTS: BookFontUrls = {
   jakartaItalic: 'blob:http://localhost/jakarta-italic',
 };
 
-const TEXT: ReaderSettings['text'] = {
+const TEXT: BookText = {
   theme: 'paper',
   font: 'serif',
   fontSize: 100,

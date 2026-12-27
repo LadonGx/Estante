@@ -6,6 +6,7 @@ import {
   type Work,
   type WorkFile,
   type WorkKind,
+  defaultWorkFields,
 } from '@estante/shared';
 import { mockViewport, renderApp } from '../../app/test-utils';
 import { FEEDBACK_LABELS } from '../../constants/labels';
@@ -58,6 +59,7 @@ async function seedWork({
     lastReadAt: null,
     hiddenFromHistoryAt: null,
     source: { type: 'local' },
+    ...defaultWorkFields(),
   });
 
   const files: WorkFile[] = [];

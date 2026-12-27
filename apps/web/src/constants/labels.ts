@@ -498,6 +498,19 @@ export const APP_ERROR_LABELS = {
   reload: 'Recarregar',
 } as const;
 
+/** Full-screen messages shown while opening the database (spec 13). */
+export const DATABASE_LABELS = {
+  blockedTitle: 'Feche as outras abas da Estante',
+  blockedDescription: 'Esta tela continua sozinha assim que as outras abas forem fechadas.',
+  outdatedTitle: 'A Estante foi atualizada',
+  outdatedDescription:
+    'Uma versão mais nova foi aberta em outra aba. Recarregue para continuar usando a Estante.',
+  outdatedAction: 'Recarregar',
+  failedTitle: 'Não deu para abrir sua biblioteca',
+  failedDescription: 'Algo impediu o acesso à biblioteca agora. Tente de novo em instantes.',
+  failedAction: 'Tentar de novo',
+} as const;
+
 export const UNSUPPORTED_BROWSER_LABELS = {
   message:
     'Este navegador (ou a janela anônima) não permite guardar arquivos no aparelho. Use o Chrome, o Edge ou instale o app.',

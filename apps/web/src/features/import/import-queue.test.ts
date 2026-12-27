@@ -404,6 +404,32 @@ describe('import coordinator (integration with worker handler, Dexie and MemoryF
     }
   });
 
+  it('keeps the custom cover of a series when an earlier volume is imported into it', async () => {
+    const fileStore = new MemoryFileStore();
+    const port = createInProcessWorkerPort({
+      fileStore,
+      makeThumbnail: async () => new Blob(['cover'], { type: 'image/webp' }),
+    });
+    const queue = createImportQueue({ port, fileStore });
+    queue.add([loadFixtureFile('series-vol3.cbz')], 'comic');
+    await waitForQueueIdle(queue, 1);
+    const [before] = await workRepo.list();
+    const customCoverKey = 'covers/work-custom';
+    await fileStore.put(customCoverKey, new Blob(['custom'], { type: 'image/webp' }));
+    await workRepo.update(before!.id, { customCoverKey });
+
+    queue.add([loadFixtureFile('series-vol1.cbz')], 'comic');
+    await waitForQueueIdle(queue, 2);
+
+    const works = await workRepo.list();
+    expect(works).toHaveLength(1);
+    const [first] = await workFileRepo.listByWork(before!.id);
+    expect(works[0]!.coverKey).toBe(first!.coverKey);
+    expect(works[0]!.coverKey).not.toBe(before!.coverKey);
+    expect(works[0]!.customCoverKey).toBe(customCoverKey);
+    expect(await (await fileStore.get(customCoverKey)).text()).toBe('custom');
+  });
+
   it('applies batch selector Mangá to CBZ without Manga metadata while keeping EPUB as book', async () => {
     const fileStore = new MemoryFileStore();
     const port = createInProcessWorkerPort({

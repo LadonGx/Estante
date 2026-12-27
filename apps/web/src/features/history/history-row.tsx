@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
+import { displayCoverKey } from '@estante/shared';
 import { readerPath } from '../../app/routes';
 import { FILE_LIST_LABELS, HISTORY_LABELS } from '../../constants/labels';
 import { IconButton, IconClose, ProgressBar } from '../../ui';
@@ -77,7 +78,7 @@ export function HistoryRow({ entry, now, onRemove, registerLink }: HistoryRowPro
       <Link to={readerPath(destination.id)} ref={setLink} className={styles.link}>
         <span className={styles.coverSlot}>
           <WorkCover
-            coverKey={work.coverKey}
+            coverKey={displayCoverKey(work)}
             title={work.title}
             size="sm"
             className={styles.cover}

@@ -1,0 +1,26 @@
+/* Full-screen database state messages (blocked, outdated, failed). */
+.screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 24px;
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+.content {
+  width: 100%;
+  max-width: 28rem;
+}
+
+.dangerIcon {
+  color: var(--danger);
+}
+
+/* Keep the button above the fixed PWA update toast on narrow screens. */
+@media (max-width: 767px) {
+  .screen {
+    padding-bottom: calc(var(--bottomnav-height) + env(safe-area-inset-bottom, 0px) + 140px);
+  }
+}

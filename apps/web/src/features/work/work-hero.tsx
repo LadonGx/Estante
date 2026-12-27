@@ -1,7 +1,13 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
-import { resolveCurrentWorkFile, type Progress, type Work, type WorkFile } from '@estante/shared';
+import {
+  displayCoverKey,
+  resolveCurrentWorkFile,
+  type Progress,
+  type Work,
+  type WorkFile,
+} from '@estante/shared';
 import { readerPath } from '../../app/routes';
 import { KIND_SINGULAR_LABELS, WORK_LABELS } from '../../constants/labels';
 import { IconButton, Menu, Pill } from '../../ui';
@@ -40,7 +46,8 @@ export function WorkHero({
 }: WorkHeroProps): ReactElement {
   const { slotRef: menuSlotRef, withTriggerFocus } = useMenuTriggerFocus();
   const heroRef = useRef<HTMLElement>(null);
-  const bannerUrl = useCoverUrl(work.coverKey);
+  const coverKey = displayCoverKey(work);
+  const bannerUrl = useCoverUrl(coverKey);
   const [failedBannerUrl, setFailedBannerUrl] = useState<string | null>(null);
   const showBannerImage = bannerUrl !== null && failedBannerUrl !== bannerUrl;
 
@@ -127,12 +134,7 @@ export function WorkHero({
 
       <div className={styles.content}>
         <div className={styles.coverSlot}>
-          <WorkCover
-            coverKey={work.coverKey}
-            title={work.title}
-            size="lg"
-            className={styles.cover}
-          />
+          <WorkCover coverKey={coverKey} title={work.title} size="lg" className={styles.cover} />
         </div>
 
         <div className={styles.meta}>

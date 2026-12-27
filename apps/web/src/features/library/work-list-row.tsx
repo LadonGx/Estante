@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
+import { displayCoverKey } from '@estante/shared';
 import { workPath } from '../../app/routes';
 import { LIBRARY_LABELS } from '../../constants/labels';
 import { Pill, ProgressBar } from '../../ui';
@@ -31,7 +32,7 @@ export function WorkListRow({
       <Link to={workPath(entry.work.id)} className={styles.link} aria-label={entry.work.title}>
         <div className={styles.coverSlot}>
           <WorkCover
-            coverKey={entry.work.coverKey}
+            coverKey={displayCoverKey(entry.work)}
             title={entry.work.title}
             size="sm"
             className={styles.cover}

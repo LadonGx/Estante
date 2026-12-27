@@ -15,8 +15,20 @@ describe('readerSettingsRepo.getForWork', () => {
     const settings = await readerSettingsRepo.getForWork(work.id);
 
     expect(settings).toEqual({
-      visual: { mode: 'single', direction: null, background: 'default', fit: 'screen' },
-      text: { theme: 'dark', font: 'serif', fontSize: 100, columnWidthCh: 66 },
+      visual: {
+        ...DEFAULT_READER_SETTINGS.visual,
+        mode: 'single',
+        direction: null,
+        background: 'default',
+        fit: 'screen',
+      },
+      text: {
+        ...DEFAULT_READER_SETTINGS.text,
+        theme: 'dark',
+        font: 'serif',
+        fontSize: 100,
+        columnWidthCh: 66,
+      },
     });
     expect(settings).toEqual({
       visual: DEFAULT_READER_SETTINGS.visual,

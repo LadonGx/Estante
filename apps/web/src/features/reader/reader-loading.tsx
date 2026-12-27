@@ -12,6 +12,7 @@ import type { ReaderSession } from '../../data/repos';
 import { IconArrowLeft, Skeleton, SkeletonScreen } from '../../ui';
 import { backdropOf } from './reader-backdrop';
 import styles from './reader-loading.module.css';
+import { supportedVisual } from './visual/supported-visual';
 
 const MINIMUM_SHAPE_MS = 300;
 
@@ -74,7 +75,9 @@ function TextShape({ session }: { session: ReaderSession }): ReactElement {
 /** The class of the page panel: the same box the reader will give the real page. */
 function pageClassOf(session: ReaderSession): string | undefined {
   if (session.file.format === 'pdf') return styles.pagePdf;
-  const settings = session.readerSettings?.visual ?? DEFAULT_READER_SETTINGS.visual;
+  const settings = supportedVisual(
+    session.readerSettings?.visual ?? DEFAULT_READER_SETTINGS.visual,
+  );
   if (settings.mode === 'longStrip') {
     return settings.fit === 'screen' ? styles.pageStripScreen : styles.pageStripWidth;
   }

@@ -1,4 +1,10 @@
-import type { Category, Progress, Work, WorkFile } from '@estante/shared';
+import {
+  defaultWorkFields,
+  type Category,
+  type Progress,
+  type Work,
+  type WorkFile,
+} from '@estante/shared';
 import type { NewRecord } from './base-repo';
 import { progressRepo } from './progress-repo';
 import { workFileRepo } from './work-file-repo';
@@ -27,6 +33,7 @@ export function workInput(overrides: Partial<NewRecord<Work>> = {}): NewRecord<W
     lastReadAt: null,
     hiddenFromHistoryAt: null,
     source: { type: 'local' },
+    ...defaultWorkFields(),
     ...overrides,
   };
 }

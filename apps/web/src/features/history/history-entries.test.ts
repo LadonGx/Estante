@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Progress, Work, WorkFile } from '@estante/shared';
+import { defaultWorkFields, type Progress, type Work, type WorkFile } from '@estante/shared';
 import type { HistorySnapshot } from '../../data/repos';
 import { buildHistoryEntries } from './history-entries';
 
@@ -33,6 +33,7 @@ function makeWork(id: string, lastReadAt: string | null = T3, overrides: Partial
     lastReadAt,
     hiddenFromHistoryAt: null,
     source: { type: 'local' },
+    ...defaultWorkFields(),
     ...overrides,
   };
 }

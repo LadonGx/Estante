@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Work, WorkFile } from '@estante/shared';
+import { defaultWorkFields, type Work, type WorkFile } from '@estante/shared';
 import type { NewFilesSnapshot } from '../../data/repos';
 import { buildNewEntries } from './new-entries';
 
@@ -32,6 +32,7 @@ function makeWork(id: string, sortTitle: string): Work {
     lastReadAt: null,
     hiddenFromHistoryAt: null,
     source: { type: 'local' },
+    ...defaultWorkFields(),
   };
 }
 
