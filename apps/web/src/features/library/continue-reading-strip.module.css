@@ -113,14 +113,17 @@
   line-height: 1.25rem;
 }
 
+/* Two lines: "Vol. 1 · Cap. 1 · Pág. 2 de 3" does not fit in one. */
 .position {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
   line-height: 1.125rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .progress {

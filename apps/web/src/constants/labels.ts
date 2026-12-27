@@ -9,7 +9,6 @@ export const CLOSE_LABEL = 'Fechar';
 
 export const NAV_LABELS = {
   library: 'Biblioteca',
-  read: 'Ler',
   new: 'Novos',
   history: 'Histórico',
   import: 'Importar',
@@ -86,14 +85,6 @@ export const SORT_LABELS = {
 } as const;
 
 export const WORK_MENU_LABELS = {
-  menu: 'Mais opções',
-  open: 'Abrir',
-  categories: 'Categorias…',
-  markAllRead: 'Marcar tudo como lido',
-  markAllUnread: 'Marcar tudo como não lido',
-  markRead: 'Marcar como lido',
-  markUnread: 'Marcar como não lido',
-  delete: 'Excluir',
   markWorkRead: 'Marcar como lida',
   markWorkUnread: 'Marcar como não lida',
   workCategories: 'Categorias',
@@ -109,8 +100,6 @@ export const LIBRARY_LABELS = {
   density: 'Densidade',
   sort: 'Ordenar',
   emptyTitle: 'Sua estante está vazia',
-  emptyAction: 'Importar arquivos',
-  noResults: 'Nenhuma obra encontrada',
   clearSearch: 'Limpar busca',
   unreadBadge: (count: number): string => (count === 1 ? '1 não lido' : `${count} não lidos`),
   workCount: (count: number): string => (count === 1 ? '1 obra' : `${count} obras`),
@@ -280,7 +269,6 @@ export const TECH_LABELS = {
   converted: (from: string, to: string): string => `${from}, convertido para ${to}`,
   /** Accessible name of the pills, one per file. */
   files: 'Arquivos da obra',
-  close: 'Fechar',
 } as const;
 
 export const READER_SETTINGS_LABELS = {
@@ -426,9 +414,7 @@ export const PDF_SHORTCUTS: ReadonlyArray<{ keys: string; description: string }>
 
 /** Texts of the History page (feature 10). */
 export const HISTORY_LABELS = {
-  empty: 'Nenhuma leitura recente',
   goToLibrary: 'Ir para a Biblioteca',
-  remove: (title: string): string => `Remover ${title} do histórico`,
   removed: 'Removido do histórico',
   next: (label: string): string => `Próximo: ${label}`,
   reread: 'Ler novamente',
@@ -458,11 +444,6 @@ export const NEW_LABELS = {
 export const ACTIVITY_LABELS = {
   today: 'Hoje',
   yesterday: 'Ontem',
-  justNow: 'agora',
-  minutesAgo: (n: number): string => `há ${n} min`,
-  hoursAgo: (n: number): string => `há ${n} h`,
-  yesterdayRelative: 'ontem',
-  daysAgo: (n: number): string => `há ${n} dias`,
   capNote: (limit: number): string => `Mostrando os ${limit} mais recentes.`,
   now: 'Agora',
   minutes: (n: number): string => `Há ${n} min`,
