@@ -61,7 +61,7 @@ describe('Ler menu', () => {
     ['Mangás', 'manga'],
     ['HQs', 'comic'],
     ['Livros', 'book'],
-    ['PDFs', 'document'],
+    ['Documentos', 'document'],
   ])('"%s" navigates to /?aba=%s', async (label, kind) => {
     const router = await renderApp('/novos');
     fireEvent.click(screen.getByRole('button', { name: 'Ler' }));

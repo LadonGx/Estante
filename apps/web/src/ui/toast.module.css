@@ -52,6 +52,17 @@
   }
 }
 
+/*
+ * A sheet fills the bottom of the window: the toasts go to the top, over its backdrop, and stay
+ * short enough to leave its items free.
+ */
+.viewport[data-over-sheet] {
+  top: calc(4px + env(safe-area-inset-top, 0px));
+  bottom: auto;
+  max-height: 40vh;
+  max-height: 40dvh;
+}
+
 .toast {
   display: flex;
   flex: none;

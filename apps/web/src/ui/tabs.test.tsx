@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Tabs } from './tabs';
 
 const ITEMS = [
@@ -82,5 +82,52 @@ describe('Tabs', () => {
     fireEvent.keyDown(tudo!, { key: 'End' });
     expect(livros).toHaveFocus();
     expect(livros).toHaveAttribute('aria-selected', 'true');
+  });
+});
+
+describe('Tabs that do not fit', () => {
+  const scrollTo = vi.fn();
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    scrollTo.mockReset();
+    delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+  });
+
+  /** A list 200 px wide with tabs of 100 px, side by side. */
+  function stubLayout(reducedMotion: boolean): void {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.getAttribute('role') === 'tablist') {
+        return DOMRect.fromRect({ x: 0, width: 200 });
+      }
+      const index = ITEMS.findIndex((item) => item.label === this.textContent);
+      // After the 4 px of padding of the list.
+      return DOMRect.fromRect({ x: 4 + index * 100, width: 100 });
+    });
+    HTMLElement.prototype.scrollTo = scrollTo;
+    vi.stubGlobal('matchMedia', () => ({ matches: !reducedMotion }));
+  }
+
+  it('brings the selected tab into view on mount, without animation', () => {
+    stubLayout(false);
+    render(<Tabs items={ITEMS} value="livros" onChange={() => {}} aria-label="Abas" />);
+
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 108, behavior: 'auto' });
+  });
+
+  it.each([
+    ['smoothly', false, 'smooth'],
+    ['at once with reduced motion', true, 'auto'],
+  ])('follows a new selection %s', (_case, reducedMotion, behavior) => {
+    stubLayout(reducedMotion);
+    render(<ControlledTabs />);
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Livros' }));
+
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 108, behavior });
   });
 });

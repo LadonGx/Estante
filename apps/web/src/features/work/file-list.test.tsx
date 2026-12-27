@@ -122,8 +122,9 @@ function openRowMenu(row: HTMLElement): HTMLElement {
 }
 
 function clickRowMenuItem(row: HTMLElement, name: string): void {
+  // The list is in a portal, outside the row; only one menu is open at a time.
   openRowMenu(row);
-  fireEvent.click(within(row).getByRole('menuitem', { name }));
+  fireEvent.click(screen.getByRole('menuitem', { name }));
 }
 
 async function flushPromises(): Promise<void> {
@@ -305,16 +306,16 @@ describe('FileList rows', () => {
     expect(within(menu).queryByText(/\.(cbz|cbr)/i)).not.toBeInTheDocument();
     expect(within(menu).queryByText('segredo-oculto.cbz')).not.toBeInTheDocument();
 
-    fireEvent.click(within(row).getByRole('menuitem', { name: 'Detalhes técnicos' }));
-    const dialog = screen.getByRole('dialog', { name: 'Detalhes técnicos' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Detalhes do arquivo' }));
+    const dialog = screen.getByRole('dialog', { name: 'Detalhes do arquivo' });
     expect(within(dialog).getByText('segredo-oculto.cbz')).toBeInTheDocument();
     expect(within(dialog).getByText('CBZ')).toBeInTheDocument();
-    expect(within(dialog).getByText('CBR')).toBeInTheDocument();
+    expect(within(dialog).getByText('CBR, convertido para CBZ')).toBeInTheDocument();
     expect(within(dialog).getByText('812 KB')).toBeInTheDocument();
     expect(within(dialog).getByText('32')).toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByText('Fechar'));
-    expect(screen.queryByRole('dialog', { name: 'Detalhes técnicos' })).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    expect(screen.queryByRole('dialog', { name: 'Detalhes do arquivo' })).not.toBeInTheDocument();
     expect(screen.queryByText(/\.(cbz|cbr)/i)).not.toBeInTheDocument();
   });
 
@@ -335,11 +336,10 @@ describe('FileList rows', () => {
 
     fireEvent.click(firstTrigger);
     const menu = screen.getByRole('menu');
-    expect(
-      within(firstRow).getByRole('menuitem', { name: 'Detalhes técnicos' }),
-    ).toBeInTheDocument();
-    expect(within(secondRow).queryByRole('menuitem')).not.toBeInTheDocument();
-    expect(menu).toBeInTheDocument();
+    expect(menu).toHaveAccessibleName('Mais opções de Cap. 1');
+    expect(within(menu).getByRole('menuitem', { name: 'Detalhes do arquivo' })).toBeInTheDocument();
+    expect(secondTrigger).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
   });
 
   it('keeps the row menu trigger as a sibling of the link and lists actions in order', () => {
@@ -364,7 +364,7 @@ describe('FileList rows', () => {
         .map((item) => item.textContent),
     ).toEqual([
       'Marcar como lido',
-      'Detalhes técnicos',
+      'Detalhes do arquivo',
       'Mover para obra…',
       'Separar',
       'Excluir arquivo',
@@ -380,7 +380,7 @@ describe('FileList rows', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Marcar como lido', 'Detalhes técnicos', 'Mover para obra…', 'Excluir arquivo']);
+    ).toEqual(['Marcar como lido', 'Detalhes do arquivo', 'Mover para obra…', 'Excluir arquivo']);
     expect(within(menu).queryByRole('menuitem', { name: 'Separar' })).not.toBeInTheDocument();
   });
 
@@ -720,8 +720,8 @@ describe('FileList selection mode', () => {
     expect(trigger).toHaveFocus();
     await flushPromises();
 
-    clickRowMenuItem(row, 'Detalhes técnicos');
-    const dialog = screen.getByRole('dialog', { name: 'Detalhes técnicos' });
+    clickRowMenuItem(row, 'Detalhes do arquivo');
+    const dialog = screen.getByRole('dialog', { name: 'Detalhes do arquivo' });
     const closeButtons = within(dialog).getAllByRole('button', { name: 'Fechar' });
     fireEvent.click(closeButtons[closeButtons.length - 1]!);
     expect(trigger).toHaveFocus();

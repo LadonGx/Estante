@@ -2,7 +2,7 @@ import { DEFAULT_APP_SETTINGS } from '@estante/shared';
 import { act, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetDbForTests } from '../data/db';
-import { appSettingsRepo } from '../data/repos/app-settings-repo';
+import { appSettingsRepo, resetAppSettingsCacheForTests } from '../data/repos/app-settings-repo';
 import { mockViewport, renderApp, renderAppNow } from './test-utils';
 
 beforeEach(async () => {
@@ -47,7 +47,7 @@ describe('layout by viewport', () => {
       expect(within(nav).getByRole('link', { name })).toBeInTheDocument();
     }
     expect(screen.getByRole('link', { name: 'Estante' })).toHaveAttribute('href', '/');
-    expect(screen.getByLabelText('Buscar na biblioteca…')).toBeInTheDocument();
+    expect(screen.getByLabelText('Buscar na biblioteca')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Configurações' })).toBeInTheDocument();
     expect(
       screen.queryByRole('navigation', { name: 'Navegação inferior' }),
@@ -72,7 +72,7 @@ describe('layout by viewport', () => {
       'aria-current',
     );
     expect(screen.getByRole('link', { name: 'Estante' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Buscar na biblioteca…')).toBeInTheDocument();
+    expect(screen.getByLabelText('Buscar na biblioteca')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Configurações' })).toBeInTheDocument();
   });
 
@@ -86,7 +86,7 @@ describe('layout by viewport', () => {
       'aria-current',
       'page',
     );
-    for (const name of ['Mangás', 'HQs', 'Livros', 'PDFs']) {
+    for (const name of ['Mangás', 'HQs', 'Livros', 'Documentos']) {
       expect(within(sidebar).getByRole('link', { name })).toBeInTheDocument();
     }
     expect(screen.queryByRole('navigation', { name: 'Principal' })).not.toBeInTheDocument();
@@ -97,6 +97,8 @@ describe('layout by viewport', () => {
 
   it('desktop with the sidebar setting never shows the top bar while settings load', async () => {
     await seedSidebarSetting();
+    // As after a reload: nothing was read in this page yet.
+    resetAppSettingsCacheForTests();
     mockViewport(true);
     renderAppNow('/');
 
@@ -138,7 +140,7 @@ describe('reader route', () => {
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Buscar na biblioteca…')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Buscar na biblioteca')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Configurações' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Voltar para a Biblioteca' })).toHaveAttribute(
       'href',

@@ -201,8 +201,8 @@ describe('LibraryPage (/)', () => {
       within(screen.getByRole('tabpanel')).getByRole('link', { name: 'Cartas de Inverno' }),
     ).toBeInTheDocument();
 
-    // PDFs
-    fireEvent.click(screen.getByRole('tab', { name: 'PDFs' }));
+    // Documentos
+    fireEvent.click(screen.getByRole('tab', { name: 'Documentos' }));
     expect(router.state.location.search).toBe('?aba=document');
     expect(
       within(screen.getByRole('tabpanel')).getByRole('link', { name: 'Manual de Campo' }),
@@ -283,7 +283,7 @@ describe('LibraryPage (/)', () => {
     ).toBeInTheDocument();
 
     // An empty tab without search shows "Nenhuma obra encontrada" without "Limpar busca" or import button.
-    fireEvent.click(screen.getByRole('tab', { name: 'PDFs' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Documentos' }));
     expect(screen.getByText('Nenhuma obra encontrada')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Limpar busca' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Importar arquivos' })).not.toBeInTheDocument();
@@ -422,7 +422,8 @@ describe('LibraryPage (/)', () => {
       const saved = await appSettingsRepo.get();
       expect(saved?.gridDensity).toBe('list');
     });
-    expect(screen.getByText('2 arquivos')).toBeInTheDocument();
+    // The database changes before the screen hears of it.
+    expect(await screen.findByText('2 arquivos')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Ordenar'), { target: { value: 'added' } });
     await waitFor(async () => {
@@ -513,7 +514,7 @@ describe('LibraryPage (/)', () => {
     spy.mockRestore();
     fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
     await waitFor(async () => expect((await appSettingsRepo.get())?.librarySort).toBe('added'));
-    expect(sortSelect.value).toBe('added');
+    await waitFor(() => expect(sortSelect.value).toBe('added'));
     expect(screen.queryByText(FEEDBACK_LABELS.sortFailed)).not.toBeInTheDocument();
   });
 

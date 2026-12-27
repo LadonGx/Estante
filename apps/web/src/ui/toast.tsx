@@ -12,7 +12,7 @@ import type { FocusEvent, ReactElement, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FEEDBACK_LABELS } from '../constants/labels';
 import { IconAlert, IconCheck, IconClose, IconInfo, IconSpinner } from './icons';
-import { subscribeModalDialogs, topModalDialog } from './modal-stack';
+import { subscribeModalDialogs, topModalDialog, topModalIsSheet } from './modal-stack';
 import { ProgressBar } from './progress-bar';
 import { createToastStore } from './toast-store';
 import type { ToastItem, ToastOptions, ToastStore, ToastTone } from './toast-store';
@@ -147,6 +147,7 @@ function ToastViewport({ store }: { store: ToastStore }): ReactElement {
     store.getSnapshot,
     store.getSnapshot,
   );
+  const overSheet = useSyncExternalStore(subscribeModalDialogs, topModalIsSheet, topModalIsSheet);
   const homeRef = useRef<HTMLDivElement>(null);
   const [host] = useState(() => {
     const element = document.createElement('div');
@@ -175,7 +176,12 @@ function ToastViewport({ store }: { store: ToastStore }): ReactElement {
     <>
       <div ref={homeRef} style={{ display: 'contents' }} />
       {createPortal(
-        <section className={styles.viewport} role="region" aria-label="Notificações">
+        <section
+          className={styles.viewport}
+          role="region"
+          aria-label="Notificações"
+          data-over-sheet={overSheet || undefined}
+        >
           {[...items, undefined].map((item) => (
             <ToastCard key={item?.id ?? nextId} item={item} store={store} />
           ))}

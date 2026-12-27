@@ -39,6 +39,9 @@ export type { PillProps, PillTone } from './pill';
 export { ProgressBar } from './progress-bar';
 export type { ProgressBarProps } from './progress-bar';
 
+export { Sheet } from './sheet';
+export type { SheetProps } from './sheet';
+
 export { Skeleton, SkeletonScreen } from './skeleton';
 export type { SkeletonProps, SkeletonScreenProps } from './skeleton';
 

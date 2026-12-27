@@ -1,8 +1,11 @@
-import type { WorkKind } from '@estante/shared';
+import { fileCountNoun, type FileCountUnit, type WorkKind } from '@estante/shared';
 import type { LibraryKind } from '../app/routes';
 import type { ThemeName } from '../features/settings/theme';
 
 export const APP_NAME = 'Estante';
+
+/** Accessible name of the button that closes a sheet. */
+export const CLOSE_LABEL = 'Fechar';
 
 export const NAV_LABELS = {
   library: 'Biblioteca',
@@ -17,7 +20,7 @@ export const KIND_LABELS: Record<LibraryKind, string> = {
   manga: 'Mangás',
   comic: 'HQs',
   book: 'Livros',
-  document: 'PDFs',
+  document: 'Documentos',
 };
 
 export const NAVIGATION_LABELS = {
@@ -26,7 +29,13 @@ export const NAVIGATION_LABELS = {
   bottom: 'Navegação inferior',
 } as const;
 
-export const SEARCH_LABEL = 'Buscar na biblioteca…';
+export const SEARCH_LABEL = 'Buscar na biblioteca';
+
+/** The magnifier of the phone header and the button that closes the field. */
+export const SEARCH_LABELS = {
+  open: 'Buscar',
+  close: 'Fechar',
+} as const;
 export const BACK_TO_LIBRARY = 'Voltar para a Biblioteca';
 
 export const THEME_LABELS: Record<ThemeName, string> = {
@@ -85,12 +94,18 @@ export const WORK_MENU_LABELS = {
   markRead: 'Marcar como lido',
   markUnread: 'Marcar como não lido',
   delete: 'Excluir',
+  markWorkRead: 'Marcar como lida',
+  markWorkUnread: 'Marcar como não lida',
+  workCategories: 'Categorias',
+  fileDetails: 'Detalhes do arquivo',
+  removeWork: 'Remover da biblioteca',
+  menuOf: (title: string): string => `Mais opções de ${title}`,
 } as const;
 
 export const LIBRARY_LABELS = {
   continueReading: 'Continuar lendo',
   play: 'Continuar',
-  manageCategories: 'Gerenciar categorias',
+  manageCategories: 'Editar categorias',
   density: 'Densidade',
   sort: 'Ordenar',
   emptyTitle: 'Sua estante está vazia',
@@ -98,10 +113,43 @@ export const LIBRARY_LABELS = {
   noResults: 'Nenhuma obra encontrada',
   clearSearch: 'Limpar busca',
   unreadBadge: (count: number): string => (count === 1 ? '1 não lido' : `${count} não lidos`),
+  workCount: (count: number): string => (count === 1 ? '1 obra' : `${count} obras`),
+  previousWorks: 'Anteriores',
+  nextWorks: 'Próximas',
+  viewOptions: 'Ordem e exibição',
+  chooseFiles: 'Escolher arquivos',
+  emptyDescriptionDrop:
+    'Solte aqui seus quadrinhos, mangás e livros. Funciona com CBZ, CBR, EPUB e PDF, e tudo fica só neste aparelho.',
+  emptyDescriptionPick:
+    'Escolha seus quadrinhos, mangás e livros. Funciona com CBZ, CBR, EPUB e PDF, e tudo fica só neste aparelho.',
+  noResultsFor: (term: string): string => `Nada com “${term}”`,
+  noResultsHint: 'Confira a escrita ou busque por autor.',
+  emptyTab: (name: string): string => `Nada em ${name}`,
+  emptyCategoryHint: 'Adicione obras pelo menu de cada capa.',
+  showAll: 'Ver todas as obras',
+} as const;
+
+/** The confirmation of "Remover da biblioteca" (spec 14). */
+export const REMOVE_WORK_LABELS = {
+  title: (name: string): string => `Remover ${name}?`,
+  /** `unit` and `count` of the work's files: `fileCountUnit(files)` and `files.length`. */
+  description: (unit: FileCountUnit, count: number, size: string): string =>
+    count === 1
+      ? `O ${fileCountNoun(unit, 1)} (${size}) será apagado deste aparelho. Não dá para desfazer.`
+      : `Os ${count} ${fileCountNoun(unit, count)} (${size}) serão apagados deste aparelho. Não dá para desfazer.`,
+  confirm: 'Remover',
+  cancel: 'Cancelar',
+} as const;
+
+/** The kind given to comics that do not say what they are. */
+export const COMIC_KIND_LABELS = {
+  label: 'Quadrinhos sem tipo definido entram como',
+  comic: 'HQ',
+  manga: 'Mangá',
 } as const;
 
 export const CATEGORY_LABELS = {
-  dialogTitle: 'Gerenciar categorias',
+  dialogTitle: 'Editar categorias',
   workDialogTitle: 'Categorias',
   newPlaceholder: 'Nova categoria',
   add: 'Adicionar',
@@ -133,7 +181,7 @@ export const KIND_SINGULAR_LABELS: Record<WorkKind, string> = {
   manga: 'Mangá',
   comic: 'HQ',
   book: 'Livro',
-  document: 'PDF',
+  document: 'Documento',
 };
 
 export const WORK_LABELS = {
@@ -196,7 +244,7 @@ export const FILE_LIST_LABELS = {
   more: 'Mais opções',
   markRead: 'Marcar como lido',
   markUnread: 'Marcar como não lido',
-  technicalDetails: 'Detalhes técnicos',
+  technicalDetails: 'Detalhes do arquivo',
   moveTo: 'Mover para obra…',
   split: 'Separar',
   deleteFile: 'Excluir arquivo',
@@ -222,12 +270,16 @@ export const MOVE_LABELS = {
 } as const;
 
 export const TECH_LABELS = {
-  title: 'Detalhes técnicos',
+  title: 'Detalhes do arquivo',
   fileName: 'Nome do arquivo',
   format: 'Formato',
-  originalFormat: 'Formato original',
+  originalFormat: 'Importado como',
   size: 'Tamanho',
   pages: 'Páginas',
+  importedAt: 'Importado em',
+  converted: (from: string, to: string): string => `${from}, convertido para ${to}`,
+  /** Accessible name of the pills, one per file. */
+  files: 'Arquivos da obra',
   close: 'Fechar',
 } as const;
 
@@ -380,12 +432,26 @@ export const HISTORY_LABELS = {
   removed: 'Removido do histórico',
   next: (label: string): string => `Próximo: ${label}`,
   reread: 'Ler novamente',
+  emptyTitle: 'Nenhuma leitura ainda',
+  emptyDescription: 'O que você abrir aparece aqui, na página em que parou.',
+  openWork: 'Abrir obra',
+  removeItem: 'Remover do histórico',
+  clear: 'Limpar histórico',
+  clearShort: 'Limpar',
+  clearTitle: 'Limpar todo o histórico?',
+  clearDescription: 'A lista some, mas suas obras e a página em que você parou continuam salvas.',
+  cleared: 'Histórico limpo',
+  play: (title: string): string => `Continuar ${title}`,
 } as const;
 
 /** Texts of the "Novos" page (feature 10). */
 export const NEW_LABELS = {
   empty: 'Nenhum arquivo importado ainda',
   importFiles: 'Importar arquivos',
+  newWork: 'obra nova',
+  openWork: 'Abrir obra',
+  fileDetails: 'Detalhes do arquivo',
+  play: (title: string, label: string): string => `Ler ${title}, ${label}`,
 } as const;
 
 /** Day headings and relative times shared by the History and "Novos" pages (feature 10). */
@@ -398,6 +464,18 @@ export const ACTIVITY_LABELS = {
   yesterdayRelative: 'ontem',
   daysAgo: (n: number): string => `há ${n} dias`,
   capNote: (limit: number): string => `Mostrando os ${limit} mais recentes.`,
+  now: 'Agora',
+  minutes: (n: number): string => `Há ${n} min`,
+  hours: (n: number): string => (n === 1 ? 'Há 1 hora' : `Há ${n} horas`),
+  imported: (time: string): string =>
+    `Importado ${time.charAt(0).toLocaleLowerCase('pt-BR')}${time.slice(1)}`,
+} as const;
+
+/** Where the reading stopped, in "Continuar lendo" and in Histórico (spec 14). */
+export const POSITION_LABELS = {
+  page: (current: number, total: number): string => `Pág. ${current} de ${total}`,
+  percent: (n: number): string => `${n}% lido`,
+  read: 'Lido',
 } as const;
 
 export const PWA_LABELS = {
@@ -426,6 +504,8 @@ export const FEEDBACK_LABELS = {
   readerSettingsFailed: 'Não deu para salvar as configurações de leitura',
   progressFailed: 'Não deu para salvar a posição de leitura',
   hideFromHistoryFailed: 'Não deu para remover do histórico',
+  clearHistoryFailed: 'Não deu para limpar o histórico',
+  comicKindFailed: 'Não deu para salvar o tipo dos quadrinhos',
   categoriesFailed: 'Não deu para salvar as categorias',
   undoFailed: 'Não deu para desfazer',
   loadWorksFailed: 'Não deu para carregar as obras',

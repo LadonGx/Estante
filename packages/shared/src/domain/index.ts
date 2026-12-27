@@ -29,3 +29,4 @@ export {
 } from './with-defaults';
 export { displayCoverKey } from './display-cover-key';
 export { effectiveProgressBar } from './effective-progress-bar';
+export { fileCountNoun, fileCountUnit, formatFileCount, type FileCountUnit } from './file-count';

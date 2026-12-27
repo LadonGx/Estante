@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ACTIVITY_LABELS,
   FEEDBACK_LABELS,
+  HISTORY_LABELS,
+  KIND_LABELS,
+  KIND_SINGULAR_LABELS,
+  LIBRARY_LABELS,
+  NEW_LABELS,
+  POSITION_LABELS,
+  REMOVE_WORK_LABELS,
+  RESERVED_TAB_NAMES,
+  TECH_LABELS,
+  WORK_MENU_LABELS,
   FILE_LIST_LABELS,
   IMPORT_TOAST_LABELS,
   LOADING_LABELS,
@@ -69,5 +80,50 @@ describe('FILE_LIST_LABELS', () => {
   it('counts selected files in the singular and the plural', () => {
     expect(FILE_LIST_LABELS.selected(1)).toBe('selecionado');
     expect(FILE_LIST_LABELS.selected(2)).toBe('selecionados');
+  });
+});
+
+describe('spec 14 labels', () => {
+  it('names documents without a file format, which frees "PDFs" for a category', () => {
+    expect(KIND_LABELS.document).toBe('Documentos');
+    expect(KIND_SINGULAR_LABELS.document).toBe('Documento');
+    expect(RESERVED_TAB_NAMES).toContain('Documentos');
+    expect(RESERVED_TAB_NAMES).not.toContain('PDFs');
+  });
+
+  it.each([
+    [
+      'chapter',
+      5,
+      'Os 5 capítulos (148,6 MB) serão apagados deste aparelho. Não dá para desfazer.',
+    ],
+    ['chapter', 1, 'O capítulo (148,6 MB) será apagado deste aparelho. Não dá para desfazer.'],
+    ['volume', 1, 'O volume (148,6 MB) será apagado deste aparelho. Não dá para desfazer.'],
+    ['file', 1, 'O arquivo (148,6 MB) será apagado deste aparelho. Não dá para desfazer.'],
+    ['file', 2, 'Os 2 arquivos (148,6 MB) serão apagados deste aparelho. Não dá para desfazer.'],
+  ] as const)('describes the removal of a %s work with %i', (unit, count, expected) => {
+    expect(REMOVE_WORK_LABELS.description(unit, count, '148,6 MB')).toBe(expected);
+  });
+
+  it('counts works, hours and minutes', () => {
+    expect(LIBRARY_LABELS.workCount(1)).toBe('1 obra');
+    expect(LIBRARY_LABELS.workCount(6)).toBe('6 obras');
+    expect(ACTIVITY_LABELS.minutes(18)).toBe('Há 18 min');
+    expect(ACTIVITY_LABELS.hours(1)).toBe('Há 1 hora');
+    expect(ACTIVITY_LABELS.hours(2)).toBe('Há 2 horas');
+    expect(ACTIVITY_LABELS.imported(ACTIVITY_LABELS.hours(2))).toBe('Importado há 2 horas');
+    expect(ACTIVITY_LABELS.imported(ACTIVITY_LABELS.now)).toBe('Importado agora');
+  });
+
+  it('fills the parameters of the other texts', () => {
+    expect(REMOVE_WORK_LABELS.title('Obra')).toBe('Remover Obra?');
+    expect(WORK_MENU_LABELS.menuOf('Obra')).toBe('Mais opções de Obra');
+    expect(LIBRARY_LABELS.noResultsFor('obra')).toBe('Nada com “obra”');
+    expect(LIBRARY_LABELS.emptyTab('Livros')).toBe('Nada em Livros');
+    expect(HISTORY_LABELS.play('Obra')).toBe('Continuar Obra');
+    expect(NEW_LABELS.play('Obra', 'Cap. 1')).toBe('Ler Obra, Cap. 1');
+    expect(POSITION_LABELS.page(14, 24)).toBe('Pág. 14 de 24');
+    expect(POSITION_LABELS.percent(42)).toBe('42% lido');
+    expect(TECH_LABELS.converted('CBR', 'CBZ')).toBe('CBR, convertido para CBZ');
   });
 });
