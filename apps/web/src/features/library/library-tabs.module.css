@@ -1,22 +1,45 @@
 .row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px 12px;
 }
 
 .tabsTrack {
   min-width: 0;
-  max-width: 100%;
   flex: 1 1 auto;
 }
 
 .manageButton {
   flex: none;
+  min-width: 44px;
+  min-height: 44px;
   color: var(--muted);
 }
 
 .manageButton:hover:not(:disabled) {
   color: var(--text);
+}
+
+.manageIcon {
+  display: none;
+}
+
+/* Phones keep the room for the pills: the button is its icon, still named by its text. */
+@media (max-width: 767px) {
+  .manageButton {
+    padding: 0;
+  }
+
+  .manageIcon {
+    display: block;
+  }
+
+  .manageText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }

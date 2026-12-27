@@ -65,6 +65,7 @@ function makeEntry(
     unreadCount: 1,
     current: { mode: 'start', file },
     currentFraction: 0,
+    currentProgress: null,
     categoryIds: [],
   };
 }
@@ -100,6 +101,7 @@ describe('WorkCard cover', () => {
           density="comfortable"
           onOpenCategories={vi.fn()}
           onToggleRead={vi.fn()}
+          onShowDetails={vi.fn()}
           onRequestDelete={vi.fn()}
         />
       </MemoryRouter>,
@@ -117,6 +119,7 @@ describe('WorkCard cover', () => {
           density="comfortable"
           onOpenCategories={vi.fn()}
           onToggleRead={vi.fn()}
+          onShowDetails={vi.fn()}
           onRequestDelete={vi.fn()}
         />
       </MemoryRouter>,

@@ -187,6 +187,38 @@ describe('buildLibraryEntries', () => {
   });
 });
 
+describe('current progress and search', () => {
+  it('carries the progress row of the current file, or null without one', () => {
+    const started = makeWork({ title: 'Começada' });
+    const untouched = makeWork({ title: 'Parada' });
+    const file = makeFile(started, 0);
+    const row = makeProgress({ file, fraction: 0.4 });
+
+    const entries = buildLibraryEntries(
+      snapshotOf({
+        works: [started, untouched],
+        files: [file, makeFile(untouched, 0)],
+        progress: [row],
+      }),
+    );
+
+    expect(entries.map((entry) => entry.currentProgress)).toEqual([row, null]);
+  });
+
+  it('matches the title or any author, ignoring case and accents', () => {
+    const work = makeWork({ title: 'Arquitetura do Silêncio' });
+    work.authors = ['Helena Vasconcelos', 'João Ávila'];
+    const entries = buildLibraryEntries(snapshotOf({ works: [work], files: [makeFile(work, 0)] }));
+    const search = (term: string): number =>
+      selectLibrary(entries, { tab: { type: 'all' }, search: term, sort: 'title' }).length;
+
+    expect(['silencio', 'ARQUITETURA', 'avila', 'joão', 'Vasconcelos'].map(search)).toEqual([
+      1, 1, 1, 1, 1,
+    ]);
+    expect(search('neblina')).toBe(0);
+  });
+});
+
 function buildFixture() {
   const category = makeCategory('Favoritos');
 

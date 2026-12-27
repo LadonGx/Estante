@@ -5,6 +5,7 @@ import {
   type Category,
   type CurrentWorkFileResult,
   type LibrarySort,
+  type Progress,
   type ProgressState,
   type Work,
   type WorkFile,
@@ -30,6 +31,8 @@ export interface LibraryEntry {
   current: CurrentWorkFileResult<WorkFile>;
   /** `Progress.fraction` of `current.file`, 0 without progress. */
   currentFraction: number;
+  /** Progress row of `current.file`: the page is in its locator. */
+  currentProgress: Progress | null;
   categoryIds: string[];
 }
 
@@ -48,13 +51,13 @@ export function buildLibraryEntries(snapshot: LibrarySnapshot): LibraryEntry[] {
   }
 
   const progressByFileId = new Map<string, ProgressState>();
-  const fractionByFileId = new Map<string, number>();
+  const rowByFileId = new Map<string, Progress>();
   for (const row of snapshot.progress) {
     progressByFileId.set(row.workFileId, {
       completed: row.completed,
       lastReadAt: row.lastReadAt,
     });
-    fractionByFileId.set(row.workFileId, row.fraction);
+    rowByFileId.set(row.workFileId, row);
   }
 
   const categoryIdsByWorkId = new Map<string, string[]>();
@@ -86,12 +89,14 @@ export function buildLibraryEntries(snapshot: LibrarySnapshot): LibraryEntry[] {
       }
     }
 
+    const currentProgress = rowByFileId.get(current.file.id) ?? null;
     entries.push({
       work,
       fileCount: files.length,
       unreadCount,
       current,
-      currentFraction: fractionByFileId.get(current.file.id) ?? 0,
+      currentFraction: currentProgress?.fraction ?? 0,
+      currentProgress,
       categoryIds: categoryIdsByWorkId.get(work.id) ?? [],
     });
   }
@@ -105,14 +110,14 @@ export interface SelectLibraryOptions {
   sort: LibrarySort;
 }
 
-/** Applies the tab rule, the title search and the sort; never mutates `entries`. */
+/** Applies the tab rule, the title or author search and the sort; never mutates `entries`. */
 export function selectLibrary(
   entries: LibraryEntry[],
   { tab, search, sort }: SelectLibraryOptions,
 ): LibraryEntry[] {
   const term = toSortTitle(search.trim());
   const filtered = entries.filter((entry) => {
-    if (term !== '' && !toSortTitle(entry.work.title).includes(term)) {
+    if (term !== '' && !matchesSearch(entry.work, term)) {
       return false;
     }
     return matchesTab(entry, tab);
@@ -165,6 +170,14 @@ export function parseLibraryTab(aba: string | null, categories: Category[]): Lib
  */
 function isEntryInProgress(entry: LibraryEntry): boolean {
   return entry.work.lastReadAt !== null && entry.current.mode !== 'reread';
+}
+
+/** `toSortTitle` drops case and accents from both sides. */
+function matchesSearch(work: Work, term: string): boolean {
+  return (
+    toSortTitle(work.title).includes(term) ||
+    work.authors.some((author) => toSortTitle(author).includes(term))
+  );
 }
 
 function matchesTab(entry: LibraryEntry, tab: LibraryTab): boolean {

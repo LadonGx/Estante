@@ -12,12 +12,6 @@
   top: 0;
   left: 0;
   width: 100%;
-  z-index: 0;
-}
-
-.virtualRow:focus-within,
-.virtualRow:has([aria-expanded='true']) {
-  z-index: 20;
 }
 
 .gridRow {

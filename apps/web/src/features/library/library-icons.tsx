@@ -37,3 +37,73 @@ export function IconPlay({ size = 16, ...props }: LibraryIconProps): ReactElemen
     </svg>
   );
 }
+
+export function IconChevronLeft({ size = 18, ...props }: LibraryIconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <path d="M14.5 6L8.5 12L14.5 18" />
+    </svg>
+  );
+}
+
+export function IconChevronRight({ size = 18, ...props }: LibraryIconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <path d="M9.5 6L15.5 12L9.5 18" />
+    </svg>
+  );
+}
+
+export function IconSliders({ size = 18, ...props }: LibraryIconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <path d="M4 8h9M17.5 8H20M4 16h2.5M11 16h9" />
+      <circle cx="15" cy="8" r="2.25" />
+      <circle cx="8.75" cy="16" r="2.25" />
+    </svg>
+  );
+}
+
+export function IconDensityComfortable({ size = 18, ...props }: LibraryIconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <rect x="4" y="5" width="6.5" height="14" rx="1.5" />
+      <rect x="13.5" y="5" width="6.5" height="14" rx="1.5" />
+    </svg>
+  );
+}
+
+export function IconDensityCompact({ size = 18, ...props }: LibraryIconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <rect x="5" y="5" width="4.5" height="5" rx="1" />
+      <rect x="14.5" y="5" width="4.5" height="5" rx="1" />
+      <rect x="5" y="14" width="4.5" height="5" rx="1" />
+      <rect x="14.5" y="14" width="4.5" height="5" rx="1" />
+    </svg>
+  );
+}
+
+export function IconDensityList({ size = 18, ...props }: LibraryIconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <path d="M5 7h14M5 12h14M5 17h14" />
+    </svg>
+  );
+}
+
+export function IconBookmark({ size = 18, ...props }: LibraryIconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <path d="M7 4.5h10v15l-5-3.5-5 3.5v-15Z" />
+    </svg>
+  );
+}
+
+export function IconPencil({ size = 18, ...props }: LibraryIconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <path d="M15.5 5.5l3 3L9 18l-4 1 1-4 9.5-9.5Z" />
+    </svg>
+  );
+}

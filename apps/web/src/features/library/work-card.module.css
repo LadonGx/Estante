@@ -1,3 +1,7 @@
+/*
+ * The height of a card is the 2:3 cover, the gap and the text block. `computeGridLayout` adds the
+ * same numbers: change them together.
+ */
 .card {
   position: relative;
   display: flex;
@@ -8,43 +12,96 @@
 .link {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   color: inherit;
   text-decoration: none;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
 }
 
 .compact .link {
-  gap: 6px;
+  gap: 8px;
 }
 
 .coverFrame {
   position: relative;
   width: 100%;
   aspect-ratio: 2 / 3;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   background-color: var(--surface);
   overflow: hidden;
+}
+
+.cover {
+  border-radius: 0;
 }
 
 .link:hover .coverFrame {
   border-color: var(--accent);
 }
 
+/* Title (up to two lines) and author: a fixed block, so no row overlaps the next. */
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 3.75rem;
+  padding-right: 36px;
+  overflow: hidden;
+}
+
+.compact .text {
+  height: 3.125rem;
+}
+
+.title {
+  display: -webkit-box;
+  flex: none;
+  max-height: 2.5rem;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.25rem;
+}
+
+.compact .title {
+  max-height: 2rem;
+  font-size: 0.8125rem;
+  line-height: 1rem;
+}
+
+.author {
+  flex: none;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compact .author {
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
 .unreadBadge {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 12px;
+  right: 12px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 24px;
-  height: 24px;
-  padding: 0 7px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
   border-radius: var(--radius-pill);
   background-color: var(--fill);
-  color: #ffffff;
+  color: white;
   font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
   font-size: 0.75rem;
@@ -53,10 +110,17 @@
   pointer-events: none;
 }
 
+.compact .unreadBadge {
+  top: 8px;
+  right: 8px;
+  min-width: 24px;
+  height: 24px;
+}
+
 .yearPill {
   position: absolute;
   top: 8px;
-  right: 8px;
+  left: 8px;
   background-color: color-mix(in srgb, var(--surface) 88%, transparent);
   color: var(--text);
   font-family: var(--font-ui);
@@ -79,29 +143,15 @@
   background-color: var(--accent);
 }
 
-.title {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  padding-right: 36px;
-  color: var(--text);
-  font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.35;
-  height: 2.7em;
-}
-
-.compact .title {
-  font-size: 0.8125rem;
-  line-height: 1.3;
-  height: 2.6em;
-}
-
+/* Level with the first line of the title. */
 .menuSlot {
   position: absolute;
-  right: 0;
-  bottom: 2px;
+  right: -6px;
+  bottom: 32px;
+}
+
+.compact .menuSlot {
+  bottom: 24px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
