@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactElement } from 'react';
-import { useLocation, useSearchParams } from 'react-router';
+import { useLocation, NavigationType, useNavigationType, useSearchParams } from 'react-router';
 import { SEARCH_LABELS } from '../constants/labels';
 import { IconSearch } from '../ui';
 import actionStyles from './action-button.module.css';
@@ -9,20 +9,28 @@ import { SearchField } from './search-field';
 import { SettingsButton } from './settings-button';
 import styles from './mobile-header.module.css';
 
+interface OpenAt {
+  path: string;
+  key: string;
+}
+
 export function MobileHeader(): ReactElement {
   const location = useLocation();
+  const navigationType = useNavigationType();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get('q') ?? '';
   const hasQuery = query !== '';
 
-  // Tracks the route where the user opened or edited search so backspacing to "" keeps it open,
-  // while navigating to another route without `q` closes it.
-  const [openPath, setOpenPath] = useState<string | null>(null);
-  if (openPath !== null && openPath !== location.pathname) {
-    setOpenPath(null);
+  // The history entry where the user opened or edited the search. Typing replaces the entry, so
+  // backspacing to "" keeps the field open; Back or a link to an address without `q` closes it.
+  const [openAt, setOpenAt] = useState<OpenAt | null>(null);
+  if (openAt !== null && openAt.key !== location.key) {
+    const stays =
+      openAt.path === location.pathname && (hasQuery || navigationType === NavigationType.Replace);
+    setOpenAt(stays ? { path: location.pathname, key: location.key } : null);
   }
 
-  const isOpen = openPath === location.pathname || hasQuery;
+  const isOpen = openAt !== null || hasQuery;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const shouldFocusInputRef = useRef(false);
@@ -46,13 +54,13 @@ export function MobileHeader(): ReactElement {
   function openSearch(): void {
     shouldFocusTriggerRef.current = false;
     shouldFocusInputRef.current = true;
-    setOpenPath(location.pathname);
+    setOpenAt({ path: location.pathname, key: location.key });
   }
 
   function closeSearch(): void {
     shouldFocusInputRef.current = false;
     shouldFocusTriggerRef.current = true;
-    setOpenPath(null);
+    setOpenAt(null);
     if (searchParams.has('q')) {
       setSearchParams(
         (previous) => {
@@ -66,8 +74,8 @@ export function MobileHeader(): ReactElement {
   }
 
   function handleInteract(): void {
-    if (openPath !== location.pathname) {
-      setOpenPath(location.pathname);
+    if (openAt === null) {
+      setOpenAt({ path: location.pathname, key: location.key });
     }
   }
 

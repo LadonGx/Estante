@@ -1312,6 +1312,63 @@ describe('HistoryPage (/historico)', () => {
     }
   });
 
+  it.each([
+    ['is dropped when the clearing works', true],
+    ['still brings the work back when the clearing fails', false],
+  ])('Desfazer clicked during a clearing %s', async (_name, works) => {
+    await seedThreeSimpleWorks();
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const clearHistory = workRepo.clearHistory.bind(workRepo);
+    const clearSpy = vi.spyOn(workRepo, 'clearHistory').mockImplementationOnce(async () => {
+      await gate;
+      if (!works) throw new Error('clear failed');
+      await clearHistory();
+    });
+    const undoSpy = vi.spyOn(workRepo, 'unhideFromHistory');
+
+    try {
+      freezeNow(NOW);
+      renderHistoryPage();
+      await screen.findByRole('heading', { level: 2, name: 'Hoje' });
+      await removeViaMenu('Primeira Obra');
+      const undo = await screen.findByRole('button', { name: 'Desfazer' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Limpar histórico' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Limpar todo o histórico?' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Limpar histórico' }));
+      fireEvent.click(undo);
+      expect(undoSpy).not.toHaveBeenCalled();
+      await act(async () => {
+        finish();
+        await gate;
+      });
+
+      if (works) {
+        expect(await screen.findByText('Histórico limpo')).toBeInTheDocument();
+        expect(await screen.findByText('Nenhuma leitura ainda')).toBeInTheDocument();
+        expect(undoSpy).not.toHaveBeenCalled();
+        const stored = await db.works.toArray();
+        expect(stored.every((work) => work.hiddenFromHistoryAt !== null)).toBe(true);
+      } else {
+        expect(await screen.findByText('Não deu para limpar o histórico')).toBeInTheDocument();
+        await waitFor(() => {
+          expect(document.querySelectorAll('section ul > li')).toHaveLength(3);
+        });
+        expect(undoSpy).toHaveBeenCalledTimes(1);
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+        await waitFor(() => {
+          expect(dialog).toHaveAttribute('hidden');
+        });
+      }
+    } finally {
+      clearSpy.mockRestore();
+      undoSpy.mockRestore();
+    }
+  });
+
   it('shows the cap footer when the snapshot hits ACTIVITY_LIMIT', () => {
     vi.mocked(useHistorySnapshot).mockReturnValue(buildSnapshot(ACTIVITY_LIMIT));
     freezeNow(NOW);

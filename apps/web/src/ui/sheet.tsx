@@ -51,7 +51,7 @@ export function Sheet({
                 <p className={styles.subtitle}>{subtitle}</p>
               )}
             </div>
-            <IconButton label={CLOSE_LABEL} onClick={onClose}>
+            <IconButton label={CLOSE_LABEL} className={styles.close} onClick={onClose}>
               <IconClose size={18} />
             </IconButton>
           </header>

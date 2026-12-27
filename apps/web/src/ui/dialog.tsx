@@ -32,7 +32,7 @@ export function Dialog({ open, onClose, title, children, footer }: DialogProps):
             <h2 id={titleId} className={styles.title}>
               {title}
             </h2>
-            <IconButton label={CLOSE_LABEL} onClick={onClose}>
+            <IconButton label={CLOSE_LABEL} className={styles.close} onClick={onClose}>
               <IconClose size={18} />
             </IconButton>
           </header>

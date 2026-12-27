@@ -6,6 +6,8 @@ import { isLatestWorkActionSeq, nextWorkActionSeq } from '../work/work-feedback'
 
 const CLEAR_TOAST_KEY = 'history-clear';
 const trackedHideKeys = new Set<string>();
+/** The clearing being written, resolved with whether it worked. */
+let clearing: Promise<boolean> | null = null;
 
 export interface HistoryHideHooks {
   onStart?: () => void;
@@ -81,8 +83,19 @@ export function clearHistoryWithFeedback(
 ): void {
   hooks?.onStart?.();
 
-  void workRepo
-    .clearHistory()
+  const written = workRepo.clearHistory();
+  const current: Promise<boolean> = written
+    .then(
+      () => true,
+      () => false,
+    )
+    .then((cleared) => {
+      if (clearing === current) clearing = null;
+      return cleared;
+    });
+  clearing = current;
+
+  void written
     .then(() => {
       for (const key of trackedHideKeys) {
         nextWorkActionSeq(key);
@@ -115,11 +128,22 @@ export function clearHistoryWithFeedback(
     });
 }
 
+/**
+ * Brings a work back to the history. During a clearing it waits: written after it, the work would
+ * come back alone to a cleared history, so it only goes on if the clearing fails.
+ */
 export function undoHistoryHide(
   workId: string,
   toast: ToastContextValue,
   hooks?: HistoryHideHooks,
 ): void {
+  if (clearing !== null) {
+    void clearing.then((cleared) => {
+      if (!cleared) undoHistoryHide(workId, toast, hooks);
+    });
+    return;
+  }
+
   const key = hideToastKey(workId);
   const seq = nextWorkActionSeq(key);
 

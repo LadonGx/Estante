@@ -73,6 +73,25 @@ describe('MobileHeader search', () => {
     expect(document.activeElement).toBe(getMagnifier());
   });
 
+  it.each(['Back', 'a link'])('closes when %s leaves the search on the same page', async (way) => {
+    const router = await renderApp('/');
+    await act(async () => {
+      await router.navigate('/?aba=manga');
+    });
+    fireEvent.click(getMagnifier());
+    fireEvent.change(getSearchInput(), { target: { value: 'neblina' } });
+    expect(router.state.location.search).toBe('?aba=manga&q=neblina');
+
+    await act(async () => {
+      if (way === 'Back') await router.navigate(-1);
+      else await router.navigate('/');
+    });
+
+    expect(router.state.location.search).toBe('');
+    expect(screen.queryByRole('searchbox', { name: SEARCH_LABEL })).not.toBeInTheDocument();
+    expect(getMagnifier()).toBeInTheDocument();
+  });
+
   it('stays open without stealing focus when loaded or revisited with q in the URL', async () => {
     const router = await renderApp('/?aba=book&q=silencio');
 

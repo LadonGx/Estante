@@ -94,12 +94,6 @@ export function HistoryPage(): ReactElement {
       if (!entries.some((entry) => entry.work.id === workId)) removingRef.current.delete(workId);
     }
 
-    if (pendingClearFocusRef.current && entries.length === 0 && !clearDialogOpen) {
-      pendingClearFocusRef.current = false;
-      headingRef.current?.focus();
-      return;
-    }
-
     const pending = pendingFocusRef.current;
     if (pending === null) return;
     if (entries.some((entry) => entry.work.id === pending.removedWorkId)) return;
@@ -111,6 +105,13 @@ export function HistoryPage(): ReactElement {
     } else {
       linkRefsRef.current.get(next.work.id)?.focus();
     }
+  }, [entries]);
+
+  // Not a layout effect: the page cannot take the focus until the dialog's own effect closed it.
+  useEffect(() => {
+    if (!pendingClearFocusRef.current || entries?.length !== 0 || clearDialogOpen) return;
+    pendingClearFocusRef.current = false;
+    headingRef.current?.focus();
   }, [entries, clearDialogOpen]);
 
   const handleRemove = useCallback(

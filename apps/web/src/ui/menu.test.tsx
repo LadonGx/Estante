@@ -78,6 +78,15 @@ describe('Menu', () => {
     expect(items[items.length - 1]).toHaveFocus();
   });
 
+  it('keeps the focus on a press on its padding, so Escape still closes it', () => {
+    renderMenu();
+    const trigger = screen.getByRole('button', { name: 'Ler' });
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+
+    // `false`: the default of the press, which moves the focus, was prevented.
+    expect(fireEvent.mouseDown(screen.getByRole('menu'))).toBe(false);
+  });
+
   it('closes on Tab and on outside pointerdown', () => {
     renderMenu();
     const trigger = screen.getByRole('button', { name: 'Ler' });

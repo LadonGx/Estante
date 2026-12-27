@@ -301,6 +301,11 @@
     padding: 11px 7px 11px 11px;
   }
 
+  /* Keeps the 44px touch area of the menu off the play button. */
+  .menuSlot {
+    margin-left: 2px;
+  }
+
   .link {
     gap: 10px;
   }

@@ -40,6 +40,17 @@
   background-color: color-mix(in srgb, var(--text) 30%, transparent);
 }
 
+/* The button is 40px: its touch area grows to 44px without moving the header. */
+.close {
+  position: relative;
+}
+
+.close::after {
+  position: absolute;
+  inset: -3px;
+  content: '';
+}
+
 .header {
   display: flex;
   flex: none;

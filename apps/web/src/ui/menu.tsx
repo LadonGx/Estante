@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactElement, ReactNode, SyntheticEvent } from 'react';
+import type { KeyboardEvent, MouseEvent, ReactElement, ReactNode, SyntheticEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { SHEET_QUERY, useMediaQuery } from '../app/use-media-query';
 import { IconChevronDown } from './icons';
@@ -56,6 +56,12 @@ const ISOLATED = {
   onTouchStart: stopPropagation,
   onTouchEnd: stopPropagation,
 };
+
+/** A press on the padding or on a separator would drop the focus, and with it the keyboard. */
+function keepFocus(event: MouseEvent<HTMLDivElement>): void {
+  event.stopPropagation();
+  event.preventDefault();
+}
 
 export function Menu({
   label,
@@ -340,6 +346,7 @@ export function Menu({
             aria-labelledby={triggerId}
             className={styles.menu}
             {...ISOLATED}
+            onMouseDown={keepFocus}
           >
             {items.map((item, index) => (
               <div key={item.id} role="none" className={styles.entry}>
