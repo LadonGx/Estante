@@ -4,10 +4,19 @@ import type { ToastContextValue } from '../../ui';
 import { quotaErrorDescription } from '../settings/settings-feedback';
 import { isLatestWorkActionSeq, nextWorkActionSeq } from '../work/work-feedback';
 
+const CLEAR_TOAST_KEY = 'history-clear';
+const trackedHideKeys = new Set<string>();
+
 export interface HistoryHideHooks {
   onStart?: () => void;
   onFailure?: () => void;
   onUndoSuccess?: () => void;
+}
+
+export interface ClearHistoryHooks {
+  onStart?: () => void;
+  onSuccess?: () => void;
+  onFinally?: () => void;
 }
 
 function hideToastKey(workId: string): string {
@@ -24,6 +33,7 @@ export function hideFromHistoryWithFeedback(
   hooks?: HistoryHideHooks,
 ): void {
   const key = hideToastKey(workId);
+  trackedHideKeys.add(key);
   const seq = nextWorkActionSeq(key);
   hooks?.onStart?.();
 
@@ -58,6 +68,50 @@ export function hideFromHistoryWithFeedback(
           },
         },
       });
+    });
+}
+
+/**
+ * Clears the whole history. On success every history undo toast (also from earlier visits) is
+ * dismissed and invalidated, so a removal still in flight cannot show an undo afterwards.
+ */
+export function clearHistoryWithFeedback(
+  toast: ToastContextValue,
+  hooks?: ClearHistoryHooks,
+): void {
+  hooks?.onStart?.();
+
+  void workRepo
+    .clearHistory()
+    .then(() => {
+      for (const key of trackedHideKeys) {
+        nextWorkActionSeq(key);
+        toast.dismiss(key);
+      }
+      trackedHideKeys.clear();
+      toast.show({
+        key: CLEAR_TOAST_KEY,
+        tone: 'success',
+        message: HISTORY_LABELS.cleared,
+      });
+      hooks?.onSuccess?.();
+    })
+    .catch((error: unknown) => {
+      toast.show({
+        key: CLEAR_TOAST_KEY,
+        tone: 'error',
+        message: FEEDBACK_LABELS.clearHistoryFailed,
+        description: quotaErrorDescription(error),
+        action: {
+          label: FEEDBACK_LABELS.retry,
+          onClick: () => {
+            clearHistoryWithFeedback(toast, hooks);
+          },
+        },
+      });
+    })
+    .finally(() => {
+      hooks?.onFinally?.();
     });
 }
 

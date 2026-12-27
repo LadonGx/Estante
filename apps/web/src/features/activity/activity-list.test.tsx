@@ -15,10 +15,7 @@ function item(id: string, date: Date, title: string): Item {
   return { id, iso: date.toISOString(), title };
 }
 
-const OLDER_DAY_HEADING = new Intl.DateTimeFormat('pt-BR', {
-  day: 'numeric',
-  month: 'short',
-}).format(new Date(2026, 2, 1));
+const OLDER_DAY_HEADING = '1 de março';
 
 describe('ActivityList', () => {
   it('renders one labelled section per local day with heading, single list and preserved order', () => {
