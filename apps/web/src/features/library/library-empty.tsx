@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, DragEvent, ReactElement } from 'react';
+import { useRef, useState } from 'react';
+import type { ChangeEvent, ReactElement } from 'react';
+import { useComicKindOverride } from '../../app/file-drop';
 import { DESKTOP_QUERY, useMediaQuery } from '../../app/use-media-query';
 import { LIBRARY_LABELS } from '../../constants/labels';
 import { Button, EmptyState, IconLibrary, IconSearch } from '../../ui';
@@ -13,34 +14,14 @@ export type LibraryEmptyProps =
   | { variant: 'no-results'; term: string; onClearSearch: () => void }
   | { variant: 'empty-tab'; name: string; isCategory: boolean; onShowAll: () => void };
 
-function carriesFiles(transfer: DataTransfer | null): boolean {
-  return transfer !== null && Array.from(transfer.types).includes('Files');
-}
-
 /** The first screen: choose or drop files, without leaving the Library. */
 function EmptyLibrary({ savedComicKind }: { savedComicKind: ComicKind }): ReactElement {
   const isWide = useMediaQuery(DESKTOP_QUERY);
   const [chosenKind, setChosenKind] = useState<ComicKind | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const dragDepthRef = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const comicKind = chosenKind ?? savedComicKind;
 
-  // A file dropped beside the area must not be opened by the browser, which would leave the app.
-  useEffect(() => {
-    function refuse(event: globalThis.DragEvent): void {
-      // The area has already taken it.
-      if (event.defaultPrevented || !carriesFiles(event.dataTransfer)) return;
-      event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
-    }
-    window.addEventListener('dragover', refuse);
-    window.addEventListener('drop', refuse);
-    return () => {
-      window.removeEventListener('dragover', refuse);
-      window.removeEventListener('drop', refuse);
-    };
-  }, []);
+  useComicKindOverride(chosenKind);
 
   function enqueue(files: FileList | null): void {
     if (!files || files.length === 0) return;
@@ -52,42 +33,8 @@ function EmptyLibrary({ savedComicKind }: { savedComicKind: ComicKind }): ReactE
     event.currentTarget.value = '';
   }
 
-  function handleDragEnter(event: DragEvent<HTMLDivElement>): void {
-    if (!carriesFiles(event.dataTransfer)) return;
-    event.preventDefault();
-    dragDepthRef.current += 1;
-    setDragging(true);
-  }
-
-  function handleDragOver(event: DragEvent<HTMLDivElement>): void {
-    if (!carriesFiles(event.dataTransfer)) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'copy';
-  }
-
-  function handleDragLeave(): void {
-    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
-    if (dragDepthRef.current === 0) setDragging(false);
-  }
-
-  function handleDrop(event: DragEvent<HTMLDivElement>): void {
-    if (!carriesFiles(event.dataTransfer)) return;
-    event.preventDefault();
-    dragDepthRef.current = 0;
-    setDragging(false);
-    enqueue(event.dataTransfer.files);
-  }
-
   return (
-    <div
-      className={styles.drop}
-      data-testid="library-drop-area"
-      data-dragging={dragging || undefined}
-      onDragEnter={handleDragEnter}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
-    >
+    <div className={styles.drop} data-testid="library-drop-area">
       <span className={styles.icon} aria-hidden="true">
         <IconLibrary size={32} />
       </span>

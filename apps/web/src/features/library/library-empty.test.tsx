@@ -100,15 +100,17 @@ describe('Empty library', () => {
     expect(add).toHaveBeenCalledExactlyOnceWith([picked], 'comic');
   });
 
-  it('refuses a file dropped beside the area, so the browser does not open it', async () => {
+  it('accepts a file dropped anywhere on the window and leaves dragged text untouched', async () => {
     const { add } = stalledQueue();
     await renderEmptyLibrary();
-    const outside = dragData([comic('fora.cbz')]);
+    const dropped = comic('fora.cbz');
+    const outside = dragData([dropped]);
 
     // `fireEvent` returns false when the default action was prevented.
     expect(fireEvent.dragOver(document.body, { dataTransfer: outside })).toBe(false);
+    expect(outside.dropEffect).toBe('copy');
     expect(fireEvent.drop(document.body, { dataTransfer: outside })).toBe(false);
-    expect(add).not.toHaveBeenCalled();
+    expect(add).toHaveBeenCalledExactlyOnceWith([dropped], 'comic');
     // Dragged text keeps its usual behavior.
     expect(fireEvent.dragOver(document.body, { dataTransfer: { types: ['text/plain'] } })).toBe(
       true,

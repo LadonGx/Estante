@@ -153,8 +153,8 @@ describe('ImportPage (/importar)', () => {
     const dropZone = dropText.closest('div')!;
     const mangaFile = new File(['manga-bytes'], 'volume_01.cbz');
 
-    fireEvent.dragEnter(dropZone, { dataTransfer: { files: [mangaFile] } });
-    fireEvent.drop(dropZone, { dataTransfer: { files: [mangaFile] } });
+    fireEvent.dragEnter(dropZone, { dataTransfer: { types: ['Files'], files: [mangaFile] } });
+    fireEvent.drop(dropZone, { dataTransfer: { types: ['Files'], files: [mangaFile] } });
 
     expect(await screen.findByText('volume_01.cbz')).toBeInTheDocument();
     await vi.waitFor(() => expect(manual.requests).toHaveLength(1));

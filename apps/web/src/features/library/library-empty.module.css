@@ -53,8 +53,3 @@
     font-size: 2rem;
   }
 }
-
-.drop[data-dragging] {
-  border-color: var(--accent);
-  background-color: var(--accent-soft);
-}
