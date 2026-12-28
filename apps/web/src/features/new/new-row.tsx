@@ -46,7 +46,6 @@ export function NewRow({
   const newWorkUpper = capitalize(NEW_LABELS.newWork);
   const desktopSuffix = isNewWork ? (base === '' ? newWorkUpper : `, ${NEW_LABELS.newWork}`) : '';
   const importedTime = formatImportedTime(file.importedAt, now);
-  const mobileTime = isNewWork ? `${newWorkUpper} · ${importedTime}` : importedTime;
   const desktopTime = formatRelativeTime(file.importedAt, now);
 
   const items: MenuItem[] = [
@@ -91,7 +90,20 @@ export function NewRow({
               ) : null}
             </span>
           ) : null}
-          <span className={styles.mobileTime}>{mobileTime}</span>
+          <span className={styles.mobileTime}>
+            {isNewWork ? (
+              <span className={styles.mobileTimeParts}>
+                <span className={styles.mobileTimePart}>
+                  <span className={styles.mobileTimeText}>{newWorkUpper}</span>
+                </span>{' '}
+                <span className={styles.mobileTimePart}>
+                  <span className={styles.mobileTimeText}>{importedTime}</span>
+                </span>
+              </span>
+            ) : (
+              importedTime
+            )}
+          </span>
         </span>
       </Link>
 
