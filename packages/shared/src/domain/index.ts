@@ -9,6 +9,11 @@ export {
 export { cleanFileName, formatFileLabel, type FormatFileLabelInput } from './file-label';
 export { toSortTitle } from './sort-title';
 export {
+  cleanComicTitle,
+  parseComicFileNames,
+  type ParsedComicName,
+} from './parse-comic-file-name';
+export {
   isInProgressWork,
   resolveCurrentWorkFile,
   type CurrentWorkFileMode,
