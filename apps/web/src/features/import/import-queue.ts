@@ -404,15 +404,20 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
   async function planBatch(batch: Batch): Promise<void> {
     const settings = await appSettingsRepo.get();
     const organize = settings?.organizeByFileName ?? DEFAULT_APP_SETTINGS.organizeByFileName;
-    const parsed = organize
-      ? parseComicFileNames(
-          batch.tasks.map((task) => task.file.name),
-          await workRepo.listComicSeriesKeys(),
-        )
-      : null;
+    const seriesKeys = organize ? await workRepo.listComicSeriesKeys() : null;
+    // A file removed while waiting, or during the reads above, vouches for nothing.
+    const listed = new Set(snapshot.map((item) => item.id));
+    const tasks = batch.tasks.filter((task) => listed.has(task.id));
+    const parsed =
+      seriesKeys === null
+        ? null
+        : parseComicFileNames(
+            tasks.map((task) => task.file.name),
+            seriesKeys,
+          );
 
     const names = new Map<string, string>();
-    batch.tasks.forEach((task, index) => {
+    tasks.forEach((task, index) => {
       task.plan = { parsed: parsed?.[index] ?? null };
       names.set(task.id, plannedName(task.file.name, task.plan.parsed));
     });

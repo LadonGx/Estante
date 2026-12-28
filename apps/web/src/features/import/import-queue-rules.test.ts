@@ -163,6 +163,30 @@ describe('batch', () => {
     expect(await titles()).toEqual(['Neblina 3', 'Neblina 4']);
   });
 
+  it('does not let a file removed during the storage request vouch for a number', async () => {
+    let allow: (granted: boolean) => void = () => undefined;
+    const queue = createQueue({
+      ensurePersistentStorage: () => new Promise<boolean>((resolve) => (allow = resolve)),
+    });
+    queue.add([await cbz('Neblina 3.cbz'), await cbz('Neblina 4.cbz')], 'comic');
+    queue.remove(queue.getSnapshot()[1]!.id);
+    allow(true);
+    await settle(queue);
+
+    expect(await titles()).toEqual(['Neblina 3']);
+  });
+
+  it('does not let a file removed while the series are read vouch for a number', async () => {
+    const queue = createQueue();
+    vi.spyOn(workRepo, 'listComicSeriesKeys').mockImplementation(async () => {
+      queue.remove(queue.getSnapshot()[1]!.id);
+      return new Set<string>();
+    });
+    await run(queue, [await cbz('Neblina 3.cbz'), await cbz('Neblina 4.cbz')]);
+
+    expect(await titles()).toEqual(['Neblina 3']);
+  });
+
   it('lets a later batch see the series the earlier ones created', async () => {
     const queue = createQueue();
     await run(queue, [await cbz('Neblina Cap 1.cbz')]);
