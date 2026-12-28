@@ -1,0 +1,33 @@
+{
+  "data": {
+    "Page": {
+      "media": [
+        null,
+        { "id": "900003", "title": { "romaji": "Id em texto" } },
+        { "id": 900004, "title": { "romaji": "  ", "english": null } },
+        {
+          "id": 900005,
+          "idMal": "sem número",
+          "title": { "romaji": "Dou no Chiheisen", "english": "Horizonte de Cobre" },
+          "staff": {
+            "edges": [
+              null,
+              { "role": "Story", "node": null },
+              { "role": "Art", "node": { "name": { "full": "   " } } },
+              { "role": "Story & Art", "node": { "name": { "full": "Joana Ferrão" } } }
+            ]
+          },
+          "startDate": null,
+          "status": 7,
+          "genres": ["Drama", null, "", 3],
+          "tags": [
+            { "name": "Sem rank" },
+            { "name": "Marca estranha", "rank": 90, "isMediaSpoiler": "yes" },
+            { "name": "Desert", "rank": 77 }
+          ],
+          "coverImage": "nenhuma"
+        }
+      ]
+    }
+  }
+}
