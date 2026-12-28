@@ -33,7 +33,8 @@ function FileDetails({
   initialFileId,
   onClose,
 }: TechnicalDetailsDialogProps): ReactElement | null {
-  const isSheet = useMediaQuery(SHEET_QUERY);
+  // Decided when it opens: the on-screen keyboard must not swap one for the other.
+  const [isSheet] = useState(useMediaQuery(SHEET_QUERY));
   const prefix = useId();
   const [selectedId, setSelectedId] = useState(initialFileId);
 

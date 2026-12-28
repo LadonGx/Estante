@@ -416,6 +416,38 @@ describe('MetadataDialog: states and rendering', () => {
     ).toBeInTheDocument();
   });
 
+  it('sends nothing by itself when the wait ends while the dialog opens, and frees the button', async () => {
+    vi.useFakeTimers();
+    const now = Date.now();
+    // Still waiting when it renders, over when the effects run.
+    getRetryUntilMock.mockReturnValueOnce(now + 2).mockReturnValue(null);
+
+    renderDialog();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    expect(searchMetadataMock).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole('heading', { name: METADATA_LABELS.rateLimitOver }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: METADATA_LABELS.retry })).toBeEnabled();
+  });
+
+  it('keeps the focus in the dialog while a retry is searching', async () => {
+    searchMetadataMock
+      .mockResolvedValueOnce({ status: 'failed' })
+      .mockReturnValueOnce(deferred<MetadataSearchResult>().promise);
+    renderDialog();
+
+    const retryButton = await screen.findByRole('button', { name: METADATA_LABELS.retry });
+    retryButton.focus();
+    fireEvent.click(retryButton);
+
+    expect(searchMetadataMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+  });
+
   it('shows comicNotice before results in every state for comic works and hides it for manga', async () => {
     const first = deferred<MetadataSearchResult>();
     searchMetadataMock.mockReturnValueOnce(first.promise);

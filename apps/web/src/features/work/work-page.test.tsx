@@ -1442,6 +1442,21 @@ describe('WorkPage kinds, notices, metadata dialog and network discipline', () =
     expect(fetchSpy).toHaveBeenCalledTimes(callsAfterDialogOpen);
   });
 
+  it('moves the focus to the synopsis when it replaces the notice that opened the dialog', async () => {
+    const { work } = await seedWork({ title: 'Valkíria de Ferro', kind: 'comic' });
+    await renderApp(`/obra/${work.id}`);
+    const button = await screen.findByRole('button', { name: WORK_LABELS.fillByHand });
+    button.focus();
+    fireEvent.click(button);
+
+    fireEvent.change(screen.getByLabelText('Sinopse'), { target: { value: 'Texto novo.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: WORK_LABELS.synopsis })).toHaveFocus(),
+    );
+  });
+
   it('opens Detalhes do arquivo from the hero menu', async () => {
     const { work } = await seedWork({
       title: 'Crônicas da Neblina',

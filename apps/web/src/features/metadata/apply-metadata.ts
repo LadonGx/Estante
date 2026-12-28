@@ -92,6 +92,8 @@ function restoreField<F extends MetadataField>(
 
 /** What the apply changed (`before` to `after`) and nobody changed again since. */
 export function buildUndoPatch(current: Work, before: Work, after: Work): Partial<MetadataPatch> {
+  // Another search took over, in another tab: the row is its own, also where the values match.
+  if (!sameValue(current.metadataSource, after.metadataSource)) return {};
   const patch: Partial<MetadataPatch> = {};
   for (const group of UNDO_GROUPS) {
     const applied = group.some((field) => !sameValue(before[field], after[field]));
@@ -189,6 +191,14 @@ async function undoMetadata(applied: AppliedMetadata): Promise<void> {
   // there (both `null`, say), and then the new one may still be another tab's to bring back.
   const cameBack = undone.before.customCoverKey !== undone.after.customCoverKey;
   release(applied, cameBack ? 'after' : 'before');
+  // Every apply changes `metadataSource`, so an empty patch means that a later search owns the row.
+  if (undone.before === undone.after) {
+    toast.show({
+      key: toastKeys(workId).undoFailed,
+      tone: 'info',
+      message: FEEDBACK_LABELS.undoFailed,
+    });
+  }
 }
 
 async function downloadCover(url: string): Promise<Blob> {

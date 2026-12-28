@@ -94,6 +94,8 @@ export function WorkPage(): ReactElement {
   const currentWorkIdRef = useRef<string | null>(null);
   const pageRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const synopsisRef = useRef<HTMLElement>(null);
+  const openedFromNoticeRef = useRef(false);
 
   if (workId !== activeWorkId) {
     setActiveWorkId(workId);
@@ -176,6 +178,16 @@ export function WorkPage(): ReactElement {
     },
     [removing],
   );
+
+  // A new synopsis takes the notice away, and with it the button that would get the focus back.
+  const hasSynopsis = (activeDetails?.work.description?.trim().length ?? 0) > 0;
+  useEffect(() => {
+    if (!openedFromNoticeRef.current || metadataOpen || editOpen || !hasSynopsis) return;
+    openedFromNoticeRef.current = false;
+    if (document.activeElement === document.body) {
+      synopsisRef.current?.focus({ preventScroll: true });
+    }
+  }, [metadataOpen, editOpen, hasSynopsis]);
 
   const handleOpenMetadata = useCallback((): void => {
     if (busy) return;
@@ -400,9 +412,19 @@ export function WorkPage(): ReactElement {
             description={work.description}
             kind={work.kind}
             busy={busy}
-            onSearchMetadata={canSearchMetadata ? handleOpenMetadata : undefined}
+            synopsisRef={synopsisRef}
+            onSearchMetadata={
+              canSearchMetadata
+                ? () => {
+                    openedFromNoticeRef.current = true;
+                    handleOpenMetadata();
+                  }
+                : undefined
+            }
             onFillByHand={() => {
-              if (!busy) setEditOpen(true);
+              if (busy) return;
+              openedFromNoticeRef.current = true;
+              setEditOpen(true);
             }}
           />
 

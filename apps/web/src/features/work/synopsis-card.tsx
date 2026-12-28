@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { ReactElement } from 'react';
+import type { ReactElement, Ref } from 'react';
 import type { WorkKind } from '@estante/shared';
 import { WORK_LABELS } from '../../constants/labels';
 import { Button } from '../../ui';
@@ -11,6 +11,8 @@ export interface SynopsisCardProps {
   busy?: boolean;
   onSearchMetadata?: () => void;
   onFillByHand?: () => void;
+  /** The synopsis, which takes the focus when it replaces the notice. */
+  synopsisRef?: Ref<HTMLElement>;
 }
 
 export function SynopsisCard({
@@ -19,6 +21,7 @@ export function SynopsisCard({
   busy = false,
   onSearchMetadata,
   onFillByHand,
+  synopsisRef,
 }: SynopsisCardProps): ReactElement | null {
   const trimmed = description?.trim() ?? '';
   const headingId = useId();
@@ -98,7 +101,12 @@ export function SynopsisCard({
   const showToggle = expanded || overflows;
 
   return (
-    <section className={styles.synopsis} aria-labelledby={headingId}>
+    <section
+      ref={synopsisRef}
+      tabIndex={-1}
+      className={styles.synopsis}
+      aria-labelledby={headingId}
+    >
       <h2 id={headingId} className="visually-hidden">
         {WORK_LABELS.synopsis}
       </h2>

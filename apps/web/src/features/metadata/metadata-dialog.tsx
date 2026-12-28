@@ -118,6 +118,7 @@ export function MetadataDialog({
   const openingIdRef = useRef(0);
   const workTitleRef = useRef(work.title);
   const useSheetRef = useRef(useSheet);
+  const searchStatusRef = useRef(searchState.status);
   const requestSeqRef = useRef(0);
   const inFlightRef = useRef<InFlightSearch | null>(null);
 
@@ -131,6 +132,7 @@ export function MetadataDialog({
     openRef.current = open;
     workTitleRef.current = work.title;
     useSheetRef.current = useSheet;
+    searchStatusRef.current = searchState.status;
   });
 
   // Each open/close transition advances the counter so a late apply from an older opening
@@ -239,7 +241,8 @@ export function MetadataDialog({
 
     if (inFlightRef.current?.pendingAbort) {
       inFlightRef.current.pendingAbort = false;
-    } else if (getRetryUntil() === null) {
+    } else if (searchStatusRef.current === 'searching') {
+      // What the screen shows, not the clock: a wait that ends right now still sends nothing by itself.
       const openTerm = metadataSearchTerm(workTitleRef.current).trim();
       if (openTerm !== '') {
         dispatchSearch(openTerm);
@@ -291,7 +294,6 @@ export function MetadataDialog({
   const rateLimitUntil = searchState.status === 'rate-limited' ? searchState.retryUntil : null;
   useEffect(() => {
     if (!open || rateLimitUntil === null) return;
-    if (secondsRemaining(rateLimitUntil) <= 0) return;
 
     let timerId: number | null = null;
     const scheduleTick = (): void => {
@@ -320,14 +322,7 @@ export function MetadataDialog({
   // Keep focus inside the dialog when a state change unmounts or disables the active control.
   useEffect(() => {
     if (!open) return;
-    if (
-      searchState.status !== 'failed' &&
-      searchState.status !== 'rate-limited' &&
-      searchState.status !== 'empty' &&
-      searchState.status !== 'results'
-    ) {
-      return;
-    }
+    if (searchState.status === 'idle') return;
 
     const dialog = bodyRef.current?.closest('dialog');
     const active = document.activeElement;
@@ -339,7 +334,11 @@ export function MetadataDialog({
 
     if (!isLost) return;
 
-    if (searchState.status === 'failed' || searchState.status === 'empty') {
+    if (searchState.status === 'searching') {
+      // The dialog itself on phones, so the keyboard does not pop up.
+      if (!useSheetRef.current) searchInputRef.current?.focus();
+      else dialog?.focus();
+    } else if (searchState.status === 'failed' || searchState.status === 'empty') {
       const actionButton =
         feedbackPanelRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
       (actionButton ?? feedbackPanelRef.current)?.focus();
@@ -453,10 +452,20 @@ export function MetadataDialog({
           description={METADATA_LABELS.emptyHint}
           actions={
             <>
-              <Button variant="primary" disabled={applying} onClick={handleRetry}>
+              <Button
+                variant="primary"
+                className={styles.button}
+                disabled={applying}
+                onClick={handleRetry}
+              >
                 {METADATA_LABELS.searchAgain}
               </Button>
-              <Button variant="secondary" disabled={applying} onClick={handleFillByHand}>
+              <Button
+                variant="secondary"
+                className={styles.button}
+                disabled={applying}
+                onClick={handleFillByHand}
+              >
                 {METADATA_LABELS.fillByHand}
               </Button>
             </>
@@ -473,7 +482,12 @@ export function MetadataDialog({
           title={METADATA_LABELS.failedTitle}
           description={METADATA_LABELS.failedHint}
           actions={
-            <Button variant="primary" disabled={applying} onClick={handleRetry}>
+            <Button
+              variant="primary"
+              className={styles.button}
+              disabled={applying}
+              onClick={handleRetry}
+            >
               {METADATA_LABELS.retry}
             </Button>
           }
@@ -492,6 +506,7 @@ export function MetadataDialog({
           actions={
             <Button
               variant="primary"
+              className={styles.button}
               disabled={applying || isRateLimitWaiting}
               onClick={handleRetry}
             >
@@ -507,12 +522,13 @@ export function MetadataDialog({
 
   const footer = (
     <div className={styles.footer}>
-      <Button variant="ghost" disabled={applying} onClick={handleClose}>
+      <Button variant="ghost" className={styles.button} disabled={applying} onClick={handleClose}>
         {METADATA_LABELS.cancel}
       </Button>
       {showApply ? (
         <Button
           variant="primary"
+          className={styles.button}
           busy={applying}
           disabled={!applying && !canApply}
           onClick={() => {

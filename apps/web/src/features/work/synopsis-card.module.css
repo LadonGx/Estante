@@ -33,6 +33,7 @@
 }
 
 .toggle {
+  position: relative;
   display: inline-flex;
   align-items: center;
   min-height: 32px;
@@ -46,6 +47,13 @@
   font-weight: 600;
   line-height: 1.4;
   cursor: pointer;
+}
+
+/* A 44 px target in a 32 px line. */
+.toggle::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
 }
 
 .toggle:hover {

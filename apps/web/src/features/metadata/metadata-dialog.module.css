@@ -409,6 +409,10 @@
   margin-top: 8px;
 }
 
+.button {
+  min-height: 44px;
+}
+
 .footer {
   display: flex;
   flex-wrap: wrap;

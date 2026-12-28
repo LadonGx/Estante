@@ -718,6 +718,41 @@ describe('what changed after the apply', () => {
 describe('the same work open in a second tab', () => {
   type Toast = ReturnType<typeof createToast>;
 
+  it('leaves everything to a later search, also the values that match, and says so', async () => {
+    const seeded = await seed({
+      customCoverKey: OLD_COVER,
+      externalIds: { anilist: 55, mal: null },
+      metadataSource: {
+        provider: 'anilist',
+        language: 'en',
+        fetchedAt: '2026-01-01T00:00:00.000Z',
+      },
+      year: 1990,
+    });
+    const toast = createToast();
+    await apply(seeded, toast, CANDIDATE, false);
+    const mine = await row(seeded.work.id);
+    expect(mine.customCoverKey).toBeNull();
+    // Tab 2 applies a third work, with the same year and status, and without a cover too.
+    await workRepo.update(seeded.work.id, {
+      externalIds: { anilist: 303, mal: null },
+      metadataSource: {
+        provider: 'anilist',
+        language: 'en',
+        fetchedAt: '2099-01-01T00:00:00.000Z',
+      },
+    });
+    const later = await row(seeded.work.id);
+
+    await undo(seeded, toast);
+
+    expect(await row(seeded.work.id)).toEqual(later);
+    const said = toast.require(undoFailedKey(seeded.work.id));
+    expect(said.message).toBe(FEEDBACK_LABELS.undoFailed);
+    expect(said.action).toBeUndefined();
+    expect(extraBlobs(seeded)).toEqual([]);
+  });
+
   /** What tab 2 does: a write and a blob this tab holds nothing for. */
   async function tabTwoWrites(seeded: Seeded, key: string | null): Promise<void> {
     if (key !== null) await store.put(key, new Blob(['tab 2']));

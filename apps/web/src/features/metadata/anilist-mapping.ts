@@ -115,8 +115,9 @@ export function toCandidate(item: unknown): MetadataCandidate | null {
     authors: authorsFrom(media.staff?.edges ?? []),
     year: media.startDate?.year ?? null,
     status: STATUSES.get(media.status ?? '') ?? null,
-    genres: (media.genres ?? []).filter(
-      (genre): genre is string => typeof genre === 'string' && genre.trim() !== '',
+    genres: distinct(
+      (media.genres ?? []).filter((genre): genre is string => typeof genre === 'string'),
+      (genre) => genre.toLowerCase(),
     ),
     themes: themesFrom(media.tags ?? []),
     description: descriptionToText(media.description ?? null),

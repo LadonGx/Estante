@@ -75,6 +75,12 @@ describe('toCandidate', () => {
     });
   });
 
+  it('gives each genre once, without outer spaces', () => {
+    const item = { ...success.data.Page.media[0], genres: [' Action ', 'Action', 'Drama', ' '] };
+
+    expect(toCandidate(item)?.genres).toEqual(['Action', 'Drama']);
+  });
+
   it('gives values that a work accepts', () => {
     const items = [...success.data.Page.media, ...partlyBroken.data.Page.media];
     const candidates = items.map(toCandidate).filter((candidate) => candidate !== null);
