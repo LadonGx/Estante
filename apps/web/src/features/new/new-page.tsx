@@ -5,7 +5,7 @@ import type { Work, WorkFile } from '@estante/shared';
 import { ROUTES } from '../../app/routes';
 import { ACTIVITY_LABELS, LOADING_LABELS, NAV_LABELS, NEW_LABELS } from '../../constants/labels';
 import { ACTIVITY_LIMIT, useNewFilesSnapshot } from '../../data/repos';
-import { Button, EmptyState, IconSparkle, SkeletonScreen, useDelayedLoading } from '../../ui';
+import { Button, EmptyState, IconStar, SkeletonScreen, useDelayedLoading } from '../../ui';
 import { ActivityList } from '../activity/activity-list';
 import { ActivitySkeleton } from '../activity/activity-skeleton';
 import { useNow } from '../activity/use-now';
@@ -92,7 +92,7 @@ export function NewPage(): ReactElement {
       {entries.length === 0 ? (
         <EmptyState
           variant="page"
-          icon={<IconSparkle size={28} />}
+          icon={<IconStar size={28} />}
           title={NEW_LABELS.empty}
           action={
             <Button variant="primary" onClick={() => void navigate(ROUTES.import)}>
