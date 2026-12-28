@@ -13,6 +13,8 @@ export interface TabsProps {
   onChange: (id: string) => void;
   'aria-label': string;
   idPrefix?: string;
+  /** `headings` shows the tabs as section titles (work page). */
+  variant?: 'pills' | 'headings';
 }
 
 /** Room left beside the tab brought into view, the same as the padding of the list. */
@@ -24,6 +26,7 @@ export function Tabs({
   onChange,
   'aria-label': ariaLabel,
   idPrefix,
+  variant = 'pills',
 }: TabsProps): ReactElement {
   const fallbackPrefix = useId();
   const prefix = idPrefix ?? fallbackPrefix;
@@ -115,7 +118,12 @@ export function Tabs({
   }
 
   return (
-    <div ref={listRef} className={styles.tablist} role="tablist" aria-label={ariaLabel}>
+    <div
+      ref={listRef}
+      className={variant === 'headings' ? `${styles.tablist} ${styles.headings}` : styles.tablist}
+      role="tablist"
+      aria-label={ariaLabel}
+    >
       {items.map((item, index) => {
         const isSelected = item.id === value;
         const isTabbable = isSelected || (activeIndex === -1 && index === 0);

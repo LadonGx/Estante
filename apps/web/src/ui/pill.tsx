@@ -1,7 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import styles from './pill.module.css';
 
-export type PillTone = 'neutral' | 'accent' | 'success' | 'danger';
+export type PillTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
 
 export interface PillProps {
   children: ReactNode;

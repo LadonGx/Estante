@@ -26,6 +26,7 @@
 
 /* State tones: neutral background and text, only the dot carries the color (contrast). */
 .success,
+.warning,
 .danger {
   background-color: var(--elevated);
   color: var(--text);
@@ -33,6 +34,7 @@
 }
 
 .success::before,
+.warning::before,
 .danger::before {
   content: '';
   flex: none;
@@ -43,6 +45,10 @@
 
 .success::before {
   background-color: var(--success);
+}
+
+.warning::before {
+  background-color: var(--warning);
 }
 
 .danger::before {

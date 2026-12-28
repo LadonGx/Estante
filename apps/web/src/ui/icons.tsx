@@ -176,3 +176,39 @@ export function IconArrowLeft({ size = 20, ...props }: IconProps): ReactElement 
     </svg>
   );
 }
+
+export function IconGlobe({ size = 20, ...props }: IconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M3.5 12h17" />
+      <path d="M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.1-3.6-8.5s1.2-6.2 3.6-8.5z" />
+    </svg>
+  );
+}
+
+/** Rows with a check: enters the selection mode where the word does not fit. */
+export function IconSelect({ size = 20, ...props }: IconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <path d="M3.75 7l1.75 1.75L8.75 5.5" />
+      <path d="M3.75 16l1.75 1.75 3.25-3.25" />
+      <path d="M12.5 7.25h7.75" />
+      <path d="M12.5 16.25h7.75" />
+    </svg>
+  );
+}
+
+export function IconWifiOff({ size = 20, ...props }: IconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <path d="M4 4l16 16" />
+      <path d="M3.5 9.5a13 13 0 0 1 3.75-2.4" />
+      <path d="M10.75 6.1a12.9 12.9 0 0 1 9.75 3.4" />
+      <path d="M6.75 13a8 8 0 0 1 3.5-1.95" />
+      <path d="M15 11.65A8 8 0 0 1 17.25 13" />
+      <path d="M9.75 16.25a3.6 3.6 0 0 1 4.5 0" />
+      <path d="M12 19.25h.01" />
+    </svg>
+  );
+}
