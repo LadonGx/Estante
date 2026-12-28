@@ -572,6 +572,7 @@ export const IMPORT_LABELS = {
   outcomes: {
     joined: 'Juntado à obra que você já tinha',
     new: 'Obra nova, ainda sem sinopse',
+    'new-with-synopsis': 'Obra nova',
     duplicate: 'Já está na biblioteca, nada foi duplicado',
     restored: 'Arquivo recuperado, seu progresso continua igual',
   },

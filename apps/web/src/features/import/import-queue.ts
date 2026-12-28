@@ -50,7 +50,7 @@ import { createLazyBrowserWorkerPort, type CallbackWorkerPort } from './worker-p
 export type { BatchComicKind } from './grouping';
 export { createLazyBrowserWorkerPort, type CallbackWorkerPort } from './worker-port';
 
-export type ImportOutcome = 'joined' | 'new' | 'duplicate' | 'restored';
+export type ImportOutcome = 'joined' | 'new' | 'new-with-synopsis' | 'duplicate' | 'restored';
 
 export interface ImportQueueItem {
   readonly id: string;
@@ -118,7 +118,7 @@ type ItemPatch = Partial<Omit<ImportQueueItem, 'id' | 'fileName' | 'state'>> & {
 
 interface SavedImport {
   readonly workId: string;
-  readonly outcome: 'joined' | 'new';
+  readonly outcome: 'joined' | 'new' | 'new-with-synopsis';
   readonly displayName: string;
 }
 
@@ -557,7 +557,10 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
         });
         return {
           workId: createdWork.id,
-          outcome: 'new',
+          outcome:
+            createdWork.description !== null && createdWork.description.trim().length > 0
+              ? 'new-with-synopsis'
+              : 'new',
           displayName: storedName(createdWork, createdFile),
         };
       }

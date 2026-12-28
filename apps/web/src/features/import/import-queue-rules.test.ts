@@ -326,6 +326,22 @@ describe('names, ComicInfo and grouping', () => {
     expect(marked).toMatchObject({ title: 'O Observatorio', label: 'Cap. 5' });
   });
 
+  it('reports a new work with a synopsis apart from one without', async () => {
+    const queue = createQueue();
+    const withSynopsis = await run(queue, [
+      await cbz('Crônicas da Neblina v01.cbz', { Summary: 'Uma viagem pela neblina.' }),
+    ]);
+    expect(withSynopsis.at(-1)).toMatchObject({ state: 'done', outcome: 'new-with-synopsis' });
+
+    const withoutSynopsis = await run(queue, [await cbz('Valkíria de Ferro v01.cbz')]);
+    expect(withoutSynopsis.at(-1)).toMatchObject({ state: 'done', outcome: 'new' });
+
+    const blankSynopsis = await run(queue, [
+      await cbz('Cartas do Mar Interior v01.cbz', { Summary: '   ' }),
+    ]);
+    expect(blankSynopsis.at(-1)).toMatchObject({ state: 'done', outcome: 'new' });
+  });
+
   it('does what it did before with the option off', async () => {
     await appSettingsRepo.update({ organizeByFileName: false });
     const keys = vi.spyOn(workRepo, 'listComicSeriesKeys');
