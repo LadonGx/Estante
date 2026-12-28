@@ -15,6 +15,13 @@ import { STORAGE_SECTION_ID, StorageSection } from './storage-section';
 import { THEME_NAMES, useTheme } from './theme';
 import styles from './settings-page.module.css';
 
+const ORGANIZE_TITLE_ID = 'settings-organize-title';
+const ORGANIZE_HINT_ID = 'settings-organize-hint';
+const CONTINUE_TITLE_ID = 'settings-continue-title';
+const CONTINUE_HINT_ID = 'settings-continue-hint';
+const SIDEBAR_TITLE_ID = 'settings-sidebar-title';
+const SIDEBAR_HINT_ID = 'settings-sidebar-hint';
+
 export function SettingsPage(): ReactElement {
   const location = useLocation();
   const storageTitleRef = useRef<HTMLHeadingElement>(null);
@@ -72,12 +79,18 @@ export function SettingsPage(): ReactElement {
         <div className={styles.card}>
           <label className={`${styles.row} ${styles.toggleRow}`}>
             <span className={styles.rowText}>
-              <span className={styles.rowTitle}>{SETTINGS_LABELS.organizeByFileName}</span>
-              <span className={styles.hint}>{SETTINGS_LABELS.organizeByFileNameHint}</span>
+              <span id={ORGANIZE_TITLE_ID} className={styles.rowTitle}>
+                {SETTINGS_LABELS.organizeByFileName}
+              </span>
+              <span id={ORGANIZE_HINT_ID} className={styles.hint}>
+                {SETTINGS_LABELS.organizeByFileNameHint}
+              </span>
             </span>
             <input
               type="checkbox"
               role="switch"
+              aria-labelledby={ORGANIZE_TITLE_ID}
+              aria-describedby={ORGANIZE_HINT_ID}
               checked={organizeByFileName}
               disabled={!ready}
               onChange={(event) => saveOrganizeByFileName(event.target.checked, toast)}
@@ -115,12 +128,18 @@ export function SettingsPage(): ReactElement {
 
           <label className={`${styles.row} ${styles.toggleRow}`}>
             <span className={styles.rowText}>
-              <span className={styles.rowTitle}>{SETTINGS_SECTION_LABELS.showContinueReading}</span>
-              <span className={styles.hint}>{SETTINGS_LABELS.showContinueReadingHint}</span>
+              <span id={CONTINUE_TITLE_ID} className={styles.rowTitle}>
+                {SETTINGS_SECTION_LABELS.showContinueReading}
+              </span>
+              <span id={CONTINUE_HINT_ID} className={styles.hint}>
+                {SETTINGS_LABELS.showContinueReadingHint}
+              </span>
             </span>
             <input
               type="checkbox"
               role="switch"
+              aria-labelledby={CONTINUE_TITLE_ID}
+              aria-describedby={CONTINUE_HINT_ID}
               checked={showContinueReading}
               disabled={!ready}
               onChange={(event) => saveShowContinueReading(event.target.checked, toast)}
@@ -130,12 +149,18 @@ export function SettingsPage(): ReactElement {
 
           <label className={`${styles.row} ${styles.toggleRow}`}>
             <span className={styles.rowText}>
-              <span className={styles.rowTitle}>{SETTINGS_LABELS.sidebarToggle}</span>
-              <span className={styles.hint}>{SETTINGS_LABELS.sidebarHint}</span>
+              <span id={SIDEBAR_TITLE_ID} className={styles.rowTitle}>
+                {SETTINGS_LABELS.sidebarToggle}
+              </span>
+              <span id={SIDEBAR_HINT_ID} className={styles.hint}>
+                {SETTINGS_LABELS.sidebarHint}
+              </span>
             </span>
             <input
               type="checkbox"
               role="switch"
+              aria-labelledby={SIDEBAR_TITLE_ID}
+              aria-describedby={SIDEBAR_HINT_ID}
               checked={sidebar}
               disabled={!sidebarReady}
               onChange={(event) => setSidebar(event.target.checked)}

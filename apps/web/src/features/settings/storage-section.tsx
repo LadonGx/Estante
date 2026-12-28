@@ -12,6 +12,10 @@ import styles from './settings-page.module.css';
 
 export const STORAGE_SECTION_ID = 'armazenamento';
 
+const PROTECT_TITLE_ID = 'settings-protect-title';
+const PROTECT_HINT_ID = 'settings-protect-hint';
+const PROTECT_REFUSED_ID = 'settings-protect-refused';
+
 export interface StorageInfo {
   usedBytes: number;
   quotaBytes: number | null;
@@ -211,10 +215,16 @@ export function StorageSection({
         {persisted !== null ? (
           <div className={styles.row}>
             <div className={styles.rowText}>
-              <span className={styles.rowTitle}>{SETTINGS_LABELS.protectFiles}</span>
-              <span className={styles.hint}>{protectHint}</span>
+              <span id={PROTECT_TITLE_ID} className={styles.rowTitle}>
+                {SETTINGS_LABELS.protectFiles}
+              </span>
+              <span id={PROTECT_HINT_ID} className={styles.hint}>
+                {protectHint}
+              </span>
               {persisted === false && persistRefused ? (
-                <span className={styles.hint}>{SETTINGS_SECTION_LABELS.persistRefused}</span>
+                <span id={PROTECT_REFUSED_ID} className={styles.hint}>
+                  {SETTINGS_SECTION_LABELS.persistRefused}
+                </span>
               ) : null}
             </div>
             {persisted === false && info?.canRequest ? (
@@ -223,6 +233,10 @@ export function StorageSection({
                 onClick={runPersistRequest}
                 busy={requesting}
                 className={styles.protectButton}
+                aria-labelledby={PROTECT_TITLE_ID}
+                aria-describedby={
+                  persistRefused ? `${PROTECT_HINT_ID} ${PROTECT_REFUSED_ID}` : PROTECT_HINT_ID
+                }
               >
                 {SETTINGS_LABELS.protect}
               </Button>

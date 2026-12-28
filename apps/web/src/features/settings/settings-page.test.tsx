@@ -76,6 +76,46 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('radio', { name: SETTINGS_THEME_LABELS.light })).not.toBeChecked();
   });
 
+  it('names each setting by its title and links the help as its description', async () => {
+    await renderApp('/configuracoes');
+
+    const organizeSwitch = screen.getByRole('switch', {
+      name: SETTINGS_LABELS.organizeByFileName,
+    });
+    expect(organizeSwitch).toHaveAccessibleName(SETTINGS_LABELS.organizeByFileName);
+    expect(organizeSwitch).toHaveAccessibleDescription(SETTINGS_LABELS.organizeByFileNameHint);
+
+    const continueSwitch = screen.getByRole('switch', {
+      name: SETTINGS_SECTION_LABELS.showContinueReading,
+    });
+    expect(continueSwitch).toHaveAccessibleName(SETTINGS_SECTION_LABELS.showContinueReading);
+    expect(continueSwitch).toHaveAccessibleDescription(SETTINGS_LABELS.showContinueReadingHint);
+
+    const sidebarSwitch = screen.getByRole('switch', { name: SETTINGS_LABELS.sidebarToggle });
+    expect(sidebarSwitch).toHaveAccessibleName(SETTINGS_LABELS.sidebarToggle);
+    expect(sidebarSwitch).toHaveAccessibleDescription(SETTINGS_LABELS.sidebarHint);
+  });
+
+  it('keeps toggling a switch when its row text is clicked', async () => {
+    await renderApp('/configuracoes');
+
+    const organizeSwitch = screen.getByRole('switch', {
+      name: SETTINGS_LABELS.organizeByFileName,
+    });
+    await waitFor(() => expect(organizeSwitch).toBeEnabled());
+    expect(organizeSwitch).toBeChecked();
+
+    fireEvent.click(screen.getByText(SETTINGS_LABELS.organizeByFileNameHint));
+    await waitFor(() => expect(organizeSwitch).not.toBeChecked());
+    await waitFor(async () =>
+      expect((await appSettingsRepo.get())?.organizeByFileName).toBe(false),
+    );
+
+    fireEvent.click(screen.getByText(SETTINGS_LABELS.organizeByFileName));
+    await waitFor(() => expect(organizeSwitch).toBeChecked());
+    await waitFor(async () => expect((await appSettingsRepo.get())?.organizeByFileName).toBe(true));
+  });
+
   it('choosing OLED updates data-theme, Dexie and the localStorage mirror', async () => {
     await renderApp('/configuracoes');
     fireEvent.click(screen.getByRole('radio', { name: SETTINGS_THEME_LABELS.oled }));
