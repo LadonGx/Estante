@@ -34,6 +34,15 @@ type MetadataField =
 /** Title, `sortTitle`, `seriesKey`, kind and `coverKey` are not here: they never change. */
 export type MetadataPatch = Pick<Work, MetadataField>;
 
+/**
+ * `fetchedAt` also tells the applies apart for "Desfazer", so it is always later than the one it
+ * replaces, even when two tabs apply within the same millisecond.
+ */
+function fetchedAtAfter(previous: Work['metadataSource'], now: string): string {
+  if (previous === null) return now;
+  return new Date(Math.max(Date.parse(now), Date.parse(previous.fetchedAt) + 1)).toISOString();
+}
+
 /** `newCoverKey` is the cover already saved from the source, or `null` when there is none. */
 export function buildMetadataPatch(
   current: Work,
@@ -58,7 +67,11 @@ export function buildMetadataPatch(
     year: candidate.year ?? (searched ? null : current.year),
     description: candidate.description || current.description,
     // AniList only has English texts.
-    metadataSource: { provider: 'anilist', language: 'en', fetchedAt: now },
+    metadataSource: {
+      provider: 'anilist',
+      language: 'en',
+      fetchedAt: fetchedAtAfter(current.metadataSource, now),
+    },
     // The cover chosen for another work must not stay with this one.
     customCoverKey: newCoverKey ?? (otherWork ? null : current.customCoverKey),
   };

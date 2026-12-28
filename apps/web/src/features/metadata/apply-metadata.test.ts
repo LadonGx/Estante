@@ -753,6 +753,20 @@ describe('the same work open in a second tab', () => {
     expect(extraBlobs(seeded)).toEqual([]);
   });
 
+  it('leaves everything to a later apply made within the same millisecond', async () => {
+    const seeded = await seed();
+    const [tabOne, tabTwo] = [createToast(), createToast()];
+    vi.useFakeTimers({ toFake: ['Date'] });
+    await apply(seeded, tabOne, CANDIDATE, false);
+    await apply(seeded, tabTwo, OTHER, false);
+    const later = await row(seeded.work.id);
+
+    await undo(seeded, tabOne);
+
+    expect(await row(seeded.work.id)).toEqual(later);
+    expect(tabOne.require(undoFailedKey(seeded.work.id)).message).toBe(FEEDBACK_LABELS.undoFailed);
+  });
+
   /** What tab 2 does: a write and a blob this tab holds nothing for. */
   async function tabTwoWrites(seeded: Seeded, key: string | null): Promise<void> {
     if (key !== null) await store.put(key, new Blob(['tab 2']));
