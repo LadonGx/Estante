@@ -7,6 +7,7 @@ import { databaseRepo, type DatabaseStatus } from '../data/repos';
 import { ToastProvider } from '../ui';
 import { AppErrorBoundary } from './app-error-boundary';
 import { DatabaseScreen } from './database-screen';
+import { FileDrop } from './file-drop';
 import { ImportToast } from './import-toast';
 import { PwaUpdatePrompt } from './pwa-update-prompt';
 import { createAppRouter } from './router';
@@ -156,8 +157,10 @@ function AppContent({
  */
 export function App(props: AppProps = {}): ReactElement {
   return (
-    <AppErrorBoundary onReload={props.onReload}>
-      <AppContent {...props} />
-    </AppErrorBoundary>
+    <FileDrop>
+      <AppErrorBoundary onReload={props.onReload}>
+        <AppContent {...props} />
+      </AppErrorBoundary>
+    </FileDrop>
   );
 }

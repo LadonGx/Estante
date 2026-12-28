@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  compareWorkFiles,
+  sortWorkFiles,
   type Category,
   type Progress,
   type ReaderSettings,
@@ -13,7 +13,7 @@ import { isActive } from './base-repo';
 /** Everything the work details screen needs, active rows only (spec 06). */
 export interface WorkDetails {
   work: Work;
-  /** Ordered by `compareWorkFiles`. */
+  /** In reading order (`sortWorkFiles`). */
   files: WorkFile[];
   /** Active rows of `files`. */
   progress: Progress[];
@@ -46,12 +46,11 @@ export async function loadWorkDetails(workId: string): Promise<WorkDetails | nul
         .filter(isActive)
         .toArray();
 
-      files.sort(compareWorkFiles);
       categories.sort((a, b) => a.sortIndex - b.sortIndex);
 
       return {
         work,
-        files,
+        files: sortWorkFiles(files),
         progress,
         readerSettings: settingsRows[0] ?? null,
         categories,

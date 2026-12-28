@@ -1441,4 +1441,30 @@ describe('progress', () => {
       reachedEnd: false,
     });
   });
+
+  it('refuses files dropped on the book iframe, leaves dragged text alone, and cleans up on unmount', async () => {
+    const { unmount } = await openReader(makeSession());
+    const doc = loadBookDocument();
+
+    function dispatchDrag(type: 'dragover' | 'drop', types: string[]) {
+      const dataTransfer = { types, files: [], dropEffect: 'move' };
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+      doc.body.dispatchEvent(event);
+      return { event, dataTransfer };
+    }
+
+    const overFile = dispatchDrag('dragover', ['Files']);
+    expect(overFile.event.defaultPrevented).toBe(true);
+    expect(overFile.dataTransfer.dropEffect).toBe('none');
+    expect(dispatchDrag('drop', ['Files']).event.defaultPrevented).toBe(true);
+
+    const overText = dispatchDrag('dragover', ['text/plain']);
+    expect(overText.event.defaultPrevented).toBe(false);
+    expect(overText.dataTransfer.dropEffect).toBe('move');
+    expect(dispatchDrag('drop', ['text/plain']).event.defaultPrevented).toBe(false);
+
+    unmount();
+    expect(dispatchDrag('dragover', ['Files']).event.defaultPrevented).toBe(false);
+  });
 });

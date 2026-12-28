@@ -116,7 +116,7 @@ export function FileList({
 
   const heading = useMemo(() => getFileListHeading(files), [files]);
 
-  // Default ascending is the given `compareWorkFiles` order; descending is its reverse.
+  // Default ascending is the order the files came in (`sortWorkFiles`); descending is its reverse.
   const orderedFiles = useMemo(
     () => (sortDescending ? [...files].reverse() : files),
     [files, sortDescending],

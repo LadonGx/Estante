@@ -1,6 +1,6 @@
 import {
-  compareWorkFiles,
   resolveCurrentWorkFile,
+  sortWorkFiles,
   type Progress,
   type Work,
   type WorkFile,
@@ -65,7 +65,7 @@ export function buildHistoryEntries(snapshot: HistorySnapshot): HistoryEntry[] {
 
   const entries: HistoryEntry[] = [];
   for (const work of snapshot.works) {
-    const files = [...(filesByWork.get(work.id) ?? [])].sort(compareWorkFiles);
+    const files = sortWorkFiles(filesByWork.get(work.id) ?? []);
     const fileIds = new Set(files.map((file) => file.id));
     const progressByFileId = new Map<string, Progress>();
     for (const row of progressByWork.get(work.id) ?? []) {

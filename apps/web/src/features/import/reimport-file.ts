@@ -6,13 +6,14 @@ import { newId, type WorkFile } from '@estante/shared';
 import { coverKey, fileKey, getFileStore, type FileStore } from '../../data/file-store';
 import { workFileRepo } from '../../data/repos';
 import { isQuotaError } from '../reader/quota-error';
-import { createLazyBrowserWorkerPort, type CallbackWorkerPort } from './import-queue';
 import type {
+  ImportErrorReason,
   ImportWorkerRequest,
   ImportWorkerResponse,
   InspectedMessage,
   StoredMessage,
 } from './messages';
+import { createLazyBrowserWorkerPort, type CallbackWorkerPort } from './worker-port';
 
 export type ReimportStep =
   { phase: 'reading'; percent: number } | { phase: 'converting' } | { phase: 'saving' };
@@ -21,7 +22,14 @@ export type ReimportFailure = 'different' | 'quota' | 'failed';
 
 export type ReimportOutcome =
   | { status: 'done'; sha256: string; sizeBytes: number }
-  | { status: 'error'; reason: ReimportFailure }
+  | {
+      status: 'error';
+      reason: ReimportFailure;
+      /** Why the worker could not read the source, when it said. */
+      cause?: Extract<ImportErrorReason, 'corrupt' | 'encrypted'>;
+      /** The bytes are stored: only this change to the record is missing. */
+      unsaved?: { sha256: string; sizeBytes: number };
+    }
   /** The file or its work was deleted while this ran: nothing is left behind. */
   | { status: 'gone' };
 
@@ -30,6 +38,8 @@ export interface ReimportDeps {
   fileStore?: FileStore;
   /** The EPUB or PDF cover, made on the main thread. */
   readCover?: (file: File, format: 'epub' | 'pdf') => Promise<Blob | null>;
+  /** The answer of an `inspect` already made over the same port, so the file is not hashed twice. */
+  inspected?: InspectedMessage;
 }
 
 async function defaultReadCover(file: File, format: 'epub' | 'pdf'): Promise<Blob | null> {
@@ -42,7 +52,10 @@ async function defaultReadCover(file: File, format: 'epub' | 'pdf'): Promise<Blo
 }
 
 class WorkerFailure extends Error {
-  constructor(readonly reason: ReimportFailure) {
+  constructor(
+    readonly reason: ReimportFailure,
+    readonly detail?: Extract<ImportErrorReason, 'corrupt' | 'encrypted'>,
+  ) {
     super(reason);
   }
 }
@@ -71,7 +84,9 @@ function createClient(port: CallbackWorkerPort, onStep: (step: ReimportStep) => 
           : message.reason === 'unsupported'
             ? 'different'
             : 'failed';
-      pending.reject(new WorkerFailure(reason));
+      const detail =
+        message.reason === 'corrupt' || message.reason === 'encrypted' ? message.reason : undefined;
+      pending.reject(new WorkerFailure(reason, detail));
     } else if (message.type === pending.type) {
       pending.resolve(message);
     }
@@ -126,6 +141,34 @@ async function missingCover(
   }
 }
 
+/**
+ * The last step of a re-import, once the bytes are stored. A failure here keeps the bytes: they are
+ * the person's book. Only a record deleted meanwhile takes them along.
+ */
+export async function saveRestoredRecord(
+  file: WorkFile,
+  written: { sha256: string; sizeBytes: number },
+  fileStore: FileStore,
+): Promise<ReimportOutcome> {
+  const { sha256, sizeBytes } = written;
+  try {
+    // Throws when the file was deleted meanwhile.
+    await workFileRepo.update(file.id, { sha256, sizeBytes });
+    return { status: 'done', sha256, sizeBytes };
+  } catch (error) {
+    if (await isGone(file.id).catch(() => false)) {
+      await deleteBlobs(fileStore, file);
+      return { status: 'gone' };
+    }
+    console.error('Could not import the file again', error);
+    return {
+      status: 'error',
+      reason: isQuotaError(error) ? 'quota' : 'failed',
+      unsaved: { sha256, sizeBytes },
+    };
+  }
+}
+
 /** Runs one re-import to its end. Never rejects; a different source file writes nothing. */
 export async function reimportFile(
   file: WorkFile,
@@ -144,12 +187,11 @@ export async function reimportFile(
   try {
     port = createPort();
     const request = createClient(port, onStep);
-    const fileId = newId();
+    const fileId = deps.inspected?.fileId ?? newId();
 
-    const inspected = await request<InspectedMessage>(
-      { type: 'inspect', fileId, file: picked },
-      'inspected',
-    );
+    const inspected =
+      deps.inspected ??
+      (await request<InspectedMessage>({ type: 'inspect', fileId, file: picked }, 'inspected'));
     if (inspected.sourceSha256 !== file.sourceSha256) {
       return { status: 'error', reason: 'different' };
     }
@@ -175,16 +217,20 @@ export async function reimportFile(
     if (file.coverKey === null && stored.coverKey !== null) {
       await fileStore.delete(stored.coverKey).catch(() => undefined);
     }
-    // Throws when the file was deleted meanwhile.
-    await workFileRepo.update(file.id, { sha256: stored.sha256, sizeBytes: stored.sizeBytes });
-    return { status: 'done', sha256: stored.sha256, sizeBytes: stored.sizeBytes };
+    return await saveRestoredRecord(file, stored, fileStore);
   } catch (error) {
     if (storing && (await isGone(file.id).catch(() => false))) {
       await deleteBlobs(fileStore, file);
       return { status: 'gone' };
     }
     console.error('Could not import the file again', error);
-    if (error instanceof WorkerFailure) return { status: 'error', reason: error.reason };
+    if (error instanceof WorkerFailure) {
+      return {
+        status: 'error',
+        reason: error.reason,
+        ...(error.detail !== undefined ? { cause: error.detail } : {}),
+      };
+    }
     return { status: 'error', reason: isQuotaError(error) ? 'quota' : 'failed' };
   } finally {
     port?.terminate();
@@ -233,31 +279,45 @@ export function subscribeReimport(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Starts a re-import, or returns the one already running for this file. */
-export function startReimport(file: WorkFile, picked: File): Promise<ReimportOutcome> {
-  const running = jobs.get(file.id);
+/** The job running for this file, started here or by the import queue. */
+export function getReimportJob(fileId: string): Promise<ReimportOutcome> | undefined {
+  return jobs.get(fileId);
+}
+
+/**
+ * Runs `run` as the job of this file, or returns the one already running: two writers over the same
+ * key would let the rollback of one delete the bytes of the other. `run` must not reject.
+ */
+export function runAsReimportJob(
+  fileId: string,
+  run: (onStep: (step: ReimportStep) => void) => Promise<ReimportOutcome>,
+): Promise<ReimportOutcome> {
+  const running = jobs.get(fileId);
   if (running) return running;
 
-  setState(file.id, { running: true, step: { phase: 'reading', percent: 0 }, failure: null });
-  const job = reimportFile(file, picked, (step) => setState(file.id, { step }), testDeps).then(
-    (outcome) => {
-      jobs.delete(file.id);
-      setState(file.id, {
-        running: false,
-        step: null,
-        failure: outcome.status === 'error' ? outcome.reason : null,
-        ...(outcome.status === 'done'
-          ? {
-              version: getReimportState(file.id).version + 1,
-              written: { sha256: outcome.sha256, sizeBytes: outcome.sizeBytes },
-            }
-          : {}),
-      });
-      return outcome;
-    },
-  );
-  jobs.set(file.id, job);
+  setState(fileId, { running: true, step: { phase: 'reading', percent: 0 }, failure: null });
+  const job = run((step) => setState(fileId, { step })).then((outcome) => {
+    jobs.delete(fileId);
+    setState(fileId, {
+      running: false,
+      step: null,
+      failure: outcome.status === 'error' ? outcome.reason : null,
+      ...(outcome.status === 'done'
+        ? {
+            version: getReimportState(fileId).version + 1,
+            written: { sha256: outcome.sha256, sizeBytes: outcome.sizeBytes },
+          }
+        : {}),
+    });
+    return outcome;
+  });
+  jobs.set(fileId, job);
   return job;
+}
+
+/** Starts a re-import, or returns the one already running for this file. */
+export function startReimport(file: WorkFile, picked: File): Promise<ReimportOutcome> {
+  return runAsReimportJob(file.id, (onStep) => reimportFile(file, picked, onStep, testDeps));
 }
 
 /** Test helper: replaces the worker and cover reader, or restores them with no argument. */

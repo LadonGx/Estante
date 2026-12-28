@@ -20,26 +20,13 @@
   color: var(--text);
 }
 
-.manageIcon {
-  display: none;
-}
-
-/* Phones keep the room for the pills: the button is its icon, still named by its text. */
+/* Under 768 px the pills bleed to both edges of the screen and Editar categorias moves into the sheet. */
 @media (max-width: 767px) {
+  .tabsTrack {
+    --tabs-edge: var(--page-gap, 16px);
+  }
+
   .manageButton {
-    padding: 0;
-  }
-
-  .manageIcon {
-    display: block;
-  }
-
-  .manageText {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    display: none;
   }
 }

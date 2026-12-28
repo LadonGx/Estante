@@ -315,6 +315,7 @@ export function LibraryPage(): ReactElement {
               onDensityChange={handleDensityChange}
               sort={sort}
               onSortChange={handleSortChange}
+              onManageCategories={() => setManageCategoriesOpen(true)}
             />
           </div>
 

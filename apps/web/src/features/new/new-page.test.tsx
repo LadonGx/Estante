@@ -468,15 +468,16 @@ describe('NewPage (/novos)', () => {
     const alvorada = todayItems[0]!;
     // Single file with label equal to the title: label omitted; only the desktop detail says nova.
     expect(within(alvorada).getAllByText('Alvorada')).toHaveLength(1);
-    expect(within(alvorada).getByText('Obra nova')).toBeInTheDocument();
+    expect(within(alvorada).getAllByText('Obra nova')).toHaveLength(2);
     expect(within(alvorada).getByText('Há 30 min')).toBeInTheDocument();
-    expect(within(alvorada).getByText('Obra nova · Importado há 30 min')).toBeInTheDocument();
+    expect(within(alvorada).getByText('Importado há 30 min')).toBeInTheDocument();
+    expect(alvorada.textContent).not.toContain('·');
 
     const bruma = todayItems[1]!;
     expect(within(bruma).getAllByText('Bruma')).toHaveLength(1);
-    expect(within(bruma).getByText('Obra nova')).toBeInTheDocument();
+    expect(within(bruma).getAllByText('Obra nova')).toHaveLength(2);
     expect(within(bruma).getByText('Há 3 horas')).toBeInTheDocument();
-    expect(within(bruma).getByText('Obra nova · Importado há 3 horas')).toBeInTheDocument();
+    expect(within(bruma).getByText('Importado há 3 horas')).toBeInTheDocument();
 
     // Both Zéfiro files show their labels; only the first file ever imported is "obra nova".
     const zefiroCap1 = todayItems[2]!;
@@ -484,7 +485,9 @@ describe('NewPage (/novos)', () => {
     expect(within(zefiroCap1).getByText('Cap. 1')).toBeInTheDocument();
     expect(within(zefiroCap1).getByText(', obra nova')).toBeInTheDocument();
     expect(within(zefiroCap1).getByText('Há 3 horas')).toBeInTheDocument();
-    expect(within(zefiroCap1).getByText('Obra nova · Importado há 3 horas')).toBeInTheDocument();
+    expect(within(zefiroCap1).getByText('Obra nova')).toBeInTheDocument();
+    expect(within(zefiroCap1).getByText('Importado há 3 horas')).toBeInTheDocument();
+    expect(zefiroCap1.textContent).not.toContain('·');
 
     const zefiroCap2 = todayItems[3]!;
     expect(within(zefiroCap2).getByText('Zéfiro')).toBeInTheDocument();
@@ -503,8 +506,8 @@ describe('NewPage (/novos)', () => {
     expect(within(manual).getByText('Manual de Campo')).toBeInTheDocument();
     expect(within(manual).getByText('Parte 1')).toBeInTheDocument();
     expect(within(manual).getByText(', obra nova')).toBeInTheDocument();
-    expect(within(manual).getByText('22:00')).toBeInTheDocument();
-    expect(within(manual).getByText('Obra nova · 22:00')).toBeInTheDocument();
+    expect(within(manual).getAllByText('22:00')).toHaveLength(2);
+    expect(within(manual).getByText('Obra nova')).toBeInTheDocument();
 
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
@@ -548,7 +551,8 @@ describe('NewPage (/novos)', () => {
     const cap5 = items[3]!;
     expect(within(cap5).getByText('Cap. 5, O Observatório')).toBeInTheDocument();
     expect(within(cap5).getByText(', obra nova')).toBeInTheDocument();
-    expect(within(cap5).getByText('Obra nova · Importado há 2 horas')).toBeInTheDocument();
+    expect(within(cap5).getByText('Obra nova')).toBeInTheDocument();
+    expect(within(cap5).getByText('Importado há 2 horas')).toBeInTheDocument();
   });
 
   it('row opens the work, play opens that file, and the menu navigates or shows details of that file only', async () => {
@@ -686,7 +690,8 @@ describe('NewPage (/novos)', () => {
     const oldRow = rowOf(links[1]!);
     expect(within(oldRow).getAllByText('Alvorada')).toHaveLength(2);
     expect(within(oldRow).getByText(', obra nova')).toBeInTheDocument();
-    expect(within(oldRow).getByText('Obra nova · Importado há 30 min')).toBeInTheDocument();
+    expect(within(oldRow).getByText('Obra nova')).toBeInTheDocument();
+    expect(within(oldRow).getByText('Importado há 30 min')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Novos' })).toBe(heading);
   });
 
@@ -707,13 +712,14 @@ describe('NewPage (/novos)', () => {
     const todayRow = within(today).getAllByRole('listitem')[0]!;
     expect(within(todayRow).getByText('Hoje Cedo')).toBeInTheDocument();
     expect(within(todayRow).getByText('Agora')).toBeInTheDocument();
-    expect(within(todayRow).getByText('Obra nova · Importado agora')).toBeInTheDocument();
+    expect(within(todayRow).getAllByText('Obra nova')).toHaveLength(2);
+    expect(within(todayRow).getByText('Importado agora')).toBeInTheDocument();
 
     const yesterday = screen.getByRole('region', { name: 'Ontem' });
     const yesterdayRow = within(yesterday).getAllByRole('listitem')[0]!;
     expect(within(yesterdayRow).getByText('Ontem à Noite')).toBeInTheDocument();
-    expect(within(yesterdayRow).getByText('23:55')).toBeInTheDocument();
-    expect(within(yesterdayRow).getByText('Obra nova · 23:55')).toBeInTheDocument();
+    expect(within(yesterdayRow).getAllByText('23:55')).toHaveLength(2);
+    expect(within(yesterdayRow).getAllByText('Obra nova')).toHaveLength(2);
   });
 
   it('shows "obra nova" only for the first file even when a work has more than 200 files', () => {
@@ -729,7 +735,8 @@ describe('NewPage (/novos)', () => {
     );
     expect(singleRow).toBeDefined();
     expect(within(singleRow!).getByText(', obra nova')).toBeInTheDocument();
-    expect(within(singleRow!).getByText('Obra nova · Importado há 30 min')).toBeInTheDocument();
+    expect(within(singleRow!).getByText('Obra nova')).toBeInTheDocument();
+    expect(within(singleRow!).getByText('Importado há 30 min')).toBeInTheDocument();
 
     const longRows = items.filter((item) => item !== singleRow);
     expect(longRows).toHaveLength(ACTIVITY_LIMIT - 1);
@@ -754,5 +761,23 @@ describe('NewPage (/novos)', () => {
 
     expect(screen.getAllByRole('listitem')).toHaveLength(ACTIVITY_LIMIT - 1);
     expect(screen.queryByText('Mostrando os 200 mais recentes.')).not.toBeInTheDocument();
+  });
+
+  it('renders Obra nova and the imported time as separate wrap parts without a literal middot', async () => {
+    await seedWork('Crônicas da Neblina', 'manga', [
+      { label: 'Cap. 1', importedAt: new Date(2026, 3, 20, 17, 1) },
+    ]);
+    freezeNow(NOW);
+    mockSheetViewport();
+    renderNewPage();
+
+    const row = rowOf(await screen.findByRole('link', { name: 'Crônicas da Neblina' }));
+    const mobileNew = within(row).getByText('Obra nova');
+    const mobileTime = within(row).getByText('Importado há 59 min');
+    expect(mobileNew).not.toBe(mobileTime);
+    expect(mobileNew.closest('span')?.parentElement).not.toBe(
+      mobileTime.closest('span')?.parentElement,
+    );
+    expect(row.textContent).not.toContain('·');
   });
 });

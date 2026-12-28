@@ -2,6 +2,7 @@ import { render, waitFor } from '@testing-library/react';
 import { expect, vi } from 'vitest';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import { ToastProvider } from '../ui';
+import { FileDrop } from './file-drop';
 import { routes } from './router';
 import { DESKTOP_QUERY } from './use-media-query';
 
@@ -26,9 +27,11 @@ export function mockViewport(desktop: boolean): void {
 export function renderAppNow(path: string): ReturnType<typeof createMemoryRouter> {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(
-    <ToastProvider>
-      <RouterProvider router={router} />
-    </ToastProvider>,
+    <FileDrop>
+      <ToastProvider>
+        <RouterProvider router={router} />
+      </ToastProvider>
+    </FileDrop>,
   );
   return router;
 }

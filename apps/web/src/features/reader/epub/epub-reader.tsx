@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { MouseEvent as ReactMouseEvent, ReactElement } from 'react';
 import { useNavigate } from 'react-router';
 import { DEFAULT_READER_SETTINGS } from '@estante/shared';
+import { guardDocumentFileDrop } from '../../../app/file-drop';
 import { workPath } from '../../../app/routes';
 import { EPUB_LABELS } from '../../../constants/labels';
 import { getFileStore } from '../../../data/file-store';
@@ -420,11 +421,13 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
 
       const onKeyDown = (keyEvent: KeyboardEvent): void => onKeyDownRef.current(keyEvent);
       const onClick = (clickEvent: MouseEvent): void => onBookClickRef.current(clickEvent, doc);
+      const unguardDrop = guardDocumentFileDrop(doc);
       doc.addEventListener('keydown', onKeyDown);
       doc.addEventListener('click', onClick);
       attached.set(doc, () => {
         doc.removeEventListener('keydown', onKeyDown);
         doc.removeEventListener('click', onClick);
+        unguardDrop();
       });
     };
 

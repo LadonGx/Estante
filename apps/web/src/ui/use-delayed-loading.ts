@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 
 const SHOW_DELAY_MS = 200;
 const MINIMUM_VISIBLE_MS = 300;
@@ -14,7 +14,9 @@ export function useDelayedLoading(isLoading: boolean): boolean {
   const [phase, setPhase] = useState<Phase>('hidden');
   const waiting = phase === 'hidden' && isLoading;
 
-  useEffect(() => {
+  // Layout effect so the timer is cancelled before paint once the data is on screen, never firing
+  // in the gap before a passive effect cleanup and replacing a finished list with a skeleton.
+  useLayoutEffect(() => {
     if (!waiting) return;
     const timer = window.setTimeout(() => setPhase('holding'), SHOW_DELAY_MS);
     return () => window.clearTimeout(timer);

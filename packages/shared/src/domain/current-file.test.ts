@@ -16,6 +16,7 @@ function makeFile(
     id,
     sortIndex,
     volume: null,
+    number: null,
     fileName: `${id}.cbz`,
     importedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,

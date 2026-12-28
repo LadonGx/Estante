@@ -330,9 +330,36 @@
 
   .mobileTime {
     display: block;
-    overflow-wrap: anywhere;
+    overflow-x: clip;
+    overflow-y: visible;
     white-space: normal;
-    text-wrap: balance;
+  }
+
+  /* Every part carries a leading dot; the negative start margin clips the first dot on each line. */
+  .mobileTimeParts {
+    --mobile-dot-gap: 1em;
+    display: flex;
+    flex-wrap: wrap;
+    margin-inline-start: calc(-1 * var(--mobile-dot-gap));
+  }
+
+  .mobileTimePart {
+    display: inline-flex;
+    align-items: baseline;
+    max-width: 100%;
+  }
+
+  .mobileTimePart::before {
+    content: '·';
+    content: '·' / '';
+    flex: none;
+    width: var(--mobile-dot-gap);
+    text-align: center;
+  }
+
+  .mobileTimeText {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .desktopNew,

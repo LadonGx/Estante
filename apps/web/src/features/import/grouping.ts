@@ -1,6 +1,6 @@
 import {
   cleanFileName,
-  compareWorkFiles,
+  sortWorkFiles,
   toSortTitle,
   type ReadingOrderFile,
   type Work,
@@ -127,17 +127,11 @@ export function fillMissingWorkFields(
 }
 
 /**
- * Returns the `coverKey` of the first file in reading order (`compareWorkFiles`),
+ * Returns the `coverKey` of the first file in reading order (`sortWorkFiles`),
  * or `null` when the list is empty.
  */
 export function workCoverKey(
   files: readonly (ReadingOrderFile & { coverKey: string | null })[],
 ): string | null {
-  let first: (ReadingOrderFile & { coverKey: string | null }) | undefined;
-  for (const file of files) {
-    if (first === undefined || compareWorkFiles(file, first) < 0) {
-      first = file;
-    }
-  }
-  return first?.coverKey ?? null;
+  return sortWorkFiles(files)[0]?.coverKey ?? null;
 }

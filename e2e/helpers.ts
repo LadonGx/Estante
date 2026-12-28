@@ -49,12 +49,17 @@ export async function importFixtures(
   await expect(page.getByRole('heading', { name: 'Importar', level: 1 })).toBeVisible();
 
   await page
-    .getByLabel('Selecionar arquivos para importar')
+    .getByLabel('Escolher arquivos para importar')
     .setInputFiles(fixtures.map((fixture) => fixture.filePath));
 
+  const readyText = `${fixtures.length} de ${fixtures.length} ${
+    fixtures.length === 1 ? 'pronto' : 'prontos'
+  }`;
+  await expect(page.getByText(readyText)).toBeVisible();
+
   for (const fixture of fixtures) {
-    const item = page.getByRole('listitem').filter({ hasText: fixture.fileName });
-    await expect(item).toContainText('Concluído');
+    const item = page.getByRole('listitem').filter({ hasText: fixture.workTitle });
+    await expect(item.getByRole('link', { name: /^Ver obra/ })).toBeVisible();
   }
 }
 

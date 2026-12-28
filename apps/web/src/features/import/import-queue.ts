@@ -1,26 +1,34 @@
 import {
+  cleanComicTitle,
   computeSortIndex,
+  DEFAULT_APP_SETTINGS,
   defaultWorkFields,
   formatFileLabel,
   newId,
+  parseComicFileNames,
   toSortTitle,
   type FileFormat,
+  type ParsedComicName,
+  type Work,
+  type WorkFile,
 } from '@estante/shared';
 import { getFileStore, type FileStore } from '../../data/file-store';
-import { workFileRepo, workRepo } from '../../data/repos';
+import { appSettingsRepo, workFileRepo, workRepo } from '../../data/repos';
 import type { WorkPatch } from '../../data/repos/work-repo';
 import { ensurePersistentStorage as defaultEnsurePersistentStorage } from '../../data/storage';
+import { isQuotaError } from '../reader/quota-error';
 import {
-  fileTitle,
   fillMissingWorkFields,
   normalizeSeriesKey,
   resolveKind,
+  titleFromFileName,
   workCoverKey,
   type BatchComicKind,
   type WorkFillableFields,
 } from './grouping';
 import {
   IMPORT_ERROR_MESSAGES,
+  IMPORT_QUEUE_ERROR_MESSAGES,
   type ErrorMessage,
   type ImportState,
   type ImportWorkerRequest,
@@ -28,22 +36,42 @@ import {
   type InspectedMessage,
   type StoredMessage,
 } from './messages';
+import {
+  getReimportJob,
+  reimportFile,
+  runAsReimportJob,
+  saveRestoredRecord,
+  type ReimportOutcome,
+  type ReimportStep,
+} from './reimport-file';
 import { ImportAdapterError, type BookMetadata } from './types';
+import { createLazyBrowserWorkerPort, type CallbackWorkerPort } from './worker-port';
 
 export type { BatchComicKind } from './grouping';
+export { createLazyBrowserWorkerPort, type CallbackWorkerPort } from './worker-port';
+
+export type ImportOutcome = 'joined' | 'new' | 'duplicate' | 'restored';
 
 export interface ImportQueueItem {
   readonly id: string;
   readonly fileName: string;
+  /** The interpreted name ("Crônicas da Neblina, Cap. 5"); the clean file name until then. */
+  readonly displayName: string;
   readonly state: ImportState;
   readonly percent?: number;
   readonly message?: string;
+  /** Set on finished and duplicate items. */
+  readonly workId?: string;
+  /** `FileStore` key of this file's cover; absent when it has none. */
+  readonly coverKey?: string;
+  /** Set on finished and duplicate items. */
+  readonly outcome?: ImportOutcome;
 }
 
-export interface CallbackWorkerPort {
-  postMessage(message: ImportWorkerRequest): void;
-  onMessage(listener: (message: ImportWorkerResponse) => void): () => void;
-  onError?: (listener: () => void) => () => void;
+export interface ImportQueueStatus {
+  readonly state: 'idle' | 'running' | 'paused';
+  /** Estimate for the next file; `null` when unknown. Only while paused. */
+  readonly missingBytes: number | null;
 }
 
 export type ImportWorkerPort = CallbackWorkerPort;
@@ -60,12 +88,38 @@ export interface ImportQueue {
   add(files: readonly File[], batchKind: BatchComicKind): void;
   subscribe(listener: () => void): () => void;
   getSnapshot(): readonly ImportQueueItem[];
+  /** Same object until something changes; notified through `subscribe`. */
+  getStatus(): ImportQueueStatus;
+  /** Only acts while paused. */
+  resume(): void;
+  /** Failed, paused or waiting items only. */
+  remove(itemId: string): void;
+}
+
+/** One `add()` call: its names are read together, once. */
+interface Batch {
+  readonly tasks: QueuedTask[];
 }
 
 interface QueuedTask {
   readonly id: string;
   readonly file: File;
   readonly batchKind: BatchComicKind;
+  readonly batch: Batch;
+  /** Made when the batch starts; `parsed` is `null` with "Organizar pelo nome" off. */
+  plan?: { readonly parsed: ParsedComicName | null };
+  /** A restored file whose bytes are stored but whose record could not be changed. */
+  unsaved?: { readonly workFileId: string; readonly sha256: string; readonly sizeBytes: number };
+}
+
+type ItemPatch = Partial<Omit<ImportQueueItem, 'id' | 'fileName' | 'state'>> & {
+  readonly state: ImportState;
+};
+
+interface SavedImport {
+  readonly workId: string;
+  readonly outcome: 'joined' | 'new';
+  readonly displayName: string;
 }
 
 type InspectOutcome = InspectedMessage | ErrorMessage;
@@ -120,6 +174,27 @@ function normalizePageCount(value: number | null | undefined): number | null {
   return value;
 }
 
+/** "Crônicas da Neblina, Cap. 5"; only the title when there is neither number nor volume. */
+function withFileLabel(title: string, volume: number | null, number: number | null): string {
+  if (volume === null && number === null) return title;
+  return `${title}, ${formatFileLabel({ volume, number, fallback: '' })}`;
+}
+
+/** The name of what was really stored: only a series carries its volume and chapter. */
+function storedName(work: Work, file: Pick<WorkFile, 'volume' | 'number'>): string {
+  return work.seriesKey === null ? work.title : withFileLabel(work.title, file.volume, file.number);
+}
+
+function isComicName(fileName: string): boolean {
+  return /\.cb[zr]$/i.test(fileName.trim());
+}
+
+function plannedName(fileName: string, parsed: ParsedComicName | null): string {
+  if (parsed === null) return titleFromFileName(fileName);
+  if (parsed.series === null) return cleanComicTitle(fileName);
+  return withFileLabel(parsed.series, parsed.volume, parsed.chapter);
+}
+
 async function defaultReadEpub(file: File): Promise<BookMetadata> {
   const { readEpub } = await import('./epub');
   return readEpub(file);
@@ -149,35 +224,47 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
   } = deps;
 
   let snapshot: readonly ImportQueueItem[] = [];
+  let status: ImportQueueStatus = { state: 'idle', missingBytes: null };
   const listeners = new Set<() => void>();
+  /** In the order they run. While paused, the file that did not fit stays at the front. */
   const pendingTasks: QueuedTask[] = [];
   let running = false;
+  let paused = false;
+  let missingBytes: number | null = null;
+  /** The file the loop is on: it may still read "queued", and it is not waiting anymore. */
+  let activeId: string | null = null;
   let persistentRequested = false;
   let pendingStep: PendingWorkerStep | null = null;
 
-  function notify(): void {
-    for (const listener of [...listeners]) {
-      listener();
+  function syncStatus(): void {
+    const state = paused ? 'paused' : running || pendingTasks.length > 0 ? 'running' : 'idle';
+    if (state !== status.state || missingBytes !== status.missingBytes) {
+      status = { state, missingBytes };
     }
   }
 
-  function updateItem(
-    id: string,
-    patch: { state: ImportState; percent?: number; message?: string },
-  ): void {
+  /** Listeners may call back into the queue: change everything first, then call this. */
+  function notify(): void {
+    syncStatus();
+    for (const listener of [...listeners]) {
+      // A screen that breaks must not stop the queue, nor the others that listen.
+      try {
+        listener();
+      } catch (error) {
+        console.error('A listener of the import queue failed', error);
+      }
+    }
+  }
+
+  function updateItem(id: string, patch: ItemPatch): void {
     let changed = false;
     const next = snapshot.map((item): ImportQueueItem => {
       if (item.id !== id) {
         return item;
       }
       changed = true;
-      return {
-        id: item.id,
-        fileName: item.fileName,
-        state: patch.state,
-        ...(patch.percent !== undefined ? { percent: patch.percent } : {}),
-        ...(patch.message !== undefined ? { message: patch.message } : {}),
-      };
+      // `percent` and `message` belong to one state only.
+      return { id, fileName: item.fileName, displayName: item.displayName, ...patch };
     });
     if (changed) {
       snapshot = next;
@@ -185,27 +272,32 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
     }
   }
 
-  function failWithQuota(failedFileId: string): void {
-    pendingTasks.length = 0;
-    snapshot = snapshot.map((item): ImportQueueItem => {
-      if (item.id === failedFileId) {
-        return {
-          id: item.id,
-          fileName: item.fileName,
-          state: 'error',
-          message: IMPORT_ERROR_MESSAGES.quota,
-        };
-      }
-      if (item.state === 'queued') {
-        return {
-          id: item.id,
-          fileName: item.fileName,
-          state: 'cancelled',
-        };
-      }
-      return item;
-    });
+  function rename(id: string, displayName: string): void {
+    snapshot = snapshot.map((item) => (item.id === id ? { ...item, displayName } : item));
     notify();
+  }
+
+  /** How much the file at the front lacks, going by the browser's estimate. */
+  async function estimateMissing(task: QueuedTask): Promise<number | null> {
+    // Its bytes are stored already.
+    if (task.unsaved !== undefined) return null;
+    try {
+      const { usedBytes, quotaBytes } = await fileStore.usage();
+      if (quotaBytes === null) return null;
+      const missing = task.file.size - (quotaBytes - usedBytes);
+      return missing > 0 ? missing : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function pause(task: QueuedTask): Promise<void> {
+    const estimate = await estimateMissing(task);
+    pendingTasks.unshift(task);
+    activeId = null;
+    paused = true;
+    missingBytes = estimate;
+    updateItem(task.id, { state: 'paused' });
   }
 
   attachPortListeners(
@@ -298,14 +390,44 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
     });
   }
 
-  function handleWorkerError(fileId: string, error: ErrorMessage): void {
+  async function handleWorkerError(task: QueuedTask, error: ErrorMessage): Promise<void> {
     if (error.reason === 'quota') {
-      failWithQuota(fileId);
+      await pause(task);
       return;
     }
     const message =
       error.message.trim().length > 0 ? error.message : IMPORT_ERROR_MESSAGES[error.reason];
-    updateItem(fileId, { state: 'error', message });
+    updateItem(task.id, { state: 'error', message });
+  }
+
+  /** Reads the setting and the series once, and every name of the batch together. */
+  async function planBatch(batch: Batch): Promise<void> {
+    const settings = await appSettingsRepo.get();
+    const organize = settings?.organizeByFileName ?? DEFAULT_APP_SETTINGS.organizeByFileName;
+    const seriesKeys = organize ? await workRepo.listComicSeriesKeys() : null;
+    // A file removed while waiting, or during the reads above, vouches for nothing.
+    const listed = new Set(snapshot.map((item) => item.id));
+    const tasks = batch.tasks.filter((task) => listed.has(task.id));
+    const parsed =
+      seriesKeys === null
+        ? null
+        : parseComicFileNames(
+            tasks.map((task) => task.file.name),
+            seriesKeys,
+          );
+
+    const names = new Map<string, string>();
+    tasks.forEach((task, index) => {
+      task.plan = { parsed: parsed?.[index] ?? null };
+      names.set(task.id, plannedName(task.file.name, task.plan.parsed));
+    });
+    snapshot = snapshot.map((item) => {
+      const displayName = names.get(item.id);
+      // An item that already ended keeps the name it ended with.
+      const open = item.state !== 'error' && item.state !== 'done' && item.state !== 'duplicate';
+      return displayName !== undefined && open ? { ...item, displayName } : item;
+    });
+    notify();
   }
 
   async function persistImportedFile(
@@ -314,38 +436,42 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
     bookMeta: BookMetadata | null,
     workFileId: string,
     stored: StoredMessage,
-  ): Promise<void> {
+  ): Promise<SavedImport> {
     const isBookOrPdf = inspected.format === 'epub' || inspected.format === 'pdf';
     const storedFormat: FileFormat = inspected.format === 'cbr' ? 'cbz' : inspected.format;
+    const comicInfo = isBookOrPdf ? null : stored.comicInfo;
+    // The name was read by its extension: a `.cbz` that is a book or a PDF does not count.
+    const parsed = isBookOrPdf ? null : (task.plan?.parsed ?? null);
 
-    const rawSeries = isBookOrPdf ? (bookMeta?.series ?? null) : (stored.comicInfo?.series ?? null);
-    const rawTitle = isBookOrPdf ? (bookMeta?.title ?? null) : (stored.comicInfo?.title ?? null);
+    // `ComicInfo.xml` wins field by field; the file name only fills what is missing.
+    const rawSeries = isBookOrPdf
+      ? (bookMeta?.series ?? null)
+      : (cleanNullableString(comicInfo?.series) ?? parsed?.series ?? null);
+    const rawTitle = isBookOrPdf ? (bookMeta?.title ?? null) : (comicInfo?.title ?? null);
     const metadataTitle = cleanNullableString(rawTitle);
 
     const seriesKey = normalizeSeriesKey(rawSeries);
     const seriesDisplayTitle = rawSeries !== null ? rawSeries.trim().replace(/\s+/g, ' ') : '';
 
-    const number =
-      inspected.format === 'cbz' || inspected.format === 'cbr'
-        ? normalizeFiniteNumber(stored.comicInfo?.number)
-        : null;
+    const number = isBookOrPdf
+      ? null
+      : (normalizeFiniteNumber(comicInfo?.number) ?? parsed?.chapter ?? null);
 
-    const volume =
-      inspected.format === 'cbz' || inspected.format === 'cbr'
-        ? normalizeFiniteNumber(stored.comicInfo?.volume)
-        : inspected.format === 'epub'
-          ? normalizeFiniteNumber(bookMeta?.seriesIndex)
-          : null;
+    const volume = isBookOrPdf
+      ? inspected.format === 'epub'
+        ? normalizeFiniteNumber(bookMeta?.seriesIndex)
+        : null
+      : (normalizeFiniteNumber(comicInfo?.volume) ?? parsed?.volume ?? null);
 
     const incomingFillable: WorkFillableFields = {
       authors: cleanStringArray(
-        isBookOrPdf ? (bookMeta?.authors ?? []) : (stored.comicInfo?.writers ?? []),
+        isBookOrPdf ? (bookMeta?.authors ?? []) : (comicInfo?.writers ?? []),
       ),
       description: cleanNullableString(
-        isBookOrPdf ? (bookMeta?.description ?? null) : (stored.comicInfo?.summary ?? null),
+        isBookOrPdf ? (bookMeta?.description ?? null) : (comicInfo?.summary ?? null),
       ),
-      genres: cleanStringArray(isBookOrPdf ? [] : (stored.comicInfo?.genres ?? [])),
-      year: isBookOrPdf ? null : normalizeYear(stored.comicInfo?.year),
+      genres: cleanStringArray(isBookOrPdf ? [] : (comicInfo?.genres ?? [])),
+      year: isBookOrPdf ? null : normalizeYear(comicInfo?.year),
     };
 
     const pageCount =
@@ -355,30 +481,63 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
           ? null
           : normalizePageCount(stored.pageCount);
 
-    const fallbackLabel = fileTitle(metadataTitle, task.file.name);
-    const label = formatFileLabel({ volume, number, fallback: fallbackLabel });
-    const pickedFileName = task.file.name.trim().length > 0 ? task.file.name : fallbackLabel;
+    const fallbackTitle =
+      metadataTitle ??
+      (parsed !== null ? cleanComicTitle(task.file.name) : titleFromFileName(task.file.name));
+    // Without a marker or an accepted number, the parsed title is just the cleaned name.
+    const hasNumbers = parsed !== null && (parsed.volume !== null || parsed.chapter !== null);
+    const title = metadataTitle ?? (hasNumbers ? parsed.title : null);
+    const label = formatFileLabel({ volume, number, fallback: fallbackTitle });
+    const pickedFileName = task.file.name.trim().length > 0 ? task.file.name : fallbackTitle;
     const importedAt = new Date().toISOString();
 
-    await workRepo.inWorkTransaction(async () => {
-      const existingWorks = seriesKey !== null ? await workRepo.listBySeriesKey(seriesKey) : [];
-      const existingWork = existingWorks[0];
+    const newFile = (workId: string, sortIndex: number) => ({
+      workId,
+      fileName: pickedFileName,
+      format: storedFormat,
+      originalFormat: inspected.format,
+      sizeBytes: stored.sizeBytes,
+      sourceSha256: inspected.sourceSha256,
+      sha256: stored.sha256,
+      storageKey: stored.storageKey,
+      coverKey: stored.coverKey,
+      label,
+      title,
+      number,
+      volume,
+      sortIndex,
+      pageCount,
+      importedAt,
+    });
+
+    return workRepo.inWorkTransaction(async () => {
+      // Comics and books do not mix: only a work that already holds this family takes the file.
+      // Looked at here, inside the transaction that writes.
+      const sameSeries = seriesKey !== null ? await workRepo.listBySeriesKey(seriesKey) : [];
+      let existingWork: Work | undefined;
+      let existingFiles: WorkFile[] = [];
+      for (const candidate of sameSeries) {
+        const files = await workFileRepo.listByWork(candidate.id);
+        if (files.some((file) => file.format === storedFormat)) {
+          existingWork = candidate;
+          existingFiles = files;
+          break;
+        }
+      }
 
       if (!existingWork) {
-        const title =
-          seriesKey !== null && seriesDisplayTitle.length > 0
-            ? seriesDisplayTitle
-            : fileTitle(metadataTitle, task.file.name);
+        const workTitle =
+          seriesKey !== null && seriesDisplayTitle.length > 0 ? seriesDisplayTitle : fallbackTitle;
 
         const kind = resolveKind({
           format: inspected.format,
-          comicInfoKind: stored.comicInfo?.kind ?? null,
+          comicInfoKind: comicInfo?.kind ?? null,
           batchKind: task.batchKind,
         });
 
         const createdWork = await workRepo.create({
-          title,
-          sortTitle: toSortTitle(title),
+          title: workTitle,
+          sortTitle: toSortTitle(workTitle),
           seriesKey,
           kind,
           authors: incomingFillable.authors,
@@ -393,59 +552,24 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
         });
 
         const sortIndex = computeSortIndex({ number, volume, existingSortIndexes: [] });
-
-        await workFileRepo.create(
-          {
-            workId: createdWork.id,
-            fileName: pickedFileName,
-            format: storedFormat,
-            originalFormat: inspected.format,
-            sizeBytes: stored.sizeBytes,
-            sourceSha256: inspected.sourceSha256,
-            sha256: stored.sha256,
-            storageKey: stored.storageKey,
-            coverKey: stored.coverKey,
-            label,
-            title: metadataTitle,
-            number,
-            volume,
-            sortIndex,
-            pageCount,
-            importedAt,
-          },
-          { id: workFileId },
-        );
-        return;
+        const createdFile = await workFileRepo.create(newFile(createdWork.id, sortIndex), {
+          id: workFileId,
+        });
+        return {
+          workId: createdWork.id,
+          outcome: 'new',
+          displayName: storedName(createdWork, createdFile),
+        };
       }
 
-      const existingFiles = await workFileRepo.listByWork(existingWork.id);
       const sortIndex = computeSortIndex({
         number,
         volume,
         existingSortIndexes: existingFiles.map((file) => file.sortIndex),
       });
-
-      const createdFile = await workFileRepo.create(
-        {
-          workId: existingWork.id,
-          fileName: pickedFileName,
-          format: storedFormat,
-          originalFormat: inspected.format,
-          sizeBytes: stored.sizeBytes,
-          sourceSha256: inspected.sourceSha256,
-          sha256: stored.sha256,
-          storageKey: stored.storageKey,
-          coverKey: stored.coverKey,
-          label,
-          title: metadataTitle,
-          number,
-          volume,
-          sortIndex,
-          pageCount,
-          importedAt,
-        },
-        { id: workFileId },
-      );
+      const createdFile = await workFileRepo.create(newFile(existingWork.id, sortIndex), {
+        id: workFileId,
+      });
 
       const nextCoverKey = workCoverKey([...existingFiles, createdFile]);
       const missingFieldsPatch = fillMissingWorkFields(existingWork, incomingFillable);
@@ -457,6 +581,11 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
       if (Object.keys(workPatch).length > 0) {
         await workRepo.update(existingWork.id, workPatch);
       }
+      return {
+        workId: existingWork.id,
+        outcome: 'joined',
+        displayName: storedName(existingWork, createdFile),
+      };
     });
   }
 
@@ -473,23 +602,174 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
     );
   }
 
+  /** Ends an item whose file is in the library: a duplicate, or one that came back. */
+  async function finishKnownFile(
+    task: QueuedTask,
+    file: WorkFile,
+    outcome: 'duplicate' | 'restored',
+  ): Promise<void> {
+    // Only the name shown is at stake: a failed read keeps the one from the file name.
+    const work = await workRepo.get(file.workId).catch(() => undefined);
+    updateItem(task.id, {
+      state: outcome === 'duplicate' ? 'duplicate' : 'done',
+      outcome,
+      workId: file.workId,
+      ...(file.coverKey !== null ? { coverKey: file.coverKey } : {}),
+      ...(work !== undefined ? { displayName: storedName(work, file) } : {}),
+    });
+  }
+
+  async function showRestore(
+    task: QueuedTask,
+    file: WorkFile,
+    result: ReimportOutcome,
+  ): Promise<void> {
+    if (result.status === 'done') {
+      delete task.unsaved;
+      await finishKnownFile(task, file, 'restored');
+      return;
+    }
+    if (result.status === 'gone') {
+      updateItem(task.id, {
+        state: 'error',
+        message: IMPORT_QUEUE_ERROR_MESSAGES.removedWhileRestoring,
+      });
+      return;
+    }
+    if (result.reason === 'quota') {
+      if (result.unsaved !== undefined) task.unsaved = { workFileId: file.id, ...result.unsaved };
+      await pause(task);
+      return;
+    }
+    const message =
+      result.unsaved !== undefined
+        ? IMPORT_QUEUE_ERROR_MESSAGES.restoreNotSaved
+        : IMPORT_ERROR_MESSAGES[result.cause ?? 'unknown'];
+    updateItem(task.id, { state: 'error', message });
+  }
+
+  function showRestoreStep(id: string, step: ReimportStep): void {
+    updateItem(id, {
+      state: step.phase,
+      ...(step.phase === 'reading' ? { percent: step.percent } : {}),
+    });
+  }
+
+  /** The queue's own worker, handed to one re-import: `terminate` only lets go of it. */
+  function borrowPort(): CallbackWorkerPort & { terminate(): void } {
+    const releases: (() => void)[] = [];
+    return {
+      postMessage: (message) => port.postMessage(message),
+      onMessage(listener) {
+        const release = port.onMessage(listener);
+        releases.push(release);
+        return release;
+      },
+      onError(listener) {
+        const release = port.onError?.(listener) ?? (() => undefined);
+        releases.push(release);
+        return release;
+      },
+      terminate() {
+        for (const release of releases) release();
+      },
+    };
+  }
+
+  async function readCover(picked: File, format: 'epub' | 'pdf'): Promise<Blob | null> {
+    return (await (format === 'epub' ? readEpub(picked) : readPdf(picked))).cover;
+  }
+
+  /** Whether the bytes are gone. Only a confirmed absence counts: other errors are thrown. */
+  async function isMissing(key: string): Promise<boolean> {
+    try {
+      return (await fileStore.get(key)).size === 0;
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && 'name' in error) {
+        if (error.name === 'NotFoundError') return true;
+      }
+      throw error;
+    }
+  }
+
+  /** The record exists: says duplicate, or stores the lost bytes again (spec 12's re-import). */
+  async function handleKnownFile(
+    task: QueuedTask,
+    file: WorkFile,
+    inspected: InspectedMessage,
+  ): Promise<void> {
+    for (;;) {
+      const other = getReimportJob(file.id);
+      if (other !== undefined) {
+        updateItem(task.id, { state: 'saving' });
+        const result = await other;
+        // Someone picked another file in the reader: nothing was written, this one can still try.
+        if (result.status === 'error' && result.reason === 'different') continue;
+        await showRestore(task, file, result);
+        return;
+      }
+
+      const missing = await isMissing(file.storageKey);
+      // Started while we looked: wait for it instead of writing beside it.
+      if (getReimportJob(file.id) !== undefined) continue;
+
+      // From here to `runAsReimportJob` nothing may be awaited, or a second writer could start.
+      const unsaved = task.unsaved?.workFileId === file.id ? task.unsaved : undefined;
+      if (!missing && unsaved === undefined) {
+        await finishKnownFile(task, file, 'duplicate');
+        return;
+      }
+
+      const result = await runAsReimportJob(file.id, (report) => {
+        if (!missing && unsaved !== undefined) {
+          return saveRestoredRecord(file, unsaved, fileStore);
+        }
+        return reimportFile(
+          file,
+          task.file,
+          (step) => {
+            report(step);
+            showRestoreStep(task.id, step);
+          },
+          { createPort: borrowPort, fileStore, readCover, inspected },
+        );
+      });
+      await showRestore(task, file, result);
+      return;
+    }
+  }
+
   async function processTask(task: QueuedTask): Promise<void> {
+    if (task.plan === undefined) {
+      try {
+        await planBatch(task.batch);
+      } catch (error) {
+        // Never import with other rules than the person's.
+        console.error('Could not prepare the import', error);
+        updateItem(task.id, { state: 'error', message: IMPORT_QUEUE_ERROR_MESSAGES.libraryRead });
+        return;
+      }
+    }
+
     const inspectResult = await requestInspect(task.id, task.file);
     if (inspectResult.type === 'error') {
-      handleWorkerError(task.id, inspectResult);
+      await handleWorkerError(task, inspectResult);
       return;
     }
+    const isBookOrPdf = inspectResult.format === 'epub' || inspectResult.format === 'pdf';
+    if (isBookOrPdf && isComicName(task.file.name)) {
+      rename(task.id, titleFromFileName(task.file.name));
+    }
 
-    let existingDuplicate;
     try {
-      existingDuplicate = await workFileRepo.findActiveBySourceSha256(inspectResult.sourceSha256);
-    } catch {
-      updateItem(task.id, { state: 'error', message: IMPORT_ERROR_MESSAGES.unknown });
-      return;
-    }
-
-    if (existingDuplicate !== undefined) {
-      updateItem(task.id, { state: 'duplicate' });
+      const existing = await workFileRepo.findActiveBySourceSha256(inspectResult.sourceSha256);
+      if (existing !== undefined) {
+        await handleKnownFile(task, existing, inspectResult);
+        return;
+      }
+    } catch (error) {
+      console.error('Could not check the library', error);
+      updateItem(task.id, { state: 'error', message: IMPORT_QUEUE_ERROR_MESSAGES.lookup });
       return;
     }
 
@@ -518,23 +798,34 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
     });
 
     if (storeResult.type === 'error') {
-      handleWorkerError(task.id, storeResult);
+      await handleWorkerError(task, storeResult);
       return;
     }
 
     updateItem(task.id, { state: 'saving' });
 
+    let saved: SavedImport;
     try {
-      await persistImportedFile(task, inspectResult, bookMeta, workFileId, storeResult);
-      updateItem(task.id, { state: 'done' });
-    } catch {
+      saved = await persistImportedFile(task, inspectResult, bookMeta, workFileId, storeResult);
+    } catch (error) {
       await rollbackBlobs(storeResult);
+      if (isQuotaError(error)) {
+        await pause(task);
+        return;
+      }
       updateItem(task.id, { state: 'error', message: IMPORT_ERROR_MESSAGES.unknown });
+      return;
     }
+    // Committed: from here on nothing may delete the bytes, the file is in the library.
+    updateItem(task.id, {
+      state: 'done',
+      ...saved,
+      ...(storeResult.coverKey !== null ? { coverKey: storeResult.coverKey } : {}),
+    });
   }
 
   async function pump(): Promise<void> {
-    if (running) {
+    if (running || paused || pendingTasks.length === 0) {
       return;
     }
     running = true;
@@ -544,19 +835,24 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
         await ensurePersistentStorage().catch(() => false);
       }
 
-      while (pendingTasks.length > 0) {
-        const nextTask = pendingTasks.shift();
-        if (!nextTask) {
+      while (!paused) {
+        const task = pendingTasks.shift();
+        if (!task) {
           break;
         }
-        const current = snapshot.find((item) => item.id === nextTask.id);
-        if (!current || current.state !== 'queued') {
-          continue;
+        activeId = task.id;
+        try {
+          await processTask(task);
+        } catch (error) {
+          console.error('Could not import the file', error);
+          updateItem(task.id, { state: 'error', message: IMPORT_ERROR_MESSAGES.unknown });
         }
-        await processTask(nextTask);
       }
     } finally {
       running = false;
+      activeId = null;
+      // After `running`: a listener that adds files now starts the loop again.
+      notify();
     }
   }
 
@@ -566,17 +862,20 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
         return;
       }
 
+      const batch: Batch = { tasks: [] };
       const addedItems: ImportQueueItem[] = [];
       for (const file of files) {
         const id = newId();
-        pendingTasks.push({ id, file, batchKind });
+        batch.tasks.push({ id, file, batchKind, batch });
         addedItems.push({
           id,
           fileName: file.name,
+          displayName: cleanComicTitle(file.name),
           state: 'queued',
         });
       }
 
+      pendingTasks.push(...batch.tasks);
       snapshot = [...snapshot, ...addedItems];
       notify();
       void pump();
@@ -592,62 +891,54 @@ export function createImportQueue(deps: ImportQueueDeps): ImportQueue {
     getSnapshot(): readonly ImportQueueItem[] {
       return snapshot;
     },
-  };
-}
 
-/**
- * A port with its own import worker, spawned on the first message. The queue has one (through
- * `getImportQueue()`); each re-import creates another and calls `terminate()` when it ends.
- */
-export function createLazyBrowserWorkerPort(): CallbackWorkerPort & { terminate(): void } {
-  let worker: Worker | null = null;
-  const listeners = new Set<(message: ImportWorkerResponse) => void>();
-  const errorListeners = new Set<() => void>();
+    getStatus(): ImportQueueStatus {
+      return status;
+    },
 
-  function ensureWorker(): Worker {
-    if (!worker) {
-      const created = new Worker(new URL('./import.worker.ts', import.meta.url), {
-        type: 'module',
-      });
-      created.addEventListener('message', (event: MessageEvent<ImportWorkerResponse>) => {
-        for (const listener of [...listeners]) {
-          listener(event.data);
-        }
-      });
-      created.addEventListener('error', () => {
-        // A crashed worker is dead: drop it so the next postMessage spawns a fresh one.
-        created.terminate();
-        if (worker === created) {
-          worker = null;
-        }
-        for (const listener of [...errorListeners]) {
-          listener();
-        }
-      });
-      worker = created;
-    }
-    return worker;
-  }
+    resume(): void {
+      if (!paused) {
+        return;
+      }
+      paused = false;
+      missingBytes = null;
+      snapshot = snapshot.map((item) =>
+        item.state === 'paused'
+          ? { id: item.id, fileName: item.fileName, displayName: item.displayName, state: 'queued' }
+          : item,
+      );
+      notify();
+      void pump();
+    },
 
-  return {
-    terminate(): void {
-      worker?.terminate();
-      worker = null;
-    },
-    postMessage(message: ImportWorkerRequest): void {
-      ensureWorker().postMessage(message);
-    },
-    onMessage(listener: (message: ImportWorkerResponse) => void): () => void {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    onError(listener: () => void): () => void {
-      errorListeners.add(listener);
-      return () => {
-        errorListeners.delete(listener);
-      };
+    remove(itemId: string): void {
+      const item = snapshot.find((candidate) => candidate.id === itemId);
+      if (!item || !['error', 'paused', 'queued'].includes(item.state)) {
+        return;
+      }
+      if (item.state === 'queued' && itemId === activeId) {
+        return;
+      }
+      const index = pendingTasks.findIndex((task) => task.id === itemId);
+      if (index >= 0) {
+        pendingTasks.splice(index, 1);
+      }
+      snapshot = snapshot.filter((candidate) => candidate.id !== itemId);
+
+      const next = pendingTasks[0];
+      if (paused && next === undefined) {
+        paused = false;
+        missingBytes = null;
+      } else if (paused && next !== undefined && index === 0) {
+        // The estimate was for the file that just left.
+        missingBytes = null;
+        void estimateMissing(next).then((estimate) => {
+          if (!paused || pendingTasks[0] !== next || estimate === missingBytes) return;
+          missingBytes = estimate;
+          notify();
+        });
+      }
+      notify();
     },
   };
 }

@@ -1,4 +1,4 @@
-import { compareWorkFiles, type ReadingOrderFile } from './reading-order';
+import { sortWorkFiles, type ReadingOrderFile } from './reading-order';
 
 export interface ProgressState {
   completed: boolean;
@@ -30,7 +30,7 @@ export function resolveCurrentWorkFile<F extends ReadingOrderFile>(
     return null;
   }
 
-  const ordered = [...files].sort(compareWorkFiles);
+  const ordered = sortWorkFiles(files);
 
   // Rule 1: in progress (`lastReadAt !== null && !completed`), latest `lastReadAt` wins.
   let latestInProgress: F | null = null;

@@ -12,6 +12,21 @@ interface Draft {
   value: string;
 }
 
+interface SeenLocation {
+  key: string;
+  query: string;
+}
+
+/** Tagged in `location.state` so our own `setSearchParams` echoes never overwrite a newer draft. */
+const SEARCH_STATE_KEY = '__estanteSearchId';
+let nextSearchId = 0;
+
+function readSearchStateId(state: unknown): number | null {
+  if (typeof state !== 'object' || state === null) return null;
+  const value = (state as Record<string, unknown>)[SEARCH_STATE_KEY];
+  return typeof value === 'number' ? value : null;
+}
+
 export interface SearchFieldProps {
   className?: string;
   inputRef?: Ref<HTMLInputElement>;
@@ -32,14 +47,34 @@ export function SearchField({ className, inputRef, onInteract }: SearchFieldProp
   const query = searchParams.get('q') ?? '';
   const onLibrary = location.pathname === ROUTES.library;
   const [draft, setDraft] = useState<Draft>({ path: location.pathname, value: query });
-  // A draft belongs to the route it was typed on: on a route change it is dropped (React's "adjust
-  // state while rendering" pattern), so unsubmitted text never comes back on a later visit.
+  const [seen, setSeen] = useState<SeenLocation>({ key: location.key, query });
+  const [sent, setSent] = useState<readonly number[]>([]);
+
+  // A draft and any in-flight `q` updates belong to the route they were typed on: drop both on a
+  // route change (React's "adjust state while rendering" pattern) so nothing leaks across visits.
   if (draft.path !== location.pathname) {
     setDraft({ path: location.pathname, value: query });
+    setSeen({ key: location.key, query });
+    if (sent.length > 0) setSent([]);
+  } else if (seen.key !== location.key || seen.query !== query) {
+    const queryChanged = seen.query !== query;
+    setSeen({ key: location.key, query });
+    const stateId = readSearchStateId(location.state);
+    const index = stateId === null ? -1 : sent.indexOf(stateId);
+    if (index !== -1) {
+      // Our own echo settled: drop it and any skipped earlier echoes without disturbing the draft.
+      setSent(sent.slice(index + 1));
+    } else if (queryChanged || sent.length > 0) {
+      // Someone else navigated (Back, link, Limpar busca): replace the draft and forget the echoes
+      // still on their way, which this navigation replaced even when `q` ended up the same.
+      if (sent.length > 0) setSent([]);
+      setDraft({ path: location.pathname, value: query });
+    }
   }
-  // The library field mirrors `q` (so it follows external changes); elsewhere it holds the draft
-  // typed on the current route.
-  const value = onLibrary || draft.path !== location.pathname ? query : draft.value;
+
+  // Always show the local draft on the current route so typing keeps the caret and never drops
+  // characters while the router catches up; external `q` changes update `draft` above.
+  const value = draft.path !== location.pathname ? query : draft.value;
 
   function handleChange(event: ChangeEvent<HTMLInputElement>): void {
     const next = event.target.value;
@@ -49,6 +84,8 @@ export function SearchField({ className, inputRef, onInteract }: SearchFieldProp
       return;
     }
 
+    const id = ++nextSearchId;
+    setSent((previous) => [...previous, id]);
     setSearchParams(
       (previous) => {
         const params = new URLSearchParams(previous);
@@ -59,7 +96,7 @@ export function SearchField({ className, inputRef, onInteract }: SearchFieldProp
         }
         return params;
       },
-      { replace: true },
+      { replace: true, state: { [SEARCH_STATE_KEY]: id } },
     );
   }
 

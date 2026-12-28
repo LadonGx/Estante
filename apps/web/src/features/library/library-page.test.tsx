@@ -808,14 +808,29 @@ describe('LibraryPage (/)', () => {
     await workRepo.update(work.id, { authors: ['Lucas Andrade'] });
 
     await renderApp('/');
-    fireEvent.click(await screen.findByRole('button', { name: 'Ordem e exibição' }));
+    // On phones, Editar categorias leaves the pills row and moves to the bottom of the options sheet.
+    expect(screen.queryByRole('button', { name: 'Editar categorias' })).not.toBeInTheDocument();
+
+    const optionsButton = await screen.findByRole('button', { name: 'Ordem e exibição' });
+    fireEvent.click(optionsButton);
 
     const options = screen.getByRole('dialog', { name: 'Ordem e exibição' });
     expect(within(options).getByLabelText('Ordenar')).toBeInTheDocument();
     fireEvent.click(within(options).getByRole('button', { name: 'Lista' }));
     await waitFor(async () => expect((await appSettingsRepo.get())?.gridDensity).toBe('list'));
-    fireEvent.click(within(options).getByRole('button', { name: 'Fechar' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Editar categorias is the last control inside the options sheet, closes the sheet before
+    // opening the categories dialog, and closing that dialog returns focus to the sheet trigger.
+    const sheetButtons = within(options).getAllByRole('button');
+    const manageButton = within(options).getByRole('button', { name: 'Editar categorias' });
+    expect(sheetButtons.at(-1)).toBe(manageButton);
+
+    fireEvent.click(manageButton);
+    expect(screen.queryByRole('dialog', { name: 'Ordem e exibição' })).not.toBeInTheDocument();
+    const categoriesDialog = await screen.findByRole('dialog', { name: 'Editar categorias' });
+    fireEvent.keyDown(categoriesDialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Editar categorias' })).not.toBeInTheDocument();
+    expect(optionsButton).toHaveFocus();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Mais opções de Obra de Bolso' }));
     const sheet = screen.getByRole('dialog', { name: 'Obra de Bolso' });

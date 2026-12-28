@@ -1,16 +1,19 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FileStore, FileStoreUsage } from '../../data/file-store';
-import { FEEDBACK_LABELS, SETTINGS_SECTION_LABELS } from '../../constants/labels';
+import { FEEDBACK_LABELS, SETTINGS_LABELS, SETTINGS_SECTION_LABELS } from '../../constants/labels';
 import { ToastProvider } from '../../ui';
 import { formatSize } from '../work/format-size';
 import { readStorageInfo, StorageSection } from './storage-section';
 
 function renderStorage(store: FileStore, storage: StorageManager) {
   return render(
-    <ToastProvider>
-      <StorageSection store={store} storage={storage} />
-    </ToastProvider>,
+    <MemoryRouter initialEntries={['/configuracoes']}>
+      <ToastProvider>
+        <StorageSection store={store} storage={storage} />
+      </ToastProvider>
+    </MemoryRouter>,
   );
 }
 
@@ -149,9 +152,8 @@ describe('StorageSection', () => {
 
     renderStorage(store, storageDouble({}));
 
-    expect(
-      await screen.findByText(`${formatSize(812 * MB)} de ${formatSize(120 * GB)}`),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(SETTINGS_LABELS.used(formatSize(812 * MB)))).toBeInTheDocument();
+    expect(screen.getByText(SETTINGS_LABELS.ofQuota(formatSize(120 * GB)))).toBeInTheDocument();
     expect(
       screen.getByRole('progressbar', { name: SETTINGS_SECTION_LABELS.usageBar }),
     ).toBeInTheDocument();
@@ -162,7 +164,7 @@ describe('StorageSection', () => {
 
     renderStorage(store, storageDouble({}));
 
-    expect(await screen.findByText(formatSize(812 * MB))).toBeInTheDocument();
+    expect(await screen.findByText(SETTINGS_LABELS.used(formatSize(812 * MB)))).toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   });
 
@@ -175,7 +177,33 @@ describe('StorageSection', () => {
     expect(screen.queryByText('0 B')).not.toBeInTheDocument();
   });
 
-  it('requests persistence and re-reads the state', async () => {
+  it('shows the free space sentence with a link to the Library', async () => {
+    const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: null }));
+
+    renderStorage(store, storageDouble({}));
+
+    expect(await screen.findByText(/Para liberar espaço, remova obras na/)).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: SETTINGS_LABELS.freeSpaceLink });
+    expect(link).toHaveAttribute('href', '/');
+    expect(screen.getByRole('region', { name: SETTINGS_SECTION_LABELS.storage })).toHaveTextContent(
+      `${SETTINGS_LABELS.freeSpaceBefore}${SETTINGS_LABELS.freeSpaceLink}${SETTINGS_LABELS.freeSpaceAfter}`,
+    );
+  });
+
+  it('shows the protected state without asking the browser again', async () => {
+    const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: null }));
+    const persist = vi.fn(async () => true);
+    const storage = storageDouble({ persisted: async () => true, persist });
+
+    renderStorage(store, storage);
+
+    expect(await screen.findByText(SETTINGS_SECTION_LABELS.persisted)).toBeInTheDocument();
+    expect(screen.getByText(SETTINGS_LABELS.protectFiles)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SETTINGS_LABELS.protect })).not.toBeInTheDocument();
+    expect(persist).not.toHaveBeenCalled();
+  });
+
+  it('offers to protect the files and re-reads the state', async () => {
     let persisted = false;
     const { store, usage } = createStore(async () => ({
       usedBytes: 812 * MB,
@@ -189,10 +217,12 @@ describe('StorageSection', () => {
 
     renderStorage(store, storage);
 
-    expect(await screen.findByText(SETTINGS_SECTION_LABELS.notPersisted)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: SETTINGS_SECTION_LABELS.persist }));
+    expect(await screen.findByText(SETTINGS_LABELS.protectFilesHint)).toBeInTheDocument();
+    expect(screen.getByText(SETTINGS_LABELS.protectFiles)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: SETTINGS_LABELS.protect }));
 
     expect(await screen.findByText(SETTINGS_SECTION_LABELS.persisted)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SETTINGS_LABELS.protect })).not.toBeInTheDocument();
     expect(persist).toHaveBeenCalledTimes(1);
     expect(usage).toHaveBeenCalledTimes(2);
   });
@@ -204,13 +234,11 @@ describe('StorageSection', () => {
 
     renderStorage(store, storage);
 
-    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_SECTION_LABELS.persist }));
+    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_LABELS.protect }));
 
     expect(await screen.findByText(SETTINGS_SECTION_LABELS.persistRefused)).toBeInTheDocument();
-    expect(screen.getByText(SETTINGS_SECTION_LABELS.notPersisted)).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: SETTINGS_SECTION_LABELS.persist }),
-    ).toBeInTheDocument();
+    expect(screen.getByText(SETTINGS_LABELS.protectFilesHint)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: SETTINGS_LABELS.protect })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByText(FEEDBACK_LABELS.persistFailed)).not.toBeInTheDocument();
   });
@@ -224,7 +252,7 @@ describe('StorageSection', () => {
     });
 
     renderStorage(store, storage);
-    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_SECTION_LABELS.persist }));
+    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_LABELS.protect }));
     expect(await screen.findByText(SETTINGS_SECTION_LABELS.persistRefused)).toBeInTheDocument();
 
     // The user installs the app (or allows it in the site settings) and comes back to the tab.
@@ -247,7 +275,7 @@ describe('StorageSection', () => {
     const storage = storageDouble({ persisted: async () => false, persist });
 
     renderStorage(store, storage);
-    const button = await screen.findByRole('button', { name: SETTINGS_SECTION_LABELS.persist });
+    const button = await screen.findByRole('button', { name: SETTINGS_LABELS.protect });
     fireEvent.click(button);
     await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'true'));
     expect(button).not.toBeDisabled();
@@ -256,9 +284,10 @@ describe('StorageSection', () => {
 
     resolvePersist(false);
     expect(await screen.findByText(SETTINGS_SECTION_LABELS.persistRefused)).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: SETTINGS_SECTION_LABELS.persist }),
-    ).not.toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: SETTINGS_LABELS.protect })).not.toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
   });
 
   it('shows a retryable error toast when persist() rejects and succeeds on retry', async () => {
@@ -274,7 +303,7 @@ describe('StorageSection', () => {
     const storage = storageDouble({ persisted: async () => persisted, persist });
 
     renderStorage(store, storage);
-    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_SECTION_LABELS.persist }));
+    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_LABELS.protect }));
 
     expect(await screen.findByText(FEEDBACK_LABELS.persistFailed)).toBeInTheDocument();
     expect(screen.getByRole('alert')).toBeInTheDocument();
@@ -295,17 +324,21 @@ describe('StorageSection', () => {
     const storage = storageDouble({ persisted: async () => false, persist });
 
     const { rerender } = render(
-      <ToastProvider>
-        <StorageSection store={store} storage={storage} />
-      </ToastProvider>,
+      <MemoryRouter initialEntries={['/configuracoes']}>
+        <ToastProvider>
+          <StorageSection store={store} storage={storage} />
+        </ToastProvider>
+      </MemoryRouter>,
     );
-    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_SECTION_LABELS.persist }));
+    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_LABELS.protect }));
     expect(await screen.findByText(FEEDBACK_LABELS.persistFailed)).toBeInTheDocument();
 
     rerender(
-      <ToastProvider>
-        <div />
-      </ToastProvider>,
+      <MemoryRouter initialEntries={['/configuracoes']}>
+        <ToastProvider>
+          <div />
+        </ToastProvider>
+      </MemoryRouter>,
     );
 
     fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
@@ -318,12 +351,12 @@ describe('StorageSection', () => {
     const { store } = createStore(async () => ({ usedBytes, quotaBytes: null }));
 
     renderStorage(store, storageDouble({}));
-    expect(await screen.findByText(formatSize(100 * MB))).toBeInTheDocument();
+    expect(await screen.findByText(SETTINGS_LABELS.used(formatSize(100 * MB)))).toBeInTheDocument();
 
     usedBytes = 200 * MB;
     document.dispatchEvent(new Event('visibilitychange'));
 
-    expect(await screen.findByText(formatSize(200 * MB))).toBeInTheDocument();
+    expect(await screen.findByText(SETTINGS_LABELS.used(formatSize(200 * MB)))).toBeInTheDocument();
   });
 
   it('shows only the usage on Tier 2 browsers without persistence APIs', async () => {
@@ -331,11 +364,19 @@ describe('StorageSection', () => {
 
     renderStorage(store, storageDouble({}));
 
-    expect(await screen.findByText(formatSize(812 * MB))).toBeInTheDocument();
+    expect(await screen.findByText(SETTINGS_LABELS.used(formatSize(812 * MB)))).toBeInTheDocument();
     expect(screen.queryByText(SETTINGS_SECTION_LABELS.persisted)).not.toBeInTheDocument();
     expect(screen.queryByText(SETTINGS_SECTION_LABELS.notPersisted)).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: SETTINGS_SECTION_LABELS.persist }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(SETTINGS_LABELS.protectFiles)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SETTINGS_LABELS.protect })).not.toBeInTheDocument();
+  });
+
+  it('says the browser may delete the files when persist() is missing', async () => {
+    const { store } = createStore(async () => ({ usedBytes: 812 * MB, quotaBytes: null }));
+
+    renderStorage(store, storageDouble({ persisted: async () => false }));
+
+    expect(await screen.findByText(SETTINGS_SECTION_LABELS.notPersisted)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SETTINGS_LABELS.protect })).not.toBeInTheDocument();
   });
 });

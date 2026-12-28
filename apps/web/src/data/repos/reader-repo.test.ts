@@ -45,6 +45,25 @@ describe('loadReaderSession', () => {
     expect(session?.files.map((file) => file.id)).toEqual([first.id, second.id, third.id]);
   });
 
+  it('keeps the loose volumes of a mixed work together, ahead of the later chapters', async () => {
+    const { work } = await createWorkWithFiles(0);
+    const add = (label: string, sortIndex: number, volume: number | null, number: number | null) =>
+      workFileRepo.create(
+        workFileInput(work.id, { fileName: `${label}.cbz`, label, sortIndex, volume, number }),
+      );
+    // Stored like the import does it: `sortIndex` alone would give Vol. 1, Cap. 1, Vol. 2, Cap. 2.
+    const chapter2 = await add('Cap. 2', 2, null, 2);
+    const volume2 = await add('Vol. 2', 2, 2, null);
+    const chapter1 = await add('Cap. 1', 1, null, 1);
+    const volume1 = await add('Vol. 1', 1, 1, null);
+    const expected = [volume1.id, volume2.id, chapter1.id, chapter2.id];
+
+    const session = await loadReaderSession(chapter1.id);
+
+    expect(session?.files.map((file) => file.id)).toEqual(expected);
+    expect((await workFileRepo.listByWork(work.id)).map((file) => file.id)).toEqual(expected);
+  });
+
   it('leaves out soft-deleted sibling files and their progress', async () => {
     const { files } = await createWorkWithFiles(3);
     await progressRepo.markRead([files[1]!.id]);

@@ -121,7 +121,7 @@ describe('readEpub', () => {
     await expect(readEpub(corrupt)).rejects.toMatchObject({
       name: 'ImportAdapterError',
       reason: 'corrupt',
-      message: 'Arquivo corrompido ou ilegível',
+      message: 'O arquivo está corrompido. Tente exportar de novo.',
     });
 
     const empty = new File([], 'empty.epub', { type: 'application/epub+zip' });

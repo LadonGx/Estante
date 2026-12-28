@@ -2,11 +2,17 @@ export { naturalCompare } from './natural-compare';
 export {
   compareWorkFiles,
   computeSortIndex,
+  sortWorkFiles,
   type ComputeSortIndexInput,
   type ReadingOrderFile,
 } from './reading-order';
 export { cleanFileName, formatFileLabel, type FormatFileLabelInput } from './file-label';
 export { toSortTitle } from './sort-title';
+export {
+  cleanComicTitle,
+  parseComicFileNames,
+  type ParsedComicName,
+} from './parse-comic-file-name';
 export {
   isInProgressWork,
   resolveCurrentWorkFile,

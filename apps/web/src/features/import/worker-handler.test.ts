@@ -575,7 +575,7 @@ describe('write failures', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatchObject({
       reason: 'quota',
-      message: 'Espaço insuficiente no dispositivo',
+      message: 'Falta espaço neste aparelho. Libere espaço e continue a fila.',
     });
   });
 

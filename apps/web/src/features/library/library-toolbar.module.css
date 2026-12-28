@@ -95,9 +95,46 @@
   font-weight: 600;
 }
 
+.sheetActionSection {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.manageAction {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background-color: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.manageAction:hover,
+.manageAction:focus-visible {
+  background-color: var(--elevated);
+}
+
+.manageActionIcon {
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: 24px;
+  color: var(--muted);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .densityButton,
-  .sortSelect {
+  .sortSelect,
+  .manageAction {
     transition:
       background-color 140ms ease,
       color 140ms ease;

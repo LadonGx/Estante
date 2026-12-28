@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import type { AppSettings } from '@estante/shared';
 import { DESKTOP_QUERY, useMediaQuery } from '../../app/use-media-query';
@@ -8,6 +8,7 @@ import {
   IconDensityComfortable,
   IconDensityCompact,
   IconDensityList,
+  IconPencil,
   IconSliders,
 } from './library-icons';
 import type { LibrarySort } from './queries';
@@ -28,6 +29,7 @@ export interface LibraryToolbarProps {
   onDensityChange: (density: GridDensity) => void;
   sort: LibrarySort;
   onSortChange: (sort: LibrarySort) => void;
+  onManageCategories: () => void;
 }
 
 function SortSelect({
@@ -101,14 +103,26 @@ export function LibraryToolbar({
   onDensityChange,
   sort,
   onSortChange,
+  onManageCategories,
 }: LibraryToolbarProps): ReactElement {
   const sortId = useId();
   const isWide = useMediaQuery(DESKTOP_QUERY);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const pendingManageRef = useRef(false);
 
   if (isWide && optionsOpen) {
     setOptionsOpen(false);
   }
+
+  // Open Editar categorias only after the sheet has closed and restored focus to its trigger,
+  // so the dialog captures that button and returns focus there when dismissed.
+  useEffect(() => {
+    if (optionsOpen || !pendingManageRef.current) return;
+    pendingManageRef.current = false;
+    triggerRef.current?.focus({ preventScroll: true });
+    onManageCategories();
+  }, [optionsOpen, onManageCategories]);
 
   if (isWide) {
     return (
@@ -122,11 +136,15 @@ export function LibraryToolbar({
   return (
     <div className={styles.toolbar}>
       <IconButton
+        ref={triggerRef}
         label={LIBRARY_LABELS.viewOptions}
         className={styles.optionsButton}
         aria-haspopup="dialog"
         aria-expanded={optionsOpen}
-        onClick={() => setOptionsOpen(true)}
+        onClick={() => {
+          triggerRef.current?.focus({ preventScroll: true });
+          setOptionsOpen(true);
+        }}
       >
         <IconSliders />
       </IconButton>
@@ -147,6 +165,21 @@ export function LibraryToolbar({
               {LIBRARY_LABELS.density}
             </span>
             <DensityControl density={density} onDensityChange={onDensityChange} withText />
+          </div>
+          <div className={styles.sheetActionSection}>
+            <button
+              type="button"
+              className={styles.manageAction}
+              onClick={() => {
+                pendingManageRef.current = true;
+                setOptionsOpen(false);
+              }}
+            >
+              <span className={styles.manageActionIcon} aria-hidden="true">
+                <IconPencil size={18} />
+              </span>
+              <span>{LIBRARY_LABELS.manageCategories}</span>
+            </button>
           </div>
         </div>
       </Sheet>
