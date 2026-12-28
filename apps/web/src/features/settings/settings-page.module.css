@@ -193,6 +193,15 @@
   background-color: var(--surface);
 }
 
+/* White on light gray does not show that the switch is there, nor that it is off. */
+:global(:root[data-theme='light']) .switch:not(:checked)::before {
+  border-color: var(--dim);
+}
+
+:global(:root[data-theme='light']) .switch:not(:checked)::after {
+  background-color: var(--muted);
+}
+
 .switch:checked::before {
   border-color: var(--fill);
   background-color: var(--fill);
