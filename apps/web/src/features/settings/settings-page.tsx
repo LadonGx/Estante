@@ -1,64 +1,151 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
+import { useLocation } from 'react-router';
 import {
   NAV_LABELS,
   SETTINGS_LABELS,
   SETTINGS_SECTION_LABELS,
-  THEME_LABELS,
+  SETTINGS_THEME_LABELS,
 } from '../../constants/labels';
-import { LibrarySection } from './library-section';
-import { StorageSection } from './storage-section';
+import { useAppSettings } from '../../data/repos/app-settings-repo';
+import { useToast } from '../../ui';
+import { saveOrganizeByFileName, saveShowContinueReading } from './settings-feedback';
 import { useSidebarSetting } from './sidebar-setting';
+import { STORAGE_SECTION_ID, StorageSection } from './storage-section';
 import { THEME_NAMES, useTheme } from './theme';
 import styles from './settings-page.module.css';
 
 export function SettingsPage(): ReactElement {
+  const location = useLocation();
+  const storageTitleRef = useRef<HTMLHeadingElement>(null);
+  const [storageReady, setStorageReady] = useState(false);
+  const handleStorageReady = useCallback(() => setStorageReady(true), []);
   const { theme, setTheme } = useTheme();
-  const { sidebar, setSidebar } = useSidebarSetting();
+  const { sidebar, setSidebar, ready: sidebarReady } = useSidebarSetting();
+  const settings = useAppSettings();
+  const ready = settings !== undefined;
+  const organizeByFileName = settings?.organizeByFileName ?? true;
+  const showContinueReading = settings?.showContinueReading ?? true;
+  const toast = useToast();
+
+  // Navigating to #armazenamento (also from inside the app) scrolls to the section and
+  // lands keyboard and screen reader focus on its heading. Wait for the storage card and
+  // the web fonts so the page has its final height and the scroll target is not clamped.
+  useEffect(() => {
+    if (location.hash !== `#${STORAGE_SECTION_ID}` || !storageReady) return;
+
+    function scrollToStorage(): void {
+      const section = document.getElementById(STORAGE_SECTION_ID);
+      if (!section) return;
+      const smooth =
+        window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches === true;
+      section.scrollIntoView?.({
+        behavior: smooth ? 'smooth' : 'auto',
+        block: 'start',
+      });
+      storageTitleRef.current?.focus({ preventScroll: true });
+    }
+
+    const fonts = typeof document === 'undefined' ? undefined : document.fonts;
+    if (fonts && typeof fonts.ready?.then === 'function') {
+      let cancelled = false;
+      void fonts.ready.then(() => {
+        if (!cancelled) scrollToStorage();
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    scrollToStorage();
+    return undefined;
+  }, [location.hash, location.key, storageReady]);
 
   return (
     <div className={styles.page}>
       <h1 className={styles.title}>{NAV_LABELS.settings}</h1>
 
-      <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>{SETTINGS_SECTION_LABELS.appearance}</h2>
+      <section className={styles.section} aria-labelledby="settings-metadata-heading">
+        <h2 id="settings-metadata-heading" className={styles.sectionTitle}>
+          {SETTINGS_SECTION_LABELS.metadata}
+        </h2>
 
-        <fieldset className={styles.field}>
-          <legend className={styles.fieldLabel}>{SETTINGS_LABELS.theme}</legend>
-          <div className={styles.options}>
-            {THEME_NAMES.map((name) => (
-              <label key={name} className={styles.option}>
-                <input
-                  type="radio"
-                  name="theme"
-                  value={name}
-                  checked={theme === name}
-                  onChange={() => setTheme(name)}
-                  className={styles.radio}
-                />
-                <span data-theme={name} className={styles.swatch} aria-hidden="true" />
-                <span>{THEME_LABELS[name]}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        <label className={styles.toggle}>
-          <span className={styles.toggleText}>
-            <span className={styles.toggleLabel}>{SETTINGS_LABELS.sidebar}</span>
-            <span className={styles.hint}>{SETTINGS_LABELS.sidebarHint}</span>
-          </span>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={sidebar}
-            onChange={(event) => setSidebar(event.target.checked)}
-            className={styles.switch}
-          />
-        </label>
+        <div className={styles.card}>
+          <label className={`${styles.row} ${styles.toggleRow}`}>
+            <span className={styles.rowText}>
+              <span className={styles.rowTitle}>{SETTINGS_LABELS.organizeByFileName}</span>
+              <span className={styles.hint}>{SETTINGS_LABELS.organizeByFileNameHint}</span>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={organizeByFileName}
+              disabled={!ready}
+              onChange={(event) => saveOrganizeByFileName(event.target.checked, toast)}
+              className={styles.switch}
+            />
+          </label>
+        </div>
       </section>
 
-      <LibrarySection />
-      <StorageSection />
+      <section className={styles.section} aria-labelledby="settings-appearance-heading">
+        <h2 id="settings-appearance-heading" className={styles.sectionTitle}>
+          {SETTINGS_SECTION_LABELS.appearance}
+        </h2>
+
+        <div className={styles.card}>
+          <fieldset className={styles.themeRow}>
+            <legend className="visually-hidden">{SETTINGS_LABELS.theme}</legend>
+            <div className={styles.options}>
+              {THEME_NAMES.map((name) => (
+                <label key={name} className={styles.option}>
+                  <input
+                    type="radio"
+                    name="theme"
+                    value={name}
+                    checked={theme === name}
+                    onChange={() => setTheme(name)}
+                    className={styles.radio}
+                  />
+                  <span data-theme={name} className={styles.swatch} aria-hidden="true" />
+                  <span>{SETTINGS_THEME_LABELS[name]}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <label className={`${styles.row} ${styles.toggleRow}`}>
+            <span className={styles.rowText}>
+              <span className={styles.rowTitle}>{SETTINGS_SECTION_LABELS.showContinueReading}</span>
+              <span className={styles.hint}>{SETTINGS_LABELS.showContinueReadingHint}</span>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={showContinueReading}
+              disabled={!ready}
+              onChange={(event) => saveShowContinueReading(event.target.checked, toast)}
+              className={styles.switch}
+            />
+          </label>
+
+          <label className={`${styles.row} ${styles.toggleRow}`}>
+            <span className={styles.rowText}>
+              <span className={styles.rowTitle}>{SETTINGS_LABELS.sidebarToggle}</span>
+              <span className={styles.hint}>{SETTINGS_LABELS.sidebarHint}</span>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={sidebar}
+              disabled={!sidebarReady}
+              onChange={(event) => setSidebar(event.target.checked)}
+              className={styles.switch}
+            />
+          </label>
+        </div>
+      </section>
+
+      <StorageSection titleRef={storageTitleRef} onReady={handleStorageReady} />
     </div>
   );
 }

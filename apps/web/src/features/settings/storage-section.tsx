@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactElement } from 'react';
-import { FEEDBACK_LABELS, SETTINGS_SECTION_LABELS } from '../../constants/labels';
+import type { ReactElement, Ref } from 'react';
+import { Link } from 'react-router';
+import { ROUTES } from '../../app/routes';
+import { FEEDBACK_LABELS, SETTINGS_LABELS, SETTINGS_SECTION_LABELS } from '../../constants/labels';
 import { getFileStore } from '../../data/file-store';
 import type { FileStore } from '../../data/file-store';
-import { formatSize } from '../work/format-size';
 import { Button, ProgressBar, useToast } from '../../ui';
+import { formatSize } from '../work/format-size';
 import { quotaErrorDescription, SETTINGS_TOAST_KEYS } from './settings-feedback';
 import styles from './settings-page.module.css';
+
+export const STORAGE_SECTION_ID = 'armazenamento';
 
 export interface StorageInfo {
   usedBytes: number;
@@ -44,11 +48,17 @@ export interface StorageSectionProps {
   store?: FileStore;
   /** Defaults to `navigator.storage`; tests inject a `StorageManager` double. */
   storage?: StorageManager;
+  /** Focus target when `/configuracoes#armazenamento` is opened. */
+  titleRef?: Ref<HTMLHeadingElement>;
+  /** Called once when the first storage read settles (success or failure). */
+  onReady?: () => void;
 }
 
 export function StorageSection({
   store = getFileStore(),
   storage = navigator.storage,
+  titleRef,
+  onReady,
 }: StorageSectionProps = {}): ReactElement {
   const toast = useToast();
   const [info, setInfo] = useState<StorageInfo | null>(null);
@@ -56,6 +66,11 @@ export function StorageSection({
   const [requesting, setRequesting] = useState(false);
   const requestingRef = useRef(false);
   const mountedRef = useRef(true);
+  const onReadyRef = useRef(onReady);
+
+  useEffect(() => {
+    onReadyRef.current = onReady;
+  }, [onReady]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -66,6 +81,13 @@ export function StorageSection({
 
   useEffect(() => {
     let active = true;
+    let settled = false;
+
+    function markReady(): void {
+      if (settled) return;
+      settled = true;
+      onReadyRef.current?.();
+    }
 
     function refresh(): void {
       void readStorageInfo(store, storage)
@@ -74,10 +96,12 @@ export function StorageSection({
           setInfo(next);
           // Granted elsewhere (e.g. after installing the app): the refusal hint no longer applies.
           if (next.persisted === true) setPersistRefused(false);
+          markReady();
         })
         .catch(() => {
           // Leave the label without a number when the browser cannot estimate; the next
           // visibility change retries.
+          if (active) markReady();
         });
     }
 
@@ -95,14 +119,14 @@ export function StorageSection({
 
   const quotaBytes = info?.quotaBytes ?? null;
   const hasQuota = quotaBytes !== null && quotaBytes > 0;
-  const usageValue =
-    info === null
-      ? null
-      : hasQuota && quotaBytes !== null
-        ? SETTINGS_SECTION_LABELS.usageOf(formatSize(info.usedBytes), formatSize(quotaBytes))
-        : formatSize(info.usedBytes);
   const usageRatio =
     info !== null && hasQuota && quotaBytes !== null ? info.usedBytes / quotaBytes : 0;
+  const persisted = info?.persisted ?? null;
+  const protectHint = persisted
+    ? SETTINGS_SECTION_LABELS.persisted
+    : info?.canRequest
+      ? SETTINGS_LABELS.protectFilesHint
+      : SETTINGS_SECTION_LABELS.notPersisted;
 
   function runPersistRequest(): void {
     if (requestingRef.current || !storage || typeof storage.persist !== 'function') return;
@@ -149,34 +173,71 @@ export function StorageSection({
   }
 
   return (
-    <section className={styles.section}>
-      <h2 className={styles.sectionTitle}>{SETTINGS_SECTION_LABELS.storage}</h2>
+    <section
+      id={STORAGE_SECTION_ID}
+      className={`${styles.section} ${styles.storageSection}`}
+      aria-labelledby="settings-storage-heading"
+    >
+      <h2
+        id="settings-storage-heading"
+        ref={titleRef}
+        tabIndex={-1}
+        className={styles.sectionTitle}
+      >
+        {SETTINGS_SECTION_LABELS.storage}
+      </h2>
 
-      <div className={styles.usage}>
-        <span className={styles.usageLabel}>{SETTINGS_SECTION_LABELS.storageUsed}</span>
-        {usageValue !== null ? <span className={styles.usageValue}>{usageValue}</span> : null}
-        {hasQuota ? (
-          <ProgressBar value={usageRatio} label={SETTINGS_SECTION_LABELS.usageBar} />
+      <div className={styles.card}>
+        <div className={styles.usageBlock}>
+          {info === null ? (
+            <span className={styles.usageLabel}>{SETTINGS_SECTION_LABELS.storageUsed}</span>
+          ) : (
+            <div className={styles.usageLine}>
+              <span className={styles.usageValue}>
+                {SETTINGS_LABELS.used(formatSize(info.usedBytes))}
+              </span>
+              {hasQuota && quotaBytes !== null ? (
+                <span className={styles.usageQuota}>
+                  {SETTINGS_LABELS.ofQuota(formatSize(quotaBytes))}
+                </span>
+              ) : null}
+            </div>
+          )}
+          {hasQuota ? (
+            <ProgressBar value={usageRatio} label={SETTINGS_SECTION_LABELS.usageBar} />
+          ) : null}
+        </div>
+
+        {persisted !== null ? (
+          <div className={styles.row}>
+            <div className={styles.rowText}>
+              <span className={styles.rowTitle}>{SETTINGS_LABELS.protectFiles}</span>
+              <span className={styles.hint}>{protectHint}</span>
+              {persisted === false && persistRefused ? (
+                <span className={styles.hint}>{SETTINGS_SECTION_LABELS.persistRefused}</span>
+              ) : null}
+            </div>
+            {persisted === false && info?.canRequest ? (
+              <Button
+                variant="secondary"
+                onClick={runPersistRequest}
+                busy={requesting}
+                className={styles.protectButton}
+              >
+                {SETTINGS_LABELS.protect}
+              </Button>
+            ) : null}
+          </div>
         ) : null}
       </div>
 
-      {info !== null && info.persisted !== null ? (
-        <div className={styles.persistence}>
-          <p className={styles.persistenceText}>
-            {info.persisted
-              ? SETTINGS_SECTION_LABELS.persisted
-              : SETTINGS_SECTION_LABELS.notPersisted}
-          </p>
-          {!info.persisted && info.canRequest ? (
-            <Button size="sm" onClick={runPersistRequest} busy={requesting}>
-              {SETTINGS_SECTION_LABELS.persist}
-            </Button>
-          ) : null}
-          {!info.persisted && persistRefused ? (
-            <p className={styles.hint}>{SETTINGS_SECTION_LABELS.persistRefused}</p>
-          ) : null}
-        </div>
-      ) : null}
+      <p className={styles.freeSpace}>
+        {SETTINGS_LABELS.freeSpaceBefore}
+        <Link to={ROUTES.library} className={styles.freeSpaceLink}>
+          {SETTINGS_LABELS.freeSpaceLink}
+        </Link>
+        {SETTINGS_LABELS.freeSpaceAfter}
+      </p>
     </section>
   );
 }

@@ -8,6 +8,7 @@ import type { ToastContextValue } from '../../ui';
 export const SETTINGS_TOAST_KEYS = {
   gridDensity: 'settings:grid-density',
   librarySort: 'settings:library-sort',
+  organizeByFileName: 'settings:organize-by-file-name',
   showContinueReading: 'settings:show-continue',
   sidebar: 'settings:sidebar',
   theme: 'settings:theme',
@@ -19,6 +20,7 @@ type SettingKey = Exclude<keyof typeof SETTINGS_TOAST_KEYS, 'persistStorage'>;
 const seqByKey: Record<SettingKey, number> = {
   gridDensity: 0,
   librarySort: 0,
+  organizeByFileName: 0,
   showContinueReading: 0,
   sidebar: 0,
   theme: 0,
@@ -91,6 +93,18 @@ export function saveGridDensity(
 
 export function saveLibrarySort(librarySort: LibrarySort, toast: ToastContextValue): void {
   saveAppSetting('librarySort', { librarySort }, FEEDBACK_LABELS.sortFailed, toast);
+}
+
+export function saveOrganizeByFileName(
+  organizeByFileName: AppSettings['organizeByFileName'],
+  toast: ToastContextValue,
+): void {
+  saveAppSetting(
+    'organizeByFileName',
+    { organizeByFileName },
+    FEEDBACK_LABELS.organizeByFileNameFailed,
+    toast,
+  );
 }
 
 export function saveShowContinueReading(
