@@ -23,16 +23,8 @@ function createBaseProps(size: number, props: SVGProps<SVGSVGElement>): SVGProps
 export function IconSettings({ size = 20, ...props }: IconProps): ReactElement {
   return (
     <svg {...createBaseProps(size, props)}>
-      <circle cx="12" cy="12" r="3.25" />
-      <path d="M12 2.75v2.25" />
-      <path d="M12 19v2.25" />
-      <path d="M2.75 12H5" />
-      <path d="M19 12h2.25" />
-      <path d="M5.46 5.46l1.6 1.6" />
-      <path d="M16.94 16.94l1.6 1.6" />
-      <path d="M18.54 5.46l-1.6 1.6" />
-      <path d="M7.06 16.94l-1.6 1.6" />
-      <circle cx="12" cy="12" r="7" />
+      <circle cx="12" cy="12" r="3" />
+      <path d="M10.02 5.91L10.47 3.33h3.06l.45 2.58a6.4 6.4 0 0 1 2.3 1.33l2.46-.9 1.53 2.65-2.01 1.68a6.4 6.4 0 0 1 0 2.66l2.01 1.68-1.53 2.65-2.46-.9a6.4 6.4 0 0 1-2.3 1.33l-.45 2.58h-3.06l-.45-2.58a6.4 6.4 0 0 1-2.3-1.33l-2.46.9-1.53-2.65 2.01-1.68a6.4 6.4 0 0 1 0-2.66L3.73 8.99l1.53-2.65 2.46.9a6.4 6.4 0 0 1 2.3-1.33Z" />
     </svg>
   );
 }
@@ -57,10 +49,17 @@ export function IconChevronDown({ size = 20, ...props }: IconProps): ReactElemen
 export function IconLibrary({ size = 20, ...props }: IconProps): ReactElement {
   return (
     <svg {...createBaseProps(size, props)}>
-      <path d="M3.5 19.5h17" />
-      <rect x="4.5" y="5.5" width="3.5" height="11.5" rx="0.75" />
-      <rect x="10" y="4" width="3.5" height="13" rx="0.75" />
-      <path d="M15.5 6.5l3.25-.75 1.75 10.5-3.25.75z" />
+      <rect x="3.5" y="4.25" width="3.75" height="15.5" rx="0.85" />
+      <rect x="10.125" y="4.25" width="3.75" height="15.5" rx="0.85" />
+      <rect x="16.75" y="4.25" width="3.75" height="15.5" rx="0.85" />
+    </svg>
+  );
+}
+
+export function IconStar({ size = 20, ...props }: IconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <path d="M12 3.5l2.3 5.6 6.2.5-4.9 3.9 1.6 6-5.2-3.4-5.2 3.4 1.6-6-4.9-3.9 6.2-.5Z" />
     </svg>
   );
 }
@@ -78,9 +77,8 @@ export function IconSparkle({ size = 20, ...props }: IconProps): ReactElement {
 export function IconHistory({ size = 20, ...props }: IconProps): ReactElement {
   return (
     <svg {...createBaseProps(size, props)}>
-      <path d="M4.25 12a7.75 7.75 0 1 0 2.25-5.48" />
-      <path d="M4 4.25v3.5h3.5" />
-      <path d="M12 7.75V12l3 2" />
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
     </svg>
   );
 }

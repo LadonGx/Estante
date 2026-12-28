@@ -27,6 +27,7 @@ export {
   IconSettings,
   IconSparkle,
   IconSpinner,
+  IconStar,
 } from './icons';
 export type { IconProps } from './icons';
 

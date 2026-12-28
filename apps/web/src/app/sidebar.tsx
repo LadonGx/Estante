@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router';
 import type { ReactElement, ReactNode } from 'react';
 import { NAV_LABELS, NAVIGATION_LABELS } from '../constants/labels';
-import { IconHistory, IconLibrary, IconSettings, IconSparkle } from '../ui';
+import { IconHistory, IconLibrary, IconSettings, IconStar } from '../ui';
 import { Logo } from './logo';
 import { IconPlus } from './nav-icons';
 import { BOTTOM_NAV_ITEMS } from './nav-items';
@@ -11,7 +11,7 @@ import styles from './sidebar.module.css';
 
 const ICONS: Record<NavItem['id'], ReactNode> = {
   library: <IconLibrary />,
-  new: <IconSparkle />,
+  new: <IconStar />,
   history: <IconHistory />,
   import: <IconPlus />,
 };
