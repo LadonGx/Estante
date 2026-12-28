@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { ReactElement } from 'react';
-import { compareWorkFiles, type WorkFile } from '@estante/shared';
+import { sortWorkFiles, type WorkFile } from '@estante/shared';
 import { SHEET_QUERY, useMediaQuery } from '../../app/use-media-query';
 import { TECH_LABELS } from '../../constants/labels';
 import { Dialog, Sheet, Tabs } from '../../ui';
@@ -37,7 +37,7 @@ function FileDetails({
   const prefix = useId();
   const [selectedId, setSelectedId] = useState(initialFileId);
 
-  const ordered = [...files].sort(compareWorkFiles);
+  const ordered = sortWorkFiles(files);
   const file = ordered.find((candidate) => candidate.id === selectedId) ?? ordered[0];
   if (file === undefined) return null;
 

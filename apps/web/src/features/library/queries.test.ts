@@ -171,6 +171,24 @@ describe('buildLibraryEntries', () => {
     expect(entry?.categoryIds).toEqual([category.id]);
   });
 
+  it('continues a mixed work in reading order: the next volume, not the next number', () => {
+    const work = makeWork({ title: 'Volumes e capítulos' });
+    const volume1 = { ...makeFile(work, 1), volume: 1, number: null };
+    const volume2 = { ...makeFile(work, 2), volume: 2, number: null };
+    const chapter1 = { ...makeFile(work, 1), number: 1 };
+
+    const [entry] = buildLibraryEntries(
+      snapshotOf({
+        works: [work],
+        files: [chapter1, volume2, volume1],
+        progress: [makeProgress({ file: volume1, completed: true })],
+      }),
+    );
+
+    // By `sortIndex` alone Cap. 1 would come before Vol. 2.
+    expect(entry?.current.file).toBe(volume2);
+  });
+
   it('counts every file without progress as unread and resolves the first file without progress', () => {
     const work = makeWork({ title: 'Nunca aberta' });
     const chapter1 = makeFile(work, 0);

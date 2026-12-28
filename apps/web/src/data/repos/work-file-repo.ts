@@ -1,4 +1,4 @@
-import { compareWorkFiles, workFileSchema, type WorkFile } from '@estante/shared';
+import { sortWorkFiles, workFileSchema, type WorkFile } from '@estante/shared';
 import { db } from '../db';
 import { createRepo, isActive, type ReadOptions } from './base-repo';
 
@@ -14,10 +14,10 @@ export const workFileRepo = {
   get,
   list,
 
-  /** Files of a work in reading order (`compareWorkFiles`). */
+  /** Files of a work in reading order (`sortWorkFiles`). */
   async listByWork(workId: string, options: ReadOptions = {}): Promise<WorkFile[]> {
     const files = await db.workFiles.where('workId').equals(workId).toArray();
-    return (options.includeDeleted ? files : files.filter(isActive)).sort(compareWorkFiles);
+    return sortWorkFiles(options.includeDeleted ? files : files.filter(isActive));
   },
 
   /** Dedup lookup used at import: an active file whose picked bytes have this SHA-256. */

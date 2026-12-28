@@ -1,9 +1,9 @@
 import {
-  compareWorkFiles,
   computeSortIndex,
   defaultWorkFields,
   progressSchema,
   readerSettingsSchema,
+  sortWorkFiles,
   toSortTitle,
   workCategorySchema,
   workFileSchema,
@@ -95,7 +95,7 @@ async function softDeleteFilesCascade(
 
 /**
  * Re-derives what a work keeps from its files, inside the caller's transaction: `coverKey` points
- * to the first active file (`compareWorkFiles`) and `lastReadAt` follows the active progress rows.
+ * to the first active file (`sortWorkFiles`) and `lastReadAt` follows the active progress rows.
  * A work left with no active file is soft-deleted with its category links and reader settings.
  * Must run after every file and progress write of the operation. Returns `true` when the work
  * was soft-deleted; a missing or already deleted work is left alone (`false`).
@@ -108,10 +108,8 @@ async function refreshWorkAggregates(
   const work = await db.works.get(workId);
   if (!work || !isActive(work)) return false;
 
-  const remaining = (await db.workFiles.where('workId').equals(workId).toArray())
-    .filter(isActive)
-    .sort(compareWorkFiles);
-  const first = remaining[0];
+  const remaining = (await db.workFiles.where('workId').equals(workId).toArray()).filter(isActive);
+  const first = sortWorkFiles(remaining)[0];
 
   if (!first) {
     await softDeleteWorkRecords(work, now, blobKeys);
@@ -139,12 +137,10 @@ async function requireActiveWork(workId: string): Promise<Work> {
   return work;
 }
 
-/** Active files among `workFileIds` in `compareWorkFiles` order (unknown and deleted ids skipped). */
+/** Active files among `workFileIds` in reading order (unknown and deleted ids skipped). */
 async function loadActiveFilesInOrder(workFileIds: readonly string[]): Promise<WorkFile[]> {
   const rows = await db.workFiles.bulkGet([...new Set(workFileIds)]);
-  return rows
-    .filter((row): row is WorkFile => row !== undefined && isActive(row))
-    .sort(compareWorkFiles);
+  return sortWorkFiles(rows.filter((row): row is WorkFile => row !== undefined && isActive(row)));
 }
 
 /**

@@ -2,6 +2,7 @@ export { naturalCompare } from './natural-compare';
 export {
   compareWorkFiles,
   computeSortIndex,
+  sortWorkFiles,
   type ComputeSortIndexInput,
   type ReadingOrderFile,
 } from './reading-order';

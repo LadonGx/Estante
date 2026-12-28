@@ -57,6 +57,27 @@ describe('loadWorkDetails', () => {
     expect(details?.files.map((file) => file.id)).toEqual([first.id, second.id, third.id]);
   });
 
+  it('puts a loose volume after the chapters of the earlier volumes', async () => {
+    const { work } = await createWorkWithFiles(0);
+    const add = (label: string, sortIndex: number, volume: number, number: number | null) =>
+      workFileRepo.create(
+        workFileInput(work.id, { fileName: `${label}.cbz`, label, sortIndex, volume, number }),
+      );
+    const volume3 = await add('Vol. 3', 3, 3, null);
+    const chapter3 = await add('Vol. 2 Cap. 3', 3, 2, 3);
+    const chapter1 = await add('Vol. 1 Cap. 1', 1, 1, 1);
+    const chapter2 = await add('Vol. 1 Cap. 2', 2, 1, 2);
+
+    const details = await loadWorkDetails(work.id);
+
+    expect(details?.files.map((file) => file.id)).toEqual([
+      chapter1.id,
+      chapter2.id,
+      chapter3.id,
+      volume3.id,
+    ]);
+  });
+
   it('lists the active categories by sortIndex and the links of this work only', async () => {
     const { work } = await createWorkWithFiles(1);
     const other = await createWorkWithFiles(1, { title: 'Other' });

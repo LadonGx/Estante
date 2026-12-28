@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  compareWorkFiles,
+  sortWorkFiles,
   type Progress,
   type ReaderSettings,
   type Work,
@@ -15,7 +15,7 @@ export interface ReaderSession {
   file: WorkFile;
   /** Its work (active). */
   work: Work;
-  /** Active files of the work, ordered by `compareWorkFiles`. */
+  /** Active files of the work, in reading order (`sortWorkFiles`). */
   files: WorkFile[];
   /** Active rows of those files. */
   progress: Progress[];
@@ -41,9 +41,13 @@ export async function loadReaderSession(workFileId: string): Promise<ReaderSessi
       .filter(isActive)
       .toArray();
 
-    files.sort(compareWorkFiles);
-
-    return { file, work, files, progress, readerSettings: settingsRows[0] ?? null };
+    return {
+      file,
+      work,
+      files: sortWorkFiles(files),
+      progress,
+      readerSettings: settingsRows[0] ?? null,
+    };
   });
 }
 

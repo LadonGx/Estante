@@ -192,6 +192,7 @@ describe('workCoverKey', () => {
       id: 'file-vol3',
       sortIndex: 3,
       volume: 3,
+      number: null,
       fileName: 'saga_vol_3.cbz',
       importedAt: '2026-01-01T10:00:00.000Z',
       coverKey: 'covers/file-vol3',
@@ -200,6 +201,7 @@ describe('workCoverKey', () => {
       id: 'file-vol1',
       sortIndex: 1,
       volume: 1,
+      number: null,
       fileName: 'saga_vol_1.cbz',
       importedAt: '2026-01-02T10:00:00.000Z',
       coverKey: 'covers/file-vol1',
@@ -208,6 +210,7 @@ describe('workCoverKey', () => {
       id: 'file-vol2',
       sortIndex: 2,
       volume: 2,
+      number: null,
       fileName: 'saga_vol_2.cbz',
       importedAt: '2026-01-01T12:00:00.000Z',
       coverKey: 'covers/file-vol2',
@@ -224,6 +227,7 @@ describe('workCoverKey', () => {
       id: 'file-vol1',
       sortIndex: 1,
       volume: 1,
+      number: null,
       fileName: 'saga_vol_1.cbz',
       importedAt: '2026-01-02T10:00:00.000Z',
       coverKey: null,
@@ -232,11 +236,23 @@ describe('workCoverKey', () => {
       id: 'file-vol2',
       sortIndex: 2,
       volume: 2,
+      number: null,
       fileName: 'saga_vol_2.cbz',
       importedAt: '2026-01-01T10:00:00.000Z',
       coverKey: 'covers/file-vol2',
     };
 
     expect(workCoverKey([vol2, vol1])).toBeNull();
+  });
+
+  it('takes the cover of the loose volume that opens a work with chapters too', () => {
+    const file = {
+      fileName: 'saga.cbz',
+      importedAt: '2026-01-01T10:00:00.000Z',
+    };
+    const chapter = { ...file, id: 'c1', sortIndex: 1, volume: null, number: 1, coverKey: 'c1' };
+    const volume = { ...file, id: 'v2', sortIndex: 2, volume: 2, number: null, coverKey: 'v2' };
+
+    expect(workCoverKey([chapter, volume])).toBe('v2');
   });
 });

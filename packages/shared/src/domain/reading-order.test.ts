@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { compareWorkFiles, computeSortIndex, type ReadingOrderFile } from './reading-order';
+import {
+  compareWorkFiles,
+  computeSortIndex,
+  sortWorkFiles,
+  type ReadingOrderFile,
+} from './reading-order';
 
 function makeFile(overrides: Partial<ReadingOrderFile> & { id: string }): ReadingOrderFile {
   return {
     sortIndex: 0,
     volume: null,
+    number: null,
     fileName: `${overrides.id}.cbz`,
     importedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
@@ -152,5 +158,107 @@ describe('compareWorkFiles', () => {
     ];
 
     expect([...files].sort(compareWorkFiles).map((file) => file.id)).toEqual(['earlier', 'later']);
+  });
+});
+
+/** A file as the import stores it: the id names it, e.g. `v1c2`, `v3`, `c25` or `extra`. */
+function imported(id: string, volume: number | null, number: number | null): ReadingOrderFile {
+  const sortIndex = computeSortIndex({ number, volume, existingSortIndexes: [] });
+  return makeFile({ id, volume, number, sortIndex });
+}
+
+const volume = (v: number): ReadingOrderFile => imported(`v${v}`, v, null);
+const chapter = (c: number, v: number | null = null): ReadingOrderFile =>
+  imported(v === null ? `c${c}` : `v${v}c${c}`, v, c);
+
+/** Every rotation of the list, forwards and backwards. */
+function shuffles<T>(items: readonly T[]): T[][] {
+  return items.flatMap((_item, index) => {
+    const rotated = [...items.slice(index), ...items.slice(0, index)];
+    return [rotated, [...rotated].reverse()];
+  });
+}
+
+function ids(files: readonly ReadingOrderFile[]): string[] {
+  return files.map((file) => file.id);
+}
+
+describe('sortWorkFiles', () => {
+  it.each([
+    {
+      name: 'volumes, then chapters without a volume',
+      expected: [volume(1), volume(2), chapter(1), chapter(2)],
+    },
+    {
+      name: 'volumes 1 to 3 before chapters 25 and 26',
+      expected: [volume(1), volume(2), volume(3), chapter(25), chapter(26)],
+    },
+    {
+      name: 'a loose volume after the chapters of earlier volumes',
+      expected: [chapter(1, 1), chapter(2, 1), chapter(3, 2), volume(3)],
+    },
+    {
+      name: 'a loose volume between the chapters of its volume and of the next',
+      expected: [chapter(1, 1), volume(1), chapter(2, 2), volume(2), chapter(3, 3)],
+    },
+    {
+      name: 'loose volumes in the same place go by volume',
+      expected: [chapter(1, 1), volume(2), volume(3), volume(4), chapter(40, 5)],
+    },
+    {
+      name: 'decimal volumes and chapters',
+      expected: [volume(0.5), chapter(1, 1), chapter(1.5, 1), volume(1.5), chapter(2, 2)],
+    },
+    {
+      name: 'a file without volume or number stays among the chapters',
+      // Imported last, so it got the highest `sortIndex` plus one.
+      expected: [volume(1), chapter(1), chapter(2), makeFile({ id: 'extra', sortIndex: 3 })],
+    },
+  ])('orders $name from any input order', ({ expected }) => {
+    for (const input of shuffles(expected)) {
+      expect(ids(sortWorkFiles(input))).toEqual(ids(expected));
+    }
+  });
+
+  it.each([
+    { name: 'only volumes', files: [volume(2), volume(10), volume(1)] },
+    { name: 'only chapters', files: [chapter(12.5), chapter(2), chapter(12)] },
+    {
+      name: 'chapters that carry their volume',
+      files: [chapter(3, 2), chapter(1, 1), chapter(4)],
+    },
+    {
+      name: 'volumes and files without a number',
+      files: [volume(2), imported('extra', null, null), volume(1)],
+    },
+    { name: 'no files', files: [] },
+  ])('keeps the order of compareWorkFiles with $name', ({ files }) => {
+    expect(sortWorkFiles(files)).toEqual([...files].sort(compareWorkFiles));
+  });
+
+  it('decides a full tie by id, whatever the input order', () => {
+    const tie = { fileName: 'same.cbz', volume: 1, sortIndex: 1 };
+    const files = [
+      makeFile({ id: 'b', ...tie }),
+      chapter(7, 1),
+      makeFile({ id: 'a', ...tie }),
+      makeFile({ id: 'c', ...tie }),
+    ];
+
+    for (const input of shuffles(files)) {
+      expect(ids(sortWorkFiles(input))).toEqual(['v1c7', 'a', 'b', 'c']);
+    }
+  });
+
+  it('returns a new array with every file exactly once and leaves the input alone', () => {
+    const files = [chapter(2), volume(2), imported('extra', null, null), chapter(1, 1), volume(1)];
+    const snapshot = [...files];
+
+    const sorted = sortWorkFiles(files);
+
+    expect(sorted).not.toBe(files);
+    expect(files).toEqual(snapshot);
+    expect(sorted).toHaveLength(files.length);
+    expect(new Set(sorted)).toEqual(new Set(files));
   });
 });

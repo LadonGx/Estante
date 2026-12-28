@@ -1,5 +1,4 @@
 import {
-  compareWorkFiles,
   resolveCurrentWorkFile,
   toSortTitle,
   type Category,
@@ -77,7 +76,8 @@ export function buildLibraryEntries(snapshot: LibrarySnapshot): LibraryEntry[] {
       continue;
     }
 
-    const current = resolveCurrentWorkFile([...files].sort(compareWorkFiles), progressByFileId);
+    // Puts the files in reading order itself (`sortWorkFiles`).
+    const current = resolveCurrentWorkFile(files, progressByFileId);
     if (current === null) {
       continue;
     }
