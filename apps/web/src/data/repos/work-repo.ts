@@ -251,6 +251,25 @@ export const workRepo = {
   },
 
   /**
+   * Reads the work and writes the patch built from that same row, in one transaction, so nothing
+   * can change it in between. `build` must be synchronous; an empty patch writes nothing. Returns
+   * the rows before and after. Throws when the work does not exist or was deleted.
+   */
+  async updateFromCurrent(
+    id: string,
+    build: (current: Work) => Omit<WorkPatch, 'title'>,
+  ): Promise<{ before: Work; after: Work }> {
+    return db.transaction('rw', db.works, async () => {
+      const before = await requireActiveWork(id);
+      const patch = build(before);
+      if (Object.keys(patch).length === 0) return { before, after: before };
+      const after = applyPatch(workSchema, before, patch);
+      await db.works.put(after);
+      return { before, after };
+    });
+  },
+
+  /**
    * Moves active files into another active work in one transaction (spec 06). Files already in
    * the target and unknown or deleted ids are skipped. Progress follows the files; a source left
    * without files is soft-deleted. File blobs and covers stay where they are; only the custom
