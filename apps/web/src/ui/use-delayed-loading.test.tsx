@@ -1,5 +1,6 @@
-import { StrictMode } from 'react';
-import { act, renderHook } from '@testing-library/react';
+import { StrictMode, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { act, render, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDelayedLoading } from './use-delayed-loading';
 
@@ -115,5 +116,42 @@ describe.each([false, true])('useDelayedLoading (StrictMode: %s)', (strict) => {
       unmount();
       expect(vi.getTimerCount()).toBe(0);
     }
+  });
+
+  it('cancels the show timer before passive effects run once data is on screen', () => {
+    let setLoading!: (value: boolean) => void;
+    const seen: boolean[] = [];
+
+    function Harness() {
+      const [loading, updateLoading] = useState(true);
+      setLoading = updateLoading;
+      const visible = useDelayedLoading(loading);
+      seen.push(visible);
+      return <div data-loading={visible ? 'skeleton' : 'content'} />;
+    }
+
+    render(
+      strict ? (
+        <StrictMode>
+          <Harness />
+        </StrictMode>
+      ) : (
+        <Harness />
+      ),
+    );
+
+    wait(199);
+    expect(seen.at(-1)).toBe(false);
+
+    // Commit `isLoading = false` synchronously (layout effects run, passive effects have NOT yet).
+    // If the 200 ms timer were cleaned up in a passive useEffect, it would still be pending here
+    // and advancing 1 ms would fire it and replace the rendered content with a skeleton.
+    flushSync(() => {
+      setLoading(false);
+    });
+    expect(vi.getTimerCount()).toBe(0);
+
+    wait(1);
+    expect(seen).not.toContain(true);
   });
 });
