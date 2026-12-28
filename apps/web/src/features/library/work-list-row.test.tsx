@@ -65,6 +65,7 @@ function makeEntry(
     unreadCount: 1,
     current: { mode: 'start', file },
     currentFraction: 0,
+    currentProgress: null,
     categoryIds: [],
   };
 }
@@ -99,6 +100,7 @@ describe('WorkListRow cover', () => {
           entry={makeEntry({ customCoverKey: 'covers/work-custom' })}
           onOpenCategories={vi.fn()}
           onToggleRead={vi.fn()}
+          onShowDetails={vi.fn()}
           onRequestDelete={vi.fn()}
         />
       </MemoryRouter>,
@@ -115,6 +117,7 @@ describe('WorkListRow cover', () => {
           entry={makeEntry({ customCoverKey: null })}
           onOpenCategories={vi.fn()}
           onToggleRead={vi.fn()}
+          onShowDetails={vi.fn()}
           onRequestDelete={vi.fn()}
         />
       </MemoryRouter>,

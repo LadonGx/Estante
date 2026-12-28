@@ -1,3 +1,12 @@
+.content {
+  --tab-background: var(--elevated);
+
+  /* The dialog and the sheet are `--surface`: the pills stand a step above it. */
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 .list {
   margin: 0;
   display: flex;
@@ -46,6 +55,4 @@
 /* The file name is the only value that may wrap onto several lines. */
 .fileName {
   overflow-wrap: anywhere;
-  word-break: break-word;
-  max-width: 26ch;
 }

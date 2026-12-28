@@ -1,8 +1,9 @@
 import type { ReactElement } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { categorySchema, newId } from '@estante/shared';
 import { CATEGORY_LABELS, CONFIRM_LABELS, FEEDBACK_LABELS } from '../../constants/labels';
-import { resetDbForTests } from '../../data/db';
+import { db, resetDbForTests } from '../../data/db';
 import { categoryRepo, useLibrarySnapshot, workCategoryRepo, workRepo } from '../../data/repos';
 import { workInput } from '../../data/repos/test-fixtures';
 import { ToastProvider } from '../../ui';
@@ -157,6 +158,34 @@ describe('ManageCategoriesDialog', () => {
     fireEvent.keyDown(editInput, { key: 'Enter' });
     expect(await screen.findByText('aventura')).toBeInTheDocument();
     expect((await categoryRepo.listOrdered()).map((c) => c.name)).toEqual(['aventura', 'Ficção']);
+  });
+
+  it('saves an unchanged rename of an old "Documentos" category without an error', async () => {
+    // Saved before the name belonged to a fixed pill: it cannot be created today.
+    await db.categories.add(
+      categorySchema.parse({
+        id: newId(),
+        ownerId: null,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        deletedAt: null,
+        name: 'Documentos',
+        sortIndex: 0,
+      }),
+    );
+    renderWithToast(<LiveDialogHarness />);
+
+    fireEvent.click(await screen.findByRole('button', { name: CATEGORY_LABELS.rename }));
+    const input = screen.getByRole('textbox', { name: CATEGORY_LABELS.rename });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('textbox', { name: CATEGORY_LABELS.rename }),
+      ).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect((await categoryRepo.listOrdered()).map((row) => row.name)).toEqual(['Documentos']);
   });
 
   it('reorders categories with ↑ / ↓ buttons and disables buttons at the ends', async () => {

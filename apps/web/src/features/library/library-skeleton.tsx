@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
-import { LIBRARY_LABELS, LOADING_LABELS } from '../../constants/labels';
+import { DESKTOP_QUERY, useMediaQuery } from '../../app/use-media-query';
+import { LIBRARY_LABELS, LOADING_LABELS, NAV_LABELS } from '../../constants/labels';
 import { Skeleton, SkeletonScreen } from '../../ui';
 import continueStyles from './continue-reading-strip.module.css';
 import { computeGridLayout, FALLBACK_CONTAINER_WIDTH } from './library-grid';
@@ -15,7 +16,6 @@ import styles from './library-skeleton.module.css';
 
 const CONTINUE_CARD_COUNT = 4;
 const TAB_WIDTHS = [68, 68, 84, 56, 68, 64, 102] as const;
-const DENSITY_WIDTHS = [102, 88, 56] as const;
 const GRID_ROW_COUNT_COMFORTABLE = 2;
 const GRID_ROW_COUNT_COMPACT = 3;
 const LIST_ROW_COUNT = 6;
@@ -31,6 +31,7 @@ export interface LibrarySkeletonProps {
  */
 export function LibrarySkeleton({ hasSearch = false }: LibrarySkeletonProps): ReactElement {
   const [hint] = useState(readLibrarySkeletonHint);
+  const isWide = useMediaQuery(DESKTOP_QUERY);
   const gridContainerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(FALLBACK_CONTAINER_WIDTH);
 
@@ -82,7 +83,9 @@ export function LibrarySkeleton({ hasSearch = false }: LibrarySkeletonProps): Re
     <SkeletonScreen label={LOADING_LABELS.library} className={pageStyles.page}>
       {showContinue ? (
         <section className={continueStyles.section}>
-          <h2 className={continueStyles.heading}>{LIBRARY_LABELS.continueReading}</h2>
+          <div className={continueStyles.header}>
+            <h2 className={continueStyles.heading}>{LIBRARY_LABELS.continueReading}</h2>
+          </div>
           <div className={continueStyles.track} aria-hidden="true">
             {Array.from({ length: CONTINUE_CARD_COUNT }, (_, index) => (
               <div key={index} className={continueStyles.card}>
@@ -96,34 +99,38 @@ export function LibrarySkeleton({ hasSearch = false }: LibrarySkeletonProps): Re
                     <Skeleton className={styles.continueBar} />
                   </div>
                 </div>
+                <Skeleton className={styles.continuePlay} />
               </div>
             ))}
           </div>
         </section>
       ) : null}
 
-      <div className={pageStyles.controls} aria-hidden="true">
-        <div className={tabsStyles.row}>
-          <div className={tabsStyles.tabsTrack}>
-            <div className={styles.tablist}>
-              {TAB_WIDTHS.map((width, index) => (
-                <Skeleton key={index} width={width} className={styles.tabPill} />
-              ))}
-            </div>
-          </div>
-          <Skeleton className={styles.managePill} />
-        </div>
-
-        <div className={toolbarStyles.toolbar}>
-          <div className={toolbarStyles.densityGroup}>
-            {DENSITY_WIDTHS.map((width, index) => (
-              <Skeleton key={index} width={width} className={styles.densityPill} />
+      <div className={tabsStyles.row} aria-hidden="true">
+        <div className={tabsStyles.tabsTrack}>
+          <div className={styles.pills}>
+            {TAB_WIDTHS.map((width, index) => (
+              <Skeleton key={index} width={width} className={styles.tabPill} />
             ))}
           </div>
-          <div className={toolbarStyles.sortField}>
-            <Skeleton width={52} height={14} />
-            <Skeleton className={styles.sortSelect} />
-          </div>
+        </div>
+        <Skeleton className={styles.managePill} />
+      </div>
+
+      <div className={pageStyles.header} aria-hidden="true">
+        <div className={pageStyles.titleGroup}>
+          <span className={pageStyles.title}>{NAV_LABELS.library}</span>
+          <Skeleton className={styles.count} />
+        </div>
+        <div className={toolbarStyles.toolbar}>
+          {isWide ? (
+            <>
+              <Skeleton className={styles.sortSelect} />
+              <Skeleton className={styles.density} />
+            </>
+          ) : (
+            <Skeleton className={styles.optionsButton} />
+          )}
         </div>
       </div>
 
@@ -143,6 +150,7 @@ export function LibrarySkeleton({ hasSearch = false }: LibrarySkeletonProps): Re
                     </div>
                     <div className={listRowStyles.body}>
                       <Skeleton className={styles.listTitle} />
+                      <Skeleton className={styles.listAuthor} />
                       <Skeleton className={styles.listMeta} />
                     </div>
                   </div>
@@ -164,13 +172,7 @@ export function LibrarySkeleton({ hasSearch = false }: LibrarySkeletonProps): Re
                         <div className={cardStyles.coverFrame}>
                           <Skeleton className={styles.cardCover} />
                         </div>
-                        <div
-                          className={
-                            hint.density === 'compact'
-                              ? `${styles.cardTitleBox} ${styles.cardTitleBoxCompact}`
-                              : styles.cardTitleBox
-                          }
-                        >
+                        <div className={`${cardStyles.text} ${styles.cardText}`}>
                           <Skeleton className={styles.cardLinePrimary} />
                           <Skeleton className={styles.cardLineSecondary} />
                         </div>

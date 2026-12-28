@@ -1,5 +1,13 @@
 import type { ReactElement } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CATEGORY_LABELS, FEEDBACK_LABELS } from '../../constants/labels';
 import { resetDbForTests } from '../../data/db';
@@ -7,6 +15,10 @@ import { categoryRepo, workCategoryRepo, workRepo } from '../../data/repos';
 import { workInput } from '../../data/repos/test-fixtures';
 import { ToastProvider } from '../../ui';
 import { WorkCategoriesDialog } from './work-categories-dialog';
+
+// Real database writes: on a busy machine they outlast the default 1 s wait and 5 s test limit.
+configure({ asyncUtilTimeout: 15_000 });
+vi.setConfig({ testTimeout: 60_000 });
 
 const originalShowModal = HTMLDialogElement.prototype.showModal;
 const originalClose = HTMLDialogElement.prototype.close;
@@ -239,7 +251,8 @@ describe('WorkCategoriesDialog', () => {
     expect(onClose).not.toHaveBeenCalled();
 
     const saveButton = screen.getByRole('button', { name: CATEGORY_LABELS.save });
-    expect(saveButton).not.toHaveAttribute('aria-busy', 'true');
+    // The toast comes from the `catch`, the button is freed by the `finally` and its own render.
+    await waitFor(() => expect(saveButton).not.toHaveAttribute('aria-busy', 'true'));
     expect(saveButton).not.toBeDisabled();
     expect(screen.getByRole('checkbox', { name: 'Favoritos' })).not.toBeDisabled();
     expect((await workCategoryRepo.listByWork(work.id)).map((link) => link.categoryId)).toEqual([

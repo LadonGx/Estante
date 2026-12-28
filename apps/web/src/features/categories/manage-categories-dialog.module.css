@@ -19,14 +19,22 @@
 .input {
   flex: 1;
   min-width: 0;
-  height: 36px;
-  padding: 0 12px;
+  height: 44px;
+  padding: 0 16px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background-color: var(--elevated);
   color: var(--text);
   font-family: var(--font-ui);
   font-size: 0.875rem;
+}
+
+.createRow button,
+.editRow button,
+.actions button,
+.confirmActions button {
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .input::placeholder {
@@ -64,20 +72,21 @@
 
 .item {
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-lg);
   background-color: var(--bg);
-  padding: 8px 10px;
+  padding: 8px 8px 8px 16px;
 }
 
 .row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
 .name {
-  flex: 1;
+  flex: 1 1 8rem;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -88,20 +97,21 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
-  flex-shrink: 0;
 }
 
 .orderButton {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background-color: var(--surface);
   color: var(--text);
   font-family: var(--font-ui);
@@ -139,8 +149,14 @@
 
 .editRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
+}
+
+.editRow .input {
+  flex-basis: 10rem;
 }
 
 .confirmBox {

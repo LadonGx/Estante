@@ -1,0 +1,61 @@
+.picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+}
+
+.label {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.options {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface);
+}
+
+.option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 72px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* The whole pill is the radio: it stays in place and focusable, only unpainted. */
+.radio {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.radio + span {
+  position: relative;
+  pointer-events: none;
+}
+
+.radio:checked {
+  background-color: var(--fill);
+}
+
+.radio:checked + span {
+  color: white;
+}

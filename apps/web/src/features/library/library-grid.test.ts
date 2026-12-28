@@ -14,12 +14,12 @@ describe('computeGridLayout', () => {
     expect(computeGridLayout(1280, 'list')).toEqual({
       columns: 1,
       gap: 0,
-      rowHeight: 92,
+      rowHeight: 104,
     });
     expect(computeGridLayout(328, 'list')).toEqual({
       columns: 1,
       gap: 0,
-      rowHeight: 92,
+      rowHeight: 104,
     });
   });
 
@@ -58,15 +58,29 @@ describe('measureDocumentTop', () => {
   });
 });
 
-describe('getReadToggleLabel', () => {
-  it('picks single-file labels when fileCount is 1', () => {
-    expect(getReadToggleLabel({ fileCount: 1, unreadCount: 1 })).toBe('Marcar como lido');
-    expect(getReadToggleLabel({ fileCount: 1, unreadCount: 0 })).toBe('Marcar como não lido');
+describe('computeGridLayout rows', () => {
+  // The cover plus what `work-card.module.css` puts under it, plus the space between rows.
+  it.each([
+    ['comfortable', 72, 24],
+    ['compact', 58, 16],
+  ] as const)('adds the text block of the %s card to the 2:3 cover', (density, footer, rowGap) => {
+    for (const width of [288, 358, 720, 976, 1264]) {
+      const { columns, gap, rowHeight } = computeGridLayout(width, density);
+      const cover = ((width - gap * (columns - 1)) / columns) * 1.5;
+      expect(rowHeight).toBe(Math.ceil(cover + footer + rowGap));
+    }
   });
 
-  it('picks multi-file labels when fileCount is 2 or more', () => {
-    expect(getReadToggleLabel({ fileCount: 3, unreadCount: 2 })).toBe('Marcar tudo como lido');
-    expect(getReadToggleLabel({ fileCount: 3, unreadCount: 0 })).toBe('Marcar tudo como não lido');
+  it('draws the six columns of the image at 1264px and two on a phone', () => {
+    expect(computeGridLayout(1264, 'comfortable')).toMatchObject({ columns: 6, gap: 20 });
+    expect(computeGridLayout(358, 'comfortable')).toMatchObject({ columns: 2, gap: 14 });
+  });
+});
+
+describe('getReadToggleLabel', () => {
+  it('says "lida" for the work, whatever its number of files', () => {
+    expect(getReadToggleLabel({ unreadCount: 2 })).toBe('Marcar como lida');
+    expect(getReadToggleLabel({ unreadCount: 0 })).toBe('Marcar como não lida');
   });
 });
 

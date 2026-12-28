@@ -8,6 +8,7 @@ import {
   NAV_LABELS,
 } from '../../constants/labels';
 import { Button, Tabs, type TabItem } from '../../ui';
+import { IconPencil } from './library-icons';
 import type { LibraryTab } from './queries';
 import styles from './library-tabs.module.css';
 
@@ -23,6 +24,22 @@ export function libraryTabToId(tab: LibraryTab): string {
       return tab.kind;
     case 'category':
       return tab.categoryId;
+  }
+}
+
+/** The text of the pill, for the empty state of a tab. */
+export function libraryTabName(tab: LibraryTab, categories: readonly Category[]): string {
+  switch (tab.type) {
+    case 'all':
+      return LIBRARY_TAB_LABELS.all;
+    case 'reading':
+      return LIBRARY_TAB_LABELS.reading;
+    case 'completed':
+      return LIBRARY_TAB_LABELS.completed;
+    case 'kind':
+      return KIND_LABELS[tab.kind];
+    case 'category':
+      return categories.find((category) => category.id === tab.categoryId)?.name ?? '';
   }
 }
 
@@ -71,11 +88,12 @@ export function LibraryTabs({
       </div>
       <Button
         variant="ghost"
-        size="sm"
         className={styles.manageButton}
         onClick={onManageCategories}
+        title={LIBRARY_LABELS.manageCategories}
       >
-        {LIBRARY_LABELS.manageCategories}
+        <IconPencil className={styles.manageIcon} />
+        <span className={styles.manageText}>{LIBRARY_LABELS.manageCategories}</span>
       </Button>
     </div>
   );

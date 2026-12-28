@@ -1,4 +1,8 @@
 .logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
   border-radius: var(--radius-sm);
   color: var(--text);
   font-family: var(--font-display);
@@ -7,4 +11,22 @@
   letter-spacing: -0.01em;
   line-height: 1;
   text-decoration: none;
+  flex-shrink: 0;
+}
+
+.mark {
+  flex-shrink: 0;
+}
+
+.barBack {
+  fill: var(--accent);
+  opacity: 0.55;
+}
+
+.barMid {
+  fill: var(--accent);
+}
+
+.barFront {
+  fill: var(--text);
 }

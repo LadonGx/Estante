@@ -3,12 +3,16 @@ import type { ReactElement } from 'react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import type { LibraryEntry } from './queries';
 import type { GridDensity } from './library-toolbar';
+import type { WorkActions } from './work-card-menu';
 import { WorkCard } from './work-card';
 import { WorkListRow } from './work-list-row';
 import styles from './library-grid.module.css';
 
 export const FALLBACK_CONTAINER_WIDTH = 1024;
-const LIST_ROW_HEIGHT = 92;
+/** The 96px of a list row and the 8px under it. */
+const LIST_ROW_HEIGHT = 104;
+/** Narrower containers get the tighter gap of the phone layout. */
+const NARROW_WIDTH = 640;
 
 export interface GridLayoutMetrics {
   columns: number;
@@ -24,10 +28,12 @@ export function computeGridLayout(width: number, density: GridDensity): GridLayo
     return { columns: 1, gap: 0, rowHeight: LIST_ROW_HEIGHT };
   }
 
-  const gap = density === 'compact' ? 12 : 16;
-  const minCardWidth = density === 'compact' ? 132 : 176;
-  const footerHeight = density === 'compact' ? 44 : 52;
-  const rowGap = density === 'compact' ? 14 : 20;
+  const compact = density === 'compact';
+  const gap = compact ? 12 : safeWidth < NARROW_WIDTH ? 14 : 20;
+  const minCardWidth = compact ? 132 : 170;
+  // As in `work-card.module.css`: the space above the text block plus the block.
+  const footerHeight = compact ? 8 + 50 : 12 + 60;
+  const rowGap = compact ? 16 : 24;
 
   const columns = Math.max(2, Math.floor((safeWidth + gap) / (minCardWidth + gap)));
   const cardWidth = (safeWidth - gap * (columns - 1)) / columns;
@@ -37,14 +43,11 @@ export function computeGridLayout(width: number, density: GridDensity): GridLayo
   return { columns, gap, rowHeight };
 }
 
-export interface LibraryGridProps {
+export interface LibraryGridProps extends WorkActions {
   entries: LibraryEntry[];
   density: GridDensity;
   /** Changes when content above the grid may change height (e.g. strip visibility or categories). */
   scrollMarginKey?: string | number;
-  onOpenCategories: (entry: LibraryEntry) => void;
-  onToggleRead: (entry: LibraryEntry, markAsRead: boolean) => void;
-  onRequestDelete: (entry: LibraryEntry) => void;
 }
 
 /** Distance from the top of the document (not `offsetParent`), required by `useWindowVirtualizer`. */
@@ -56,9 +59,7 @@ export function LibraryGrid({
   entries,
   density,
   scrollMarginKey,
-  onOpenCategories,
-  onToggleRead,
-  onRequestDelete,
+  ...actions
 }: LibraryGridProps): ReactElement {
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(FALLBACK_CONTAINER_WIDTH);
@@ -148,13 +149,7 @@ export function LibraryGrid({
             >
               {density === 'list' ? (
                 rowEntries[0] ? (
-                  <WorkListRow
-                    key={rowEntries[0].work.id}
-                    entry={rowEntries[0]}
-                    onOpenCategories={onOpenCategories}
-                    onToggleRead={onToggleRead}
-                    onRequestDelete={onRequestDelete}
-                  />
+                  <WorkListRow key={rowEntries[0].work.id} entry={rowEntries[0]} {...actions} />
                 ) : null
               ) : (
                 <div
@@ -165,14 +160,7 @@ export function LibraryGrid({
                   }}
                 >
                   {rowEntries.map((entry) => (
-                    <WorkCard
-                      key={entry.work.id}
-                      entry={entry}
-                      density={density}
-                      onOpenCategories={onOpenCategories}
-                      onToggleRead={onToggleRead}
-                      onRequestDelete={onRequestDelete}
-                    />
+                    <WorkCard key={entry.work.id} entry={entry} density={density} {...actions} />
                   ))}
                 </div>
               )}

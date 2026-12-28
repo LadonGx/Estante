@@ -83,7 +83,11 @@ describe('buildNewEntries', () => {
     const newest = makeFile('newest', 'w', T3);
     const middle = makeFile('middle', 'w', T2);
 
-    const entries = buildNewEntries({ files: [old, newest, middle], works: [work] });
+    const entries = buildNewEntries({
+      files: [old, newest, middle],
+      works: [work],
+      firstFileIds: new Set(),
+    });
 
     expect(entries.map((entry) => entry.file.id)).toEqual(['newest', 'middle', 'old']);
     expect(entries.every((entry) => entry.work === work)).toBe(true);
@@ -117,7 +121,11 @@ describe('buildNewEntries', () => {
       makeFile('newer', 'beta', T3),
     ];
 
-    const entries = buildNewEntries({ files, works: [beta, alpha] });
+    const entries = buildNewEntries({
+      files,
+      works: [beta, alpha],
+      firstFileIds: new Set(),
+    });
 
     expect(entries.map((entry) => entry.file.id)).toEqual([
       'newer',
@@ -133,7 +141,11 @@ describe('buildNewEntries', () => {
     const lower = makeWork('lower', 'a');
     const files = [makeFile('l', 'lower', T2), makeFile('u', 'upper', T2)];
 
-    const entries = buildNewEntries({ files, works: [lower, upper] });
+    const entries = buildNewEntries({
+      files,
+      works: [lower, upper],
+      firstFileIds: new Set(),
+    });
 
     // 'Z' (U+005A) comes before 'a' (U+0061).
     expect(entries.map((entry) => entry.file.id)).toEqual(['u', 'l']);
@@ -143,13 +155,13 @@ describe('buildNewEntries', () => {
     const work = makeWork('w', 'series');
     const files = [makeFile('kept', 'w', T1), makeFile('orphan', 'gone', T3)];
 
-    const entries = buildNewEntries({ files, works: [work] });
+    const entries = buildNewEntries({ files, works: [work], firstFileIds: new Set() });
 
     expect(entries.map((entry) => entry.file.id)).toEqual(['kept']);
   });
 
   it('returns an empty list for an empty snapshot', () => {
-    expect(buildNewEntries({ files: [], works: [] })).toEqual([]);
+    expect(buildNewEntries({ files: [], works: [], firstFileIds: new Set() })).toEqual([]);
   });
 
   it('does not depend on the order of the input', () => {
@@ -166,12 +178,15 @@ describe('buildNewEntries', () => {
       makeFile('g1', 'gamma', T3),
       makeFile('g0', 'gamma', T1),
     ];
-    const expected = buildNewEntries({ files, works }).map((entry) => entry.file.id);
+    const expected = buildNewEntries({ files, works, firstFileIds: new Set() }).map(
+      (entry) => entry.file.id,
+    );
 
     for (let seed = 1; seed <= 10; seed += 1) {
       const snapshot: NewFilesSnapshot = {
         files: shuffled(files, seed),
         works: shuffled(works, seed + 100),
+        firstFileIds: new Set(),
       };
       expect(buildNewEntries(snapshot).map((entry) => entry.file.id)).toEqual(expected);
     }

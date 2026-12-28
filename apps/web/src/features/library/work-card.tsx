@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 import { displayCoverKey } from '@estante/shared';
@@ -6,29 +7,28 @@ import { LIBRARY_LABELS } from '../../constants/labels';
 import { Pill } from '../../ui';
 import { WorkCover } from '../covers/work-cover';
 import type { LibraryEntry } from './queries';
-import { WorkCardMenu } from './work-card-menu';
+import { WorkCardMenu, type WorkActions } from './work-card-menu';
 import styles from './work-card.module.css';
 
-export interface WorkCardProps {
+export interface WorkCardProps extends WorkActions {
   entry: LibraryEntry;
   density: 'comfortable' | 'compact';
-  onOpenCategories: (entry: LibraryEntry) => void;
-  onToggleRead: (entry: LibraryEntry, markAsRead: boolean) => void;
-  onRequestDelete: (entry: LibraryEntry) => void;
 }
 
-export function WorkCard({
+export const WorkCard = memo(function WorkCard({
   entry,
   density,
-  onOpenCategories,
-  onToggleRead,
-  onRequestDelete,
+  ...actions
 }: WorkCardProps): ReactElement {
   const isMultiFile = entry.fileCount >= 2;
   const showUnreadBadge = isMultiFile && entry.unreadCount > 0;
-  const showYearPill = !isMultiFile && entry.work.year !== null;
-  const showProgressBar = !isMultiFile && entry.unreadCount > 0 && entry.currentFraction > 0;
+  // The comfortable cover carries the unread count and nothing else.
+  const isCompact = density === 'compact';
+  const showYearPill = isCompact && !isMultiFile && entry.work.year !== null;
+  const showProgressBar =
+    isCompact && !isMultiFile && entry.unreadCount > 0 && entry.currentFraction > 0;
   const progressPercent = Math.round(Math.min(1, Math.max(0, entry.currentFraction)) * 100);
+  const authors = entry.work.authors.join(', ');
 
   return (
     <article className={`${styles.card} ${styles[density]}`}>
@@ -37,18 +37,9 @@ export function WorkCard({
           <WorkCover
             coverKey={displayCoverKey(entry.work)}
             title={entry.work.title}
-            size={density === 'compact' ? 'sm' : 'md'}
+            size={isCompact ? 'sm' : 'md'}
+            className={styles.cover}
           />
-
-          {showUnreadBadge ? (
-            <span
-              className={styles.unreadBadge}
-              data-testid="unread-badge"
-              aria-label={LIBRARY_LABELS.unreadBadge(entry.unreadCount)}
-            >
-              {entry.unreadCount}
-            </span>
-          ) : null}
 
           {showYearPill ? (
             <Pill tone="neutral" className={styles.yearPill}>
@@ -70,17 +61,27 @@ export function WorkCard({
           ) : null}
         </div>
 
-        <span className={styles.title}>{entry.work.title}</span>
+        <span className={styles.text}>
+          <span className={styles.title}>{entry.work.title}</span>
+          {authors !== '' ? <span className={styles.author}>{authors}</span> : null}
+        </span>
       </Link>
 
+      {/* Outside the link, whose label would hide it. */}
+      {showUnreadBadge ? (
+        <span
+          className={styles.unreadBadge}
+          data-testid="unread-badge"
+          role="img"
+          aria-label={LIBRARY_LABELS.unreadBadge(entry.unreadCount)}
+        >
+          {entry.unreadCount}
+        </span>
+      ) : null}
+
       <div className={styles.menuSlot}>
-        <WorkCardMenu
-          entry={entry}
-          onOpenCategories={onOpenCategories}
-          onToggleRead={onToggleRead}
-          onRequestDelete={onRequestDelete}
-        />
+        <WorkCardMenu entry={entry} {...actions} />
       </div>
     </article>
   );
-}
+});

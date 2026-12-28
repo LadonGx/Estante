@@ -57,43 +57,68 @@
 }
 
 .iconTrigger {
+  position: relative;
   padding: 6px;
   min-width: 36px;
+}
+
+/* 44px of touch target without changing the size the row is laid out with. */
+.iconTrigger::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
 }
 
 .triggerIcon {
   display: inline-flex;
 }
 
+/* In a portal, placed by `menu.tsx`. Above the toasts (60), so its items take the clicks. */
 .menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  z-index: 40;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 70;
+  width: max-content;
   min-width: 180px;
-  padding: 6px;
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  background-color: var(--surface);
+  background-color: var(--elevated);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--reader-bg) 45%, transparent);
 }
 
-.start {
-  left: 0;
+.entry {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.end {
-  right: 0;
+.separator {
+  height: 1px;
+  margin: 6px 8px;
+  background-color: var(--border);
 }
 
 .item {
   display: flex;
   align-items: center;
   width: 100%;
+  min-height: 44px;
   padding: 9px 12px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background-color: transparent;
   color: var(--text);
   font-family: var(--font-ui);
@@ -104,11 +129,52 @@
   white-space: nowrap;
 }
 
+/* The hover stays clear of the text colors: `--danger` keeps AA on it in the three themes. */
 .item:hover,
 .item:focus-visible {
+  background-color: var(--surface);
+}
+
+.sheetHost {
+  display: contents;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 4px;
+  border: none;
+  border-radius: var(--radius-md);
+  background-color: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover,
+.row:focus-visible {
   background-color: var(--elevated);
 }
 
-.danger {
+.rowIcon {
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: 24px;
+}
+
+.item.danger,
+.row.danger {
   color: var(--danger);
 }

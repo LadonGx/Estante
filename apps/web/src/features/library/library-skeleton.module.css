@@ -1,36 +1,42 @@
-.tablist {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px;
-  max-width: 100%;
+.pills {
+  display: flex;
+  gap: 8px;
   overflow: hidden;
-  background-color: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
 }
 
 .tabPill {
   flex: none;
-  height: 34px;
+  height: 40px;
   border-radius: var(--radius-pill);
 }
 
 .managePill {
   flex: none;
-  width: 164px;
-  height: 32px;
+  width: 160px;
+  height: 44px;
   border-radius: var(--radius-pill);
 }
 
-.densityPill {
-  height: 32px;
-  border-radius: var(--radius-pill);
+.count {
+  width: 56px;
+  height: 14px;
 }
 
 .sortSelect {
-  width: 196px;
-  height: 38px;
+  width: 244px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+}
+
+.density {
+  width: 138px;
+  height: 46px;
+  border-radius: var(--radius-pill);
+}
+
+.optionsButton {
+  width: 44px;
+  height: 44px;
   border-radius: var(--radius-pill);
 }
 
@@ -53,7 +59,14 @@
 .continueBar {
   height: 4px;
   width: 100%;
-  margin-top: 2px;
+  margin-top: 4px;
+  border-radius: var(--radius-pill);
+}
+
+.continuePlay {
+  flex: none;
+  width: 44px;
+  height: 44px;
   border-radius: var(--radius-pill);
 }
 
@@ -63,30 +76,20 @@
   border-radius: 0;
 }
 
-.cardTitleBox {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 3px;
-  height: 2.7em;
-  font-size: 0.875rem;
-  line-height: 1.35;
-}
-
-.cardTitleBoxCompact {
-  gap: 5px;
-  padding-top: 2px;
-  height: 2.6em;
-  font-size: 0.8125rem;
-  line-height: 1.3;
+/* The box is the real text block; the lines only sit inside it. */
+.cardText {
+  gap: 8px;
+  padding-top: 4px;
 }
 
 .cardLinePrimary {
+  flex: none;
   height: 12px;
   width: 82%;
 }
 
 .cardLineSecondary {
+  flex: none;
   height: 12px;
   width: 56%;
 }
@@ -94,7 +97,7 @@
 .listCover {
   width: 100%;
   aspect-ratio: 2 / 3;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
 }
 
 .listTitle {
@@ -102,7 +105,18 @@
   width: 44%;
 }
 
+.listAuthor {
+  height: 12px;
+  width: 32%;
+}
+
 .listMeta {
   height: 12px;
-  width: 28%;
+  width: 24%;
+}
+
+@media (max-width: 767px) {
+  .managePill {
+    width: 44px;
+  }
 }

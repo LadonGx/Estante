@@ -1,6 +1,8 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  categorySchema,
+  newId,
   toSortTitle,
   type FileFormat,
   type Work,
@@ -9,9 +11,10 @@ import {
   defaultWorkFields,
 } from '@estante/shared';
 import { mockViewport, renderApp } from '../../app/test-utils';
+import { SHEET_QUERY } from '../../app/use-media-query';
 import { FEEDBACK_LABELS } from '../../constants/labels';
 import { initAppSettings } from '../../data/app-settings-init';
-import { resetDbForTests } from '../../data/db';
+import { db, resetDbForTests } from '../../data/db';
 import { setFileStore } from '../../data/file-store';
 import { MemoryFileStore } from '../../data/file-store/memory-file-store';
 import {
@@ -110,6 +113,8 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  // Before `close` is taken back: a modal still open calls it while unmounting.
+  cleanup();
   setFileStore(null);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -118,7 +123,7 @@ afterEach(() => {
 });
 
 describe('LibraryPage (/)', () => {
-  it('shows the empty library state with "Importar arquivos" and hides tabs and toolbar', async () => {
+  it('shows the empty library with its own h1 and file button, without pills or toolbar', async () => {
     const router = await renderApp('/');
 
     expect(screen.getByRole('heading', { level: 1, name: 'Biblioteca' })).toBeInTheDocument();
@@ -126,10 +131,9 @@ describe('LibraryPage (/)', () => {
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Densidade' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Importar arquivos' }));
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/importar');
-    });
+    // The button opens the file picker here: no navigation.
+    fireEvent.click(screen.getByRole('button', { name: 'Escolher arquivos' }));
+    expect(router.state.location.pathname).toBe('/');
   });
 
   it('shows newly created works live without reload', async () => {
@@ -201,8 +205,8 @@ describe('LibraryPage (/)', () => {
       within(screen.getByRole('tabpanel')).getByRole('link', { name: 'Cartas de Inverno' }),
     ).toBeInTheDocument();
 
-    // PDFs
-    fireEvent.click(screen.getByRole('tab', { name: 'PDFs' }));
+    // Documentos
+    fireEvent.click(screen.getByRole('tab', { name: 'Documentos' }));
     expect(router.state.location.search).toBe('?aba=document');
     expect(
       within(screen.getByRole('tabpanel')).getByRole('link', { name: 'Manual de Campo' }),
@@ -263,8 +267,8 @@ describe('LibraryPage (/)', () => {
 
     const router = await renderApp('/?q=inexistente');
 
-    expect(await screen.findByText('Nenhuma obra encontrada')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Importar arquivos' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Nada com “inexistente”')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Escolher arquivos' })).not.toBeInTheDocument();
     // Continue-reading strip is hidden while q is set.
     expect(screen.queryByRole('heading', { name: 'Continuar lendo' })).not.toBeInTheDocument();
 
@@ -282,11 +286,13 @@ describe('LibraryPage (/)', () => {
       within(screen.getByRole('tabpanel')).getByRole('link', { name: 'Guardiões da Aurora' }),
     ).toBeInTheDocument();
 
-    // An empty tab without search shows "Nenhuma obra encontrada" without "Limpar busca" or import button.
-    fireEvent.click(screen.getByRole('tab', { name: 'PDFs' }));
-    expect(screen.getByText('Nenhuma obra encontrada')).toBeInTheDocument();
+    // An empty fixed pill says so, with a way out and without the category hint.
+    fireEvent.click(screen.getByRole('tab', { name: 'Documentos' }));
+    expect(screen.getByText('Nada em Documentos')).toBeInTheDocument();
+    expect(screen.queryByText('Adicione obras pelo menu de cada capa.')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Limpar busca' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Importar arquivos' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ver todas as obras' }));
+    expect(router.state.location.search).toBe('');
   });
 
   it('links card to /obra/:id, play button to /ler/:fileId, and never shows unread badge on single-file works', async () => {
@@ -324,17 +330,16 @@ describe('LibraryPage (/)', () => {
     expect(singleLink).toHaveAttribute('href', `/obra/${single.work.id}`);
 
     const singleCard = singleLink.closest('article')!;
+    // The comfortable cover carries the unread count and nothing else.
     expect(within(singleCard).queryByTestId('unread-badge')).not.toBeInTheDocument();
-    expect(within(singleCard).getByText('2021')).toBeInTheDocument();
-    expect(
-      within(singleCard).getByRole('progressbar', { name: 'Progresso de Livro Único' }),
-    ).toHaveAttribute('aria-valuenow', '40');
+    expect(within(singleCard).queryByText('2021')).not.toBeInTheDocument();
+    expect(within(singleCard).queryByRole('progressbar')).not.toBeInTheDocument();
 
     const seriesLink = within(panel).getByRole('link', { name: 'Série Longa' });
     expect(seriesLink).toHaveAttribute('href', `/obra/${series.work.id}`);
     const seriesCard = seriesLink.closest('article')!;
     // Cap. 1 and Cap. 4 are unread (Cap. 2 & Cap. 3 completed) → unreadCount = 2.
-    expect(within(seriesCard).getByTestId('unread-badge')).toHaveTextContent('2');
+    expect(within(seriesCard).getByRole('img', { name: '2 não lidos' })).toHaveTextContent('2');
 
     // Continue-reading strip play buttons point to the current file of each in-progress work.
     const strip = screen.getByRole('region', { name: 'Continuar lendo' });
@@ -348,7 +353,7 @@ describe('LibraryPage (/)', () => {
     );
   });
 
-  it('renders right read-toggle menu labels, toggles progress, and confirms work deletion', async () => {
+  it('lists the four menu items, toggles progress and confirms the removal', async () => {
     const single = await seedWork({
       title: 'Conto Curto',
       kind: 'book',
@@ -364,46 +369,64 @@ describe('LibraryPage (/)', () => {
 
     const panel = await screen.findByRole('tabpanel');
 
-    // Single-file card menu: "Marcar como lido" -> after clicking, becomes "Marcar como não lido".
+    // "Marcar como lida" -> after clicking, becomes "Marcar como não lida".
     const singleCard = within(panel).getByRole('link', { name: 'Conto Curto' }).closest('article')!;
-    const singleMenuButton = within(singleCard).getByRole('button', { name: 'Mais opções' });
+    const singleMenuButton = within(singleCard).getByRole('button', {
+      name: 'Mais opções de Conto Curto',
+    });
     expect(singleCard.querySelector('a')?.contains(singleMenuButton)).toBe(false);
 
     fireEvent.click(singleMenuButton);
-    expect(screen.getByRole('menuitem', { name: 'Abrir' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Categorias…' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Marcar como lido' }));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Marcar como lida',
+      'Categorias',
+      'Detalhes do arquivo',
+      'Remover da biblioteca',
+    ]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Marcar como lida' }));
 
     await waitFor(async () => {
       expect((await progressRepo.getByWorkFileId(single.files[0]!.id))?.completed).toBe(true);
     });
-    fireEvent.click(within(singleCard).getByRole('button', { name: 'Mais opções' }));
-    const markUnreadItem = await screen.findByRole('menuitem', { name: 'Marcar como não lido' });
+    fireEvent.click(singleMenuButton);
+    const markUnreadItem = await screen.findByRole('menuitem', { name: 'Marcar como não lida' });
     expect(markUnreadItem).toBeInTheDocument();
     fireEvent.keyDown(markUnreadItem, { key: 'Escape' });
 
-    // Multi-file card menu: "Marcar tudo como lido" -> hides unread badge & flips to "Marcar tudo como não lido".
+    // A series: marking it read hides the unread badge.
     const seriesCard = within(panel).getByRole('link', { name: 'Saga Tripla' }).closest('article')!;
     expect(within(seriesCard).getByTestId('unread-badge')).toHaveTextContent('3');
-    fireEvent.click(within(seriesCard).getByRole('button', { name: 'Mais opções' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Marcar tudo como lido' }));
+    const seriesMenuButton = within(seriesCard).getByRole('button', {
+      name: 'Mais opções de Saga Tripla',
+    });
+    fireEvent.click(seriesMenuButton);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Marcar como lida' }));
 
     await waitFor(() => {
       expect(within(seriesCard).queryByTestId('unread-badge')).not.toBeInTheDocument();
     });
 
-    // Open menu once: verifies "Marcar tudo como não lido", then deletes via confirm dialog.
-    fireEvent.click(within(seriesCard).getByRole('button', { name: 'Mais opções' }));
+    fireEvent.click(seriesMenuButton);
     expect(
-      await screen.findByRole('menuitem', { name: 'Marcar tudo como não lido' }),
+      await screen.findByRole('menuitem', { name: 'Marcar como não lida' }),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Excluir' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remover da biblioteca' }));
 
-    const dialog = screen.getByRole('dialog', { name: 'Excluir' });
+    const dialog = screen.getByRole('dialog', { name: 'Remover Saga Tripla?' });
     expect(
-      within(dialog).getByText('Excluir “Saga Tripla”? Os arquivos serão apagados deste aparelho.'),
+      within(dialog).getByText(
+        'Os 3 capítulos (1,5 KB) serão apagados deste aparelho. Não dá para desfazer.',
+      ),
     ).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Excluir' }));
+
+    // Cancelling gives the focus back to the ⋮.
+    seriesMenuButton.blur();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(seriesMenuButton).toHaveFocus();
+
+    fireEvent.click(seriesMenuButton);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remover da biblioteca' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remover' }));
 
     await waitFor(() => {
       expect(within(panel).queryByRole('link', { name: 'Saga Tripla' })).not.toBeInTheDocument();
@@ -422,7 +445,8 @@ describe('LibraryPage (/)', () => {
       const saved = await appSettingsRepo.get();
       expect(saved?.gridDensity).toBe('list');
     });
-    expect(screen.getByText('2 arquivos')).toBeInTheDocument();
+    // The database changes before the screen hears of it.
+    expect(await screen.findByText('2 arquivos')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Ordenar'), { target: { value: 'added' } });
     await waitFor(async () => {
@@ -467,7 +491,7 @@ describe('LibraryPage (/)', () => {
     await appSettingsRepo.update({ gridDensity: 'compact' });
 
     await renderApp('/?q=inexistente');
-    expect(await screen.findByText('Nenhuma obra encontrada')).toBeInTheDocument();
+    expect(await screen.findByText('Nada com “inexistente”')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Continuar lendo' })).not.toBeInTheDocument();
 
     expect(readLibrarySkeletonHint()).toEqual({
@@ -513,7 +537,7 @@ describe('LibraryPage (/)', () => {
     spy.mockRestore();
     fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
     await waitFor(async () => expect((await appSettingsRepo.get())?.librarySort).toBe('added'));
-    expect(sortSelect.value).toBe('added');
+    await waitFor(() => expect(sortSelect.value).toBe('added'));
     expect(screen.queryByText(FEEDBACK_LABELS.sortFailed)).not.toBeInTheDocument();
   });
 
@@ -538,8 +562,8 @@ describe('LibraryPage (/)', () => {
     const markSpy = vi
       .spyOn(progressRepo, 'markRead')
       .mockRejectedValueOnce(new Error('mark fail'));
-    fireEvent.click(within(card).getByRole('button', { name: 'Mais opções' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Marcar tudo como lido' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Mais opções de Horizonte Azul' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Marcar como lida' }));
 
     expect(await screen.findByText(FEEDBACK_LABELS.markFailed)).toBeInTheDocument();
     expect((await progressRepo.getByWorkFileId(series.files[0]!.id))?.completed).toBe(false);
@@ -588,12 +612,13 @@ describe('LibraryPage (/)', () => {
     const panel = await screen.findByRole('tabpanel');
     const card = within(panel).getByRole('link', { name: 'Conto Único' }).closest('article')!;
 
-    fireEvent.click(within(card).getByRole('button', { name: 'Mais opções' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Marcar como lido' }));
+    const menuButton = within(card).getByRole('button', { name: 'Mais opções de Conto Único' });
+    fireEvent.click(menuButton);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Marcar como lida' }));
     expect(await screen.findByText(FEEDBACK_LABELS.markedRead('Conto Único'))).toBeInTheDocument();
 
-    fireEvent.click(within(card).getByRole('button', { name: 'Mais opções' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Marcar como não lido' }));
+    fireEvent.click(menuButton);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Marcar como não lida' }));
     expect(
       await screen.findByText(FEEDBACK_LABELS.markedUnread('Conto Único')),
     ).toBeInTheDocument();
@@ -606,11 +631,16 @@ describe('LibraryPage (/)', () => {
 
     const panel = await screen.findByRole('tabpanel');
     const card = within(panel).getByRole('link', { name: 'Obra Apagável' }).closest('article')!;
-    fireEvent.click(within(card).getByRole('button', { name: 'Mais opções' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Excluir' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Mais opções de Obra Apagável' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remover da biblioteca' }));
 
-    const dialog = screen.getByRole('dialog', { name: 'Excluir' });
-    const confirmButton = within(dialog).getByRole('button', { name: 'Excluir' });
+    const dialog = screen.getByRole('dialog', { name: 'Remover Obra Apagável?' });
+    expect(
+      within(dialog).getByText(
+        'O arquivo (512 B) será apagado deste aparelho. Não dá para desfazer.',
+      ),
+    ).toBeInTheDocument();
+    const confirmButton = within(dialog).getByRole('button', { name: 'Remover' });
 
     let rejectDelete: (error: Error) => void = () => undefined;
     const deleteSpy = vi.spyOn(workRepo, 'softDeleteWork').mockImplementationOnce(
@@ -642,5 +672,166 @@ describe('LibraryPage (/)', () => {
     });
     expect(screen.queryByText(FEEDBACK_LABELS.deleteWorkFailed)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: FEEDBACK_LABELS.undo })).not.toBeInTheDocument();
+  });
+
+  it('counts the works on screen and finds them by title or author, ignoring accents', async () => {
+    const { work } = await seedWork({ title: 'Arquitetura do Silêncio', kind: 'book' });
+    await workRepo.update(work.id, { authors: ['Helena Vasconcelos', 'João Ávila'] });
+    await seedWork({ title: 'Cartas do Mar', kind: 'book' });
+
+    const router = await renderApp('/');
+    expect(await screen.findByText('2 obras')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Biblioteca' })).toBeInTheDocument();
+    expect(screen.getByText('Helena Vasconcelos, João Ávila')).toBeInTheDocument();
+
+    for (const term of ['avila', 'HELENA', 'silencio']) {
+      await act(async () => {
+        await router.navigate(`/?q=${term}`);
+      });
+      expect(screen.getByText('1 obra')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Arquitetura do Silêncio' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Cartas do Mar' })).not.toBeInTheDocument();
+    }
+  });
+
+  it('shows the file details of a series, starting on the current file, and returns the focus', async () => {
+    const series = await seedWork({
+      title: 'Crônicas da Neblina',
+      fileLabels: ['Cap. 1', 'Cap. 2', 'Cap. 3'],
+    });
+    await progressRepo.markRead([series.files[0]!.id]);
+
+    await renderApp('/');
+    const menuButton = await screen.findByRole('button', {
+      name: 'Mais opções de Crônicas da Neblina',
+    });
+    fireEvent.click(menuButton);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Detalhes do arquivo' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Detalhes do arquivo' });
+    expect(within(dialog).getAllByRole('tab')).toHaveLength(3);
+    expect(within(dialog).getByRole('tab', { name: 'Cap. 2', selected: true })).toBeInTheDocument();
+    expect(within(dialog).getByText(series.files[1]!.fileName)).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(menuButton).toHaveFocus();
+  });
+
+  it('keeps a category called "Documentos" beside the fixed pill: opens, links and reorders', async () => {
+    const pdf = await seedWork({ title: 'Manual de Campo', kind: 'document' });
+    const mine = await seedWork({ title: 'Obra Guardada', kind: 'comic' });
+    // Saved before "Documentos" was a fixed name: the repository refuses to create it today.
+    const old = categorySchema.parse({
+      id: newId(),
+      ownerId: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      deletedAt: null,
+      name: 'Documentos',
+      sortIndex: 0,
+    });
+    await db.categories.add(old);
+    const other = await categoryRepo.create('Favoritos');
+    await workCategoryRepo.setCategoriesForWork(mine.work.id, [old.id]);
+
+    const router = await renderApp('/');
+    const pills = await screen.findAllByRole('tab', { name: 'Documentos' });
+    expect(pills).toHaveLength(2);
+    const [fixed, category] = pills as [HTMLElement, HTMLElement];
+
+    fireEvent.click(category);
+    expect(router.state.location.search).toBe(`?aba=${old.id}`);
+    expect(screen.getByRole('link', { name: 'Obra Guardada' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: pdf.work.title })).not.toBeInTheDocument();
+
+    fireEvent.click(fixed);
+    expect(router.state.location.search).toBe('?aba=document');
+    expect(screen.getByRole('link', { name: pdf.work.title })).toBeInTheDocument();
+
+    await act(async () => {
+      await router.navigate(`/?aba=${old.id}`);
+    });
+    expect(category).toHaveAttribute('aria-selected', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Editar categorias' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Mover para baixo' })[0]!);
+    await waitFor(async () => {
+      expect((await categoryRepo.listOrdered()).map((row) => row.id)).toEqual([other.id, old.id]);
+    });
+  });
+
+  it('shows the hint only on an empty category', async () => {
+    await seedWork({ title: 'Obra Solta', kind: 'book' });
+    const empty = await categoryRepo.create('Favoritos');
+
+    const router = await renderApp(`/?aba=${empty.id}`);
+    expect(await screen.findByText('Nada em Favoritos')).toBeInTheDocument();
+    expect(screen.getByText('Adicione obras pelo menu de cada capa.')).toBeInTheDocument();
+    expect(screen.getByText('0 obras')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver todas as obras' }));
+    expect(router.state.location.search).toBe('');
+    expect(screen.getByRole('link', { name: 'Obra Solta' })).toBeInTheDocument();
+  });
+
+  it('keeps year and progress on the compact card', async () => {
+    const single = await seedWork({ title: 'Livro Único', kind: 'book', year: 2021 });
+    await progressRepo.recordReadingSession({
+      workFileId: single.files[0]!.id,
+      locator: { type: 'epub', cfi: 'epubcfi(/6/2)', fraction: 0.4 },
+      fraction: 0.4,
+      reachedEnd: false,
+    });
+    await appSettingsRepo.update({ gridDensity: 'compact', showContinueReading: false });
+
+    await renderApp('/');
+    const card = (await screen.findByRole('link', { name: 'Livro Único' })).closest('article')!;
+    expect(within(card).getByText('2021')).toBeInTheDocument();
+    expect(
+      within(card).getByRole('progressbar', { name: 'Progresso de Livro Único' }),
+    ).toHaveAttribute('aria-valuenow', '40');
+  });
+
+  it('puts sort and density in one sheet on a phone, with the menu as a sheet too', async () => {
+    // Only the sheet query matches: a phone.
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === SHEET_QUERY,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    const { work } = await seedWork({ title: 'Obra de Bolso', kind: 'comic' });
+    await workRepo.update(work.id, { authors: ['Lucas Andrade'] });
+
+    await renderApp('/');
+    fireEvent.click(await screen.findByRole('button', { name: 'Ordem e exibição' }));
+
+    const options = screen.getByRole('dialog', { name: 'Ordem e exibição' });
+    expect(within(options).getByLabelText('Ordenar')).toBeInTheDocument();
+    fireEvent.click(within(options).getByRole('button', { name: 'Lista' }));
+    await waitFor(async () => expect((await appSettingsRepo.get())?.gridDensity).toBe('list'));
+    fireEvent.click(within(options).getByRole('button', { name: 'Fechar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Mais opções de Obra de Bolso' }));
+    const sheet = screen.getByRole('dialog', { name: 'Obra de Bolso' });
+    expect(within(sheet).getByText('Lucas Andrade')).toBeInTheDocument();
+    for (const name of [
+      'Marcar como lida',
+      'Categorias',
+      'Detalhes do arquivo',
+      'Remover da biblioteca',
+    ]) {
+      expect(within(sheet).getByRole('button', { name })).toBeInTheDocument();
+    }
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Remover da biblioteca' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Remover Obra de Bolso?' }),
+    ).toBeInTheDocument();
   });
 });

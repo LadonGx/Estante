@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 // Imported dynamically after the assignment: `Intl.DateTimeFormat` captures the default zone when
 // created, and a static import would evaluate `./dates` before `process.env.TZ` is set.
-const { formatDayHeading, formatRelativeTime, groupByLocalDay, localDayKey } =
+const { formatDayHeading, formatImportedTime, formatRelativeTime, groupByLocalDay, localDayKey } =
   await import('./dates');
 
 describe('dates time zone sanity', () => {
@@ -48,95 +48,109 @@ describe('formatDayHeading', () => {
   it('returns Ontem for the previous local calendar day, down to midnight', () => {
     expect(formatDayHeading('2026-12-17T03:00:00Z', now)).toBe('Ontem'); // 00:00 Dec 17 local
     // 23:59:59 on Dec 16 local is two calendar days before: a date, not Ontem.
-    expect(formatDayHeading('2026-12-17T02:59:59Z', now)).toBe('16 de dez.');
+    expect(formatDayHeading('2026-12-17T02:59:59Z', now)).toBe('16 de dezembro');
   });
 
-  it('formats an older day of the same year without the year', () => {
+  it('formats an older day of the same year with the full month and no year', () => {
     const laterInDecember = new Date('2026-12-25T15:00:00Z');
-    expect(formatDayHeading('2026-12-18T15:00:00Z', laterInDecember)).toBe('18 de dez.');
+    expect(formatDayHeading('2026-12-18T15:00:00Z', laterInDecember)).toBe('18 de dezembro');
   });
 
   it('formats a day of another year with the year', () => {
-    expect(formatDayHeading('2025-12-18T15:00:00Z', now)).toBe('18 de dez. de 2025');
+    expect(formatDayHeading('2025-12-18T15:00:00Z', now)).toBe('18 de dezembro de 2025');
   });
 
   it('returns Ontem for Dec 31 when now is Jan 1 of the next year', () => {
     const newYear = new Date('2027-01-01T15:00:00Z'); // 12:00 on Jan 1, 2027 local
     expect(formatDayHeading('2026-12-31T15:00:00Z', newYear)).toBe('Ontem');
   });
+
+  it('stays on the local day one second before midnight', () => {
+    const newYear = new Date('2027-01-01T03:00:00Z'); // 00:00 on Jan 1, 2027 local
+    // 23:59:59 on Dec 31 local, still Ontem.
+    expect(formatDayHeading('2027-01-01T02:59:59Z', newYear)).toBe('Ontem');
+  });
 });
 
 describe('formatRelativeTime', () => {
   const now = new Date('2026-12-18T15:00:00Z'); // 12:00 on Dec 18, 2026 local
 
-  it('returns agora below one minute, including future timestamps', () => {
-    expect(formatRelativeTime('2026-12-18T14:59:01Z', now)).toBe('agora'); // 59 s
-    expect(formatRelativeTime('2026-12-18T15:00:00Z', now)).toBe('agora'); // same instant
-    expect(formatRelativeTime('2026-12-18T15:00:01Z', now)).toBe('agora'); // 1 s in the future
-    expect(formatRelativeTime('2026-12-19T15:00:00Z', now)).toBe('agora'); // 1 day in the future
+  it('returns Agora below one minute, including future timestamps', () => {
+    expect(formatRelativeTime('2026-12-18T14:59:01Z', now)).toBe('Agora'); // 59 s
+    expect(formatRelativeTime('2026-12-18T15:00:00Z', now)).toBe('Agora'); // same instant
+    expect(formatRelativeTime('2026-12-18T15:00:01Z', now)).toBe('Agora'); // 1 s in the future
+    expect(formatRelativeTime('2026-12-19T15:00:00Z', now)).toBe('Agora'); // 1 day in the future
   });
 
   it('counts minutes below one hour, floored', () => {
-    expect(formatRelativeTime('2026-12-18T14:59:00Z', now)).toBe('há 1 min'); // exactly 1 min
-    expect(formatRelativeTime('2026-12-18T14:00:01Z', now)).toBe('há 59 min'); // 59 min 59 s
-    expect(formatRelativeTime('2026-12-18T14:01:00Z', now)).toBe('há 59 min'); // exactly 59 min
+    expect(formatRelativeTime('2026-12-18T14:59:00Z', now)).toBe('Há 1 min'); // exactly 1 min
+    expect(formatRelativeTime('2026-12-18T14:00:01Z', now)).toBe('Há 59 min'); // 59 min 59 s
+    expect(formatRelativeTime('2026-12-18T14:01:00Z', now)).toBe('Há 59 min'); // exactly 59 min
   });
 
   it('counts hours from one hour up on the same local day, floored', () => {
-    expect(formatRelativeTime('2026-12-18T14:00:00Z', now)).toBe('há 1 h'); // exactly 60 min
-    expect(formatRelativeTime('2026-12-18T12:30:00Z', now)).toBe('há 2 h'); // 2 h 30 min
+    expect(formatRelativeTime('2026-12-18T14:00:00Z', now)).toBe('Há 1 hora'); // exactly 60 min
+    expect(formatRelativeTime('2026-12-18T12:30:00Z', now)).toBe('Há 2 horas'); // 2 h 30 min
   });
 
-  it('shows 23 h for a read at the start of the same local day', () => {
+  it('shows 23 hours for a read at the start of the same local day', () => {
     const lateEvening = new Date('2026-12-19T02:59:00Z'); // 23:59 on Dec 18 local
-    expect(formatRelativeTime('2026-12-18T03:00:00Z', lateEvening)).toBe('há 23 h'); // 23 h 59 min
+    expect(formatRelativeTime('2026-12-18T03:00:00Z', lateEvening)).toBe('Há 23 horas'); // 23 h 59 min
   });
 
-  it('returns ontem for the previous local day, even minutes or seconds after midnight', () => {
+  it('uses local HH:mm for the previous local day, even minutes after midnight', () => {
     const justAfterMidnight = new Date('2026-12-19T03:02:00Z'); // 00:02 on Dec 19 local
-    expect(formatRelativeTime('2026-12-19T02:57:00Z', justAfterMidnight)).toBe('ontem'); // 5 min
+    expect(formatRelativeTime('2026-12-19T02:57:00Z', justAfterMidnight)).toBe('23:57');
 
     const midnight = new Date('2026-12-19T03:00:00Z'); // 00:00 on Dec 19 local
-    expect(formatRelativeTime('2026-12-19T02:59:30Z', midnight)).toBe('ontem'); // 30 s
+    expect(formatRelativeTime('2026-12-19T02:59:30Z', midnight)).toBe('23:59');
   });
 
-  it('returns ontem for the previous day even when more than 24 h passed', () => {
+  it('uses local HH:mm for the previous day even when more than 24 h passed', () => {
     const nextNoon = new Date('2026-12-19T15:00:00Z'); // 12:00 on Dec 19 local
     // 00:00 on Dec 18 local: 36 h elapsed, but only one calendar day back.
-    expect(formatRelativeTime('2026-12-18T03:00:00Z', nextNoon)).toBe('ontem');
+    expect(formatRelativeTime('2026-12-18T03:00:00Z', nextNoon)).toBe('00:00');
   });
 
-  it('counts calendar days from 2 up to 6, regardless of elapsed hours', () => {
-    expect(formatRelativeTime('2026-12-16T15:00:00Z', now)).toBe('há 2 dias');
-    expect(formatRelativeTime('2026-12-12T15:00:00Z', now)).toBe('há 6 dias');
+  it('uses local HH:mm for older days, including single-digit hours', () => {
+    expect(formatRelativeTime('2026-12-16T15:00:00Z', now)).toBe('12:00');
+    expect(formatRelativeTime('2026-12-12T14:05:00Z', now)).toBe('11:05');
 
     const earlyMorning = new Date('2026-12-18T04:00:00Z'); // 01:00 on Dec 18 local
-    // 23:00 on Dec 12 local: 26 h elapsed, but 6 calendar days.
-    expect(formatRelativeTime('2026-12-13T02:00:00Z', earlyMorning)).toBe('há 6 dias');
+    // 23:00 on Dec 12 local: 26 h elapsed, but a different local day.
+    expect(formatRelativeTime('2026-12-13T02:00:00Z', earlyMorning)).toBe('23:00');
   });
 
-  it('switches to the short date from 7 calendar days on', () => {
-    expect(formatRelativeTime('2026-12-11T15:00:00Z', now)).toBe('11 de dez.');
-
-    const midnight = new Date('2026-12-18T03:00:00Z'); // 00:00 on Dec 18 local
-    // 00:00 on Dec 11 local is 7 days before; one second earlier is 8 days.
-    expect(formatRelativeTime('2026-12-11T03:00:00Z', midnight)).toBe('11 de dez.');
-    expect(formatRelativeTime('2026-12-11T02:59:59Z', midnight)).toBe('10 de dez.');
-  });
-
-  it('includes the year in the short date only when it differs from now', () => {
+  it('uses local HH:mm across the year boundary', () => {
     const newYear = new Date('2027-01-01T15:00:00Z'); // 12:00 on Jan 1, 2027 local
-    expect(formatRelativeTime('2026-12-18T15:00:00Z', newYear)).toBe('18 de dez. de 2026');
+    expect(formatRelativeTime('2026-12-18T15:00:00Z', newYear)).toBe('12:00');
   });
 
-  it('returns ontem across the year boundary', () => {
+  it('uses local HH:mm for a read just before New Year after midnight', () => {
     const justAfterNewYear = new Date('2027-01-01T03:05:00Z'); // 00:05 on Jan 1, 2027 local
-    expect(formatRelativeTime('2027-01-01T02:55:00Z', justAfterNewYear)).toBe('ontem'); // 23:55 Dec 31
+    expect(formatRelativeTime('2027-01-01T02:55:00Z', justAfterNewYear)).toBe('23:55'); // 23:55 Dec 31
   });
 
-  it('counts days across the year boundary', () => {
+  it('uses local HH:mm for a read two days before New Year', () => {
     const newYear = new Date('2027-01-01T15:00:00Z'); // 12:00 on Jan 1, 2027 local
-    expect(formatRelativeTime('2026-12-30T15:00:00Z', newYear)).toBe('há 2 dias');
+    expect(formatRelativeTime('2026-12-30T15:00:00Z', newYear)).toBe('12:00');
+  });
+});
+
+describe('formatImportedTime', () => {
+  const now = new Date('2026-12-18T15:00:00Z'); // 12:00 on Dec 18, 2026 local
+
+  it('prefixes Importado on relative times of the same local day', () => {
+    expect(formatImportedTime('2026-12-18T14:59:01Z', now)).toBe('Importado agora');
+    expect(formatImportedTime('2026-12-18T14:30:00Z', now)).toBe('Importado há 30 min');
+    expect(formatImportedTime('2026-12-18T13:00:00Z', now)).toBe('Importado há 2 horas');
+  });
+
+  it('uses local HH:mm on other days, without the Importado prefix', () => {
+    const justAfterMidnight = new Date('2026-12-19T03:02:00Z'); // 00:02 on Dec 19 local
+    expect(formatImportedTime('2026-12-19T02:57:00Z', justAfterMidnight)).toBe('23:57');
+    expect(formatImportedTime('2026-12-16T15:00:00Z', now)).toBe('12:00');
+    expect(formatImportedTime('2025-12-18T15:00:00Z', now)).toBe('12:00');
   });
 });
 

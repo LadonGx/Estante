@@ -6,11 +6,19 @@ export interface EmptyStateProps {
   description?: string;
   action?: ReactNode;
   icon?: ReactNode;
+  /** `page` is the large form of the library, new and history pages. */
+  variant?: 'default' | 'page';
 }
 
-export function EmptyState({ title, description, action, icon }: EmptyStateProps): ReactElement {
+export function EmptyState({
+  title,
+  description,
+  action,
+  icon,
+  variant = 'default',
+}: EmptyStateProps): ReactElement {
   return (
-    <div className={styles.container}>
+    <div className={variant === 'page' ? `${styles.container} ${styles.page}` : styles.container}>
       {icon !== undefined && (
         <div className={styles.icon} aria-hidden="true">
           {icon}

@@ -1,8 +1,12 @@
 import type { ReactElement } from 'react';
-import { Link } from 'react-router';
-import { workPath } from '../../app/routes';
-import { formatRelativeTime } from '../activity/dates';
+import { Link, useNavigate } from 'react-router';
+import { readerPath, workPath } from '../../app/routes';
+import { NEW_LABELS } from '../../constants/labels';
+import { IconBook, IconInfo, type MenuItem } from '../../ui';
+import { formatImportedTime, formatRelativeTime } from '../activity/dates';
+import { ActivityRowMenu } from '../activity/work-menu';
 import { WorkCover } from '../covers/work-cover';
+import { IconPlay } from '../library/library-icons';
 import type { NewEntry } from './new-entries';
 import styles from '../activity/activity-list.module.css';
 
@@ -10,16 +14,61 @@ export interface NewRowProps {
   entry: NewEntry;
   /** False when the work has a single file in the snapshot and its label equals the work title. */
   showFileLabel: boolean;
+  /** True for the first file ever imported to the work. */
+  isNewWork: boolean;
   now: Date;
+  onOpenDetails: (entry: NewEntry) => void;
 }
 
-/** One recently imported file of `/novos`: the whole row is a link to the work details. */
-export function NewRow({ entry, showFileLabel, now }: NewRowProps): ReactElement {
+function capitalize(text: string): string {
+  return text.charAt(0).toLocaleUpperCase('pt-BR') + text.slice(1);
+}
+
+/** One recently imported file of `/novos`: row opens the work, play opens the file, ⋮ has actions. */
+export function NewRow({
+  entry,
+  showFileLabel,
+  isNewWork,
+  now,
+  onOpenDetails,
+}: NewRowProps): ReactElement {
   const { file, work } = entry;
+  const navigate = useNavigate();
+
+  const label = showFileLabel ? file.label : null;
+  const fileTitle = file.title !== null && file.title.trim() !== '' ? file.title : null;
+  const includeFileTitle =
+    fileTitle !== null && fileTitle !== file.label && fileTitle !== work.title;
+  const base = [label, includeFileTitle ? fileTitle : null]
+    .filter((part): part is string => part !== null)
+    .join(', ');
+
+  const newWorkUpper = capitalize(NEW_LABELS.newWork);
+  const desktopSuffix = isNewWork ? (base === '' ? newWorkUpper : `, ${NEW_LABELS.newWork}`) : '';
+  const importedTime = formatImportedTime(file.importedAt, now);
+  const mobileTime = isNewWork ? `${newWorkUpper} · ${importedTime}` : importedTime;
+  const desktopTime = formatRelativeTime(file.importedAt, now);
+
+  const items: MenuItem[] = [
+    {
+      id: 'open',
+      label: NEW_LABELS.openWork,
+      icon: <IconBook size={18} />,
+      onSelect: () => {
+        void navigate(workPath(work.id));
+      },
+    },
+    {
+      id: 'details',
+      label: NEW_LABELS.fileDetails,
+      icon: <IconInfo size={18} />,
+      onSelect: () => onOpenDetails(entry),
+    },
+  ];
 
   return (
     <li className={styles.row}>
-      <Link to={workPath(work.id)} className={styles.link}>
+      <Link to={workPath(work.id)} className={styles.link} aria-label={work.title}>
         <span className={styles.coverSlot}>
           <WorkCover
             coverKey={file.coverKey ?? work.coverKey}
@@ -30,12 +79,35 @@ export function NewRow({ entry, showFileLabel, now }: NewRowProps): ReactElement
         </span>
         <span className={styles.text}>
           <span className={styles.workTitle}>{work.title}</span>
-          {showFileLabel ? <span className={styles.fileLabel}>{file.label}</span> : null}
-        </span>
-        <span className={styles.meta}>
-          <span className={styles.time}>{formatRelativeTime(file.importedAt, now)}</span>
+          {base !== '' || isNewWork ? (
+            <span
+              className={
+                base === '' ? `${styles.detail} ${styles.detailDesktopOnly}` : styles.detail
+              }
+            >
+              {base}
+              {desktopSuffix !== '' ? (
+                <span className={styles.desktopNew}>{desktopSuffix}</span>
+              ) : null}
+            </span>
+          ) : null}
+          <span className={styles.mobileTime}>{mobileTime}</span>
         </span>
       </Link>
+
+      <span className={styles.desktopTime}>{desktopTime}</span>
+
+      <Link
+        to={readerPath(file.id)}
+        className={styles.playLink}
+        aria-label={NEW_LABELS.play(work.title, file.label)}
+      >
+        <IconPlay size={16} />
+      </Link>
+
+      <span className={styles.menuSlot}>
+        <ActivityRowMenu work={work} coverKey={file.coverKey ?? work.coverKey} items={items} />
+      </span>
     </li>
   );
 }

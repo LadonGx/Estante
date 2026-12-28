@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useSearchParams } from 'react-router';
-import { CONFIRM_LABELS, NAV_LABELS, WORK_MENU_LABELS } from '../../constants/labels';
+import { fileCountUnit, type WorkFile } from '@estante/shared';
+import { LIBRARY_LABELS, NAV_LABELS, REMOVE_WORK_LABELS } from '../../constants/labels';
 import { useAppSettings, useLibrarySnapshot } from '../../data/repos';
 import { Button, Dialog, useDelayedLoading, useToast } from '../../ui';
 import { ManageCategoriesDialog } from '../categories/manage-categories-dialog';
 import { WorkCategoriesDialog } from '../categories/work-categories-dialog';
+import { formatSize } from '../work/format-size';
+import { TechnicalDetailsDialog } from '../work/technical-details-dialog';
 import { saveGridDensity, saveLibrarySort } from '../settings/settings-feedback';
 import { ContinueReadingStrip } from './continue-reading-strip';
 import { deleteWorkWithFeedback, toggleWorkRead } from './library-feedback';
 import { LibraryEmpty } from './library-empty';
 import { LibraryGrid } from './library-grid';
 import { LibrarySkeleton } from './library-skeleton';
-import { LibraryTabs, libraryTabToId } from './library-tabs';
+import { LibraryTabs, libraryTabName, libraryTabToId } from './library-tabs';
 import { LibraryToolbar, type GridDensity } from './library-toolbar';
 import {
   buildLibraryEntries,
@@ -28,9 +31,17 @@ import styles from './library-page.module.css';
 interface DeleteTarget {
   id: string;
   title: string;
+  /** The files when asked: what is shown if the work leaves the snapshot under the dialog. */
+  files: readonly WorkFile[];
+}
+
+interface DetailsTarget {
+  workId: string;
+  fileId: string;
 }
 
 const EMPTY_CATEGORIES: never[] = [];
+const NO_FILES: readonly WorkFile[] = [];
 
 export function LibraryPage(): ReactElement {
   const snapshot = useLibrarySnapshot();
@@ -40,6 +51,7 @@ export function LibraryPage(): ReactElement {
 
   const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
   const [categoriesWorkId, setCategoriesWorkId] = useState<string | null>(null);
+  const [detailsTarget, setDetailsTarget] = useState<DetailsTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -69,15 +81,15 @@ export function LibraryPage(): ReactElement {
   const categories = snapshot?.categories ?? EMPTY_CATEGORIES;
   const entries = useMemo(() => (snapshot ? buildLibraryEntries(snapshot) : []), [snapshot]);
 
-  const fileIdsByWorkId = useMemo(() => {
-    const map = new Map<string, string[]>();
+  const filesByWorkId = useMemo(() => {
+    const map = new Map<string, WorkFile[]>();
     if (!snapshot) return map;
     for (const file of snapshot.files) {
       const list = map.get(file.workId);
       if (list) {
-        list.push(file.id);
+        list.push(file);
       } else {
-        map.set(file.workId, [file.id]);
+        map.set(file.workId, [file]);
       }
     }
     return map;
@@ -151,6 +163,8 @@ export function LibraryPage(): ReactElement {
     );
   }, [setSearchParams]);
 
+  const handleShowAll = useCallback(() => handleSelectTab('all'), [handleSelectTab]);
+
   const hasWorks = entries.length > 0;
   const hasSearch = search.trim() !== '';
   const hasContinueWithoutSearch =
@@ -185,7 +199,9 @@ export function LibraryPage(): ReactElement {
 
   const handleToggleRead = useCallback(
     (entry: LibraryEntry, markAsRead: boolean) => {
-      const fileIds = fileIdsByWorkId.get(entry.work.id) ?? [entry.current.file.id];
+      const fileIds = (filesByWorkId.get(entry.work.id) ?? [entry.current.file]).map(
+        (file) => file.id,
+      );
       toggleWorkRead({
         workId: entry.work.id,
         title: entry.work.title,
@@ -194,12 +210,23 @@ export function LibraryPage(): ReactElement {
         toast,
       });
     },
-    [fileIdsByWorkId, toast],
+    [filesByWorkId, toast],
   );
 
-  const handleRequestDelete = useCallback((entry: LibraryEntry) => {
-    setDeleteTarget({ id: entry.work.id, title: entry.work.title });
+  const handleShowDetails = useCallback((entry: LibraryEntry) => {
+    setDetailsTarget({ workId: entry.work.id, fileId: entry.current.file.id });
   }, []);
+
+  const handleRequestDelete = useCallback(
+    (entry: LibraryEntry) => {
+      setDeleteTarget({
+        id: entry.work.id,
+        title: entry.work.title,
+        files: filesByWorkId.get(entry.work.id) ?? [entry.current.file],
+      });
+    },
+    [filesByWorkId],
+  );
 
   const handleConfirmDelete = useCallback(() => {
     if (!deleteTarget || isDeleting) return;
@@ -247,25 +274,42 @@ export function LibraryPage(): ReactElement {
 
   const showStrip = hasContinueWithoutSearch && !hasSearch;
   const activeTabId = libraryTabToId(activeTab);
+  const detailsFiles = detailsTarget
+    ? (filesByWorkId.get(detailsTarget.workId) ?? NO_FILES)
+    : NO_FILES;
+  const deleteFiles = deleteTarget
+    ? (filesByWorkId.get(deleteTarget.id) ?? deleteTarget.files)
+    : NO_FILES;
 
   return (
     <section className={styles.page}>
-      <h1 className="visually-hidden">{NAV_LABELS.library}</h1>
-
       {!hasWorks ? (
-        <LibraryEmpty variant="empty-library" />
+        <>
+          <h1 className="visually-hidden">{NAV_LABELS.library}</h1>
+          <LibraryEmpty
+            variant="empty-library"
+            savedComicKind={settings?.defaultComicKind ?? 'comic'}
+          />
+        </>
       ) : (
         <>
           {showStrip ? <ContinueReadingStrip entries={continueReadingEntries} /> : null}
 
-          <div className={styles.controls}>
-            <LibraryTabs
-              categories={categories}
-              activeTab={activeTab}
-              onSelectTab={handleSelectTab}
-              onManageCategories={() => setManageCategoriesOpen(true)}
-              idPrefix="library"
-            />
+          <LibraryTabs
+            categories={categories}
+            activeTab={activeTab}
+            onSelectTab={handleSelectTab}
+            onManageCategories={() => setManageCategoriesOpen(true)}
+            idPrefix="library"
+          />
+
+          <div className={styles.header}>
+            <div className={styles.titleGroup}>
+              <h1 className={styles.title}>{NAV_LABELS.library}</h1>
+              <span className={styles.count}>
+                {LIBRARY_LABELS.workCount(visibleEntries.length)}
+              </span>
+            </div>
             <LibraryToolbar
               density={density}
               onDensityChange={handleDensityChange}
@@ -279,20 +323,28 @@ export function LibraryPage(): ReactElement {
             role="tabpanel"
             aria-labelledby={`library-tab-${activeTabId}`}
           >
-            {visibleEntries.length === 0 ? (
-              <LibraryEmpty
-                variant="no-results"
-                hasSearch={hasSearch}
-                onClearSearch={handleClearSearch}
-              />
-            ) : (
+            {visibleEntries.length > 0 ? (
               <LibraryGrid
                 entries={visibleEntries}
                 density={density}
                 scrollMarginKey={`${showStrip ? 1 : 0}:${categories.length}`}
                 onOpenCategories={handleOpenCategories}
                 onToggleRead={handleToggleRead}
+                onShowDetails={handleShowDetails}
                 onRequestDelete={handleRequestDelete}
+              />
+            ) : hasSearch ? (
+              <LibraryEmpty
+                variant="no-results"
+                term={search.trim()}
+                onClearSearch={handleClearSearch}
+              />
+            ) : (
+              <LibraryEmpty
+                variant="empty-tab"
+                name={libraryTabName(activeTab, categories)}
+                isCategory={activeTab.type === 'category'}
+                onShowAll={handleShowAll}
               />
             )}
           </div>
@@ -314,14 +366,20 @@ export function LibraryPage(): ReactElement {
         selectedIds={categoriesEntry?.categoryIds ?? []}
       />
 
+      <TechnicalDetailsDialog
+        files={detailsFiles}
+        initialFileId={detailsTarget?.fileId}
+        onClose={() => setDetailsTarget(null)}
+      />
+
       <Dialog
         open={deleteTarget !== null}
         onClose={handleCloseDelete}
-        title={WORK_MENU_LABELS.delete}
+        title={deleteTarget ? REMOVE_WORK_LABELS.title(deleteTarget.title) : ''}
         footer={
           <>
-            <Button variant="secondary" onClick={handleCloseDelete} disabled={isDeleting}>
-              {CONFIRM_LABELS.cancel}
+            <Button variant="ghost" onClick={handleCloseDelete} disabled={isDeleting}>
+              {REMOVE_WORK_LABELS.cancel}
             </Button>
             <Button
               variant="primary"
@@ -329,13 +387,19 @@ export function LibraryPage(): ReactElement {
               onClick={handleConfirmDelete}
               busy={isDeleting}
             >
-              {CONFIRM_LABELS.confirm}
+              {REMOVE_WORK_LABELS.confirm}
             </Button>
           </>
         }
       >
         <p className={styles.confirmMessage}>
-          {deleteTarget ? CONFIRM_LABELS.deleteWork(deleteTarget.title) : ''}
+          {deleteTarget
+            ? REMOVE_WORK_LABELS.description(
+                fileCountUnit(deleteFiles),
+                deleteFiles.length,
+                formatSize(deleteFiles.reduce((total, file) => total + file.sizeBytes, 0)),
+              )
+            : ''}
         </p>
       </Dialog>
     </section>

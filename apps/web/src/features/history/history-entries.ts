@@ -12,6 +12,8 @@ export interface HistoryEntry {
   /** The file actually read last: what the row shows. */
   lastFile: WorkFile;
   lastProgress: Progress;
+  /** Active files of the work in the snapshot. */
+  fileCount: number;
   /** The file the row opens. */
   destination: WorkFile;
   /** Second line of the row: where it goes when that is not the last file. */
@@ -78,6 +80,7 @@ export function buildHistoryEntries(snapshot: HistorySnapshot): HistoryEntry[] {
         work,
         lastFile: last.file,
         lastProgress: last.progress,
+        fileCount: files.length,
         destination: last.file,
         destinationNote: null,
       });
@@ -92,6 +95,7 @@ export function buildHistoryEntries(snapshot: HistorySnapshot): HistoryEntry[] {
       work,
       lastFile: last.file,
       lastProgress: last.progress,
+      fileCount: files.length,
       destination: resolved.file,
       destinationNote,
     });

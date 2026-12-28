@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useNavigate } from 'react-router';
 import type { Work, WorkFile } from '@estante/shared';
@@ -9,6 +9,7 @@ import { Button, EmptyState, IconSparkle, SkeletonScreen, useDelayedLoading } fr
 import { ActivityList } from '../activity/activity-list';
 import { ActivitySkeleton } from '../activity/activity-skeleton';
 import { useNow } from '../activity/use-now';
+import { TechnicalDetailsDialog } from '../work/technical-details-dialog';
 import { buildNewEntries, type NewEntry } from './new-entries';
 import { NewRow } from './new-row';
 import styles from '../activity/activity-list.module.css';
@@ -38,6 +39,7 @@ export function NewPage(): ReactElement {
   const snapshot = useNewFilesSnapshot();
   const now = useNow();
   const navigate = useNavigate();
+  const [detailsEntry, setDetailsEntry] = useState<NewEntry | null>(null);
 
   const entries = useMemo(() => (snapshot ? buildNewEntries(snapshot) : null), [snapshot]);
   const isLoading = snapshot === undefined || entries === null;
@@ -52,11 +54,21 @@ export function NewPage(): ReactElement {
     return counts;
   }, [snapshot]);
 
+  const handleOpenDetails = useCallback((entry: NewEntry): void => {
+    setDetailsEntry(entry);
+  }, []);
+
+  const handleCloseDetails = useCallback((): void => {
+    setDetailsEntry(null);
+  }, []);
+
   if (isLoading || showSkeleton) {
     if (showSkeleton) {
       return (
         <SkeletonScreen label={LOADING_LABELS.new} className={styles.page}>
-          <h1 className={styles.title}>{NAV_LABELS.new}</h1>
+          <header className={styles.header}>
+            <h1 className={styles.title}>{NAV_LABELS.new}</h1>
+          </header>
           <ActivitySkeleton />
         </SkeletonScreen>
       );
@@ -64,27 +76,30 @@ export function NewPage(): ReactElement {
 
     return (
       <section className={styles.page} aria-busy="true">
-        <h1 className={styles.title}>{NAV_LABELS.new}</h1>
+        <header className={styles.header}>
+          <h1 className={styles.title}>{NAV_LABELS.new}</h1>
+        </header>
       </section>
     );
   }
 
   return (
     <section className={styles.page}>
-      <h1 className={styles.title}>{NAV_LABELS.new}</h1>
+      <header className={styles.header}>
+        <h1 className={styles.title}>{NAV_LABELS.new}</h1>
+      </header>
 
       {entries.length === 0 ? (
-        <div className={styles.emptyWrapper}>
-          <EmptyState
-            icon={<IconSparkle size={28} />}
-            title={NEW_LABELS.empty}
-            action={
-              <Button variant="primary" onClick={() => void navigate(ROUTES.import)}>
-                {NEW_LABELS.importFiles}
-              </Button>
-            }
-          />
-        </div>
+        <EmptyState
+          variant="page"
+          icon={<IconSparkle size={28} />}
+          title={NEW_LABELS.empty}
+          action={
+            <Button variant="primary" onClick={() => void navigate(ROUTES.import)}>
+              {NEW_LABELS.importFiles}
+            </Button>
+          }
+        />
       ) : (
         <>
           <ActivityList
@@ -96,7 +111,9 @@ export function NewPage(): ReactElement {
               <NewRow
                 entry={entry}
                 showFileLabel={shouldShowFileLabel(entry.file, entry.work, fileCountByWorkId)}
+                isNewWork={snapshot.firstFileIds.has(entry.file.id)}
                 now={now}
+                onOpenDetails={handleOpenDetails}
               />
             )}
           />
@@ -106,6 +123,10 @@ export function NewPage(): ReactElement {
           ) : null}
         </>
       )}
+
+      {detailsEntry !== null ? (
+        <TechnicalDetailsDialog files={[detailsEntry.file]} onClose={handleCloseDetails} />
+      ) : null}
     </section>
   );
 }

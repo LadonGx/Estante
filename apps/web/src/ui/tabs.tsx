@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useCallback, useEffect, useId, useRef } from 'react';
 import type { KeyboardEvent, ReactElement } from 'react';
 import styles from './tabs.module.css';
 
@@ -15,6 +15,9 @@ export interface TabsProps {
   idPrefix?: string;
 }
 
+/** Room left beside the tab brought into view, the same as the padding of the list. */
+const EDGE = 4;
+
 export function Tabs({
   items,
   value,
@@ -24,8 +27,53 @@ export function Tabs({
 }: TabsProps): ReactElement {
   const fallbackPrefix = useId();
   const prefix = idPrefix ?? fallbackPrefix;
+  const listRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const activeIndex = items.findIndex((item) => item.id === value);
+  const activeIndexRef = useRef(activeIndex);
+  const revealedRef = useRef(false);
+
+  /** Scrolls only the list: `scrollIntoView` would move the page too. */
+  const revealSelected = useCallback((smooth: boolean): void => {
+    const list = listRef.current;
+    const tab = tabRefs.current[activeIndexRef.current];
+    if (!list || !tab) return;
+    const listRect = list.getBoundingClientRect();
+    const tabRect = tab.getBoundingClientRect();
+    const before = tabRect.left - (listRect.left + EDGE);
+    const after = tabRect.right - (listRect.right - EDGE);
+    const delta = before < 0 ? before : after > 0 ? after : 0;
+    if (delta === 0) return;
+    const left = list.scrollLeft + delta;
+    if (typeof list.scrollTo === 'function') {
+      list.scrollTo({ left, behavior: smooth ? 'smooth' : 'auto' });
+    } else {
+      list.scrollLeft = left;
+    }
+  }, []);
+
+  useEffect(() => {
+    activeIndexRef.current = activeIndex;
+    const smooth =
+      revealedRef.current &&
+      window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches === true;
+    revealedRef.current = true;
+    revealSelected(smooth);
+  }, [value, activeIndex, items.length, revealSelected]);
+
+  // A list inside a dialog has no size yet when it mounts.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || typeof ResizeObserver !== 'function') return;
+    let width = list.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (list.clientWidth === width) return;
+      width = list.clientWidth;
+      revealSelected(false);
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [revealSelected]);
 
   function focusAndSelect(nextIndex: number): void {
     const nextItem = items[nextIndex];
@@ -64,7 +112,7 @@ export function Tabs({
   }
 
   return (
-    <div className={styles.tablist} role="tablist" aria-label={ariaLabel}>
+    <div ref={listRef} className={styles.tablist} role="tablist" aria-label={ariaLabel}>
       {items.map((item, index) => {
         const isSelected = item.id === value;
         const isTabbable = isSelected || (activeIndex === -1 && index === 0);

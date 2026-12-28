@@ -1,12 +1,14 @@
+/* The height is fixed: `computeGridLayout` adds the gap between rows to it. */
 .row {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 84px;
-  padding: 8px 12px;
-  border-radius: var(--radius-md);
+  height: 96px;
+  padding: 8px 12px 8px 8px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   background-color: var(--surface);
+  overflow: hidden;
 }
 
 .row:hover {
@@ -16,27 +18,32 @@
 .link {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   flex: 1 1 auto;
   min-width: 0;
+  height: 100%;
   color: inherit;
   text-decoration: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
+}
+
+.link:focus-visible {
+  outline-offset: -2px;
 }
 
 .coverSlot {
   flex: none;
-  width: 44px;
+  width: 52px;
 }
 
 .cover {
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
 }
 
 .body {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -44,7 +51,17 @@
 .title {
   color: var(--text);
   font-size: 0.9375rem;
-  font-weight: 600;
+  font-weight: 700;
+  line-height: 1.25rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.author {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -55,14 +72,13 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  height: 1.375rem;
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .fileLabel {
-  font-family: var(--font-ui);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.75rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -70,9 +86,10 @@
 
 .count {
   flex: none;
-  font-family: var(--font-ui);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.75rem;
+}
+
+.year {
+  flex: none;
 }
 
 .progress {
@@ -84,12 +101,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 24px;
-  height: 24px;
-  padding: 0 7px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
   border-radius: var(--radius-pill);
   background-color: var(--fill);
-  color: #ffffff;
+  color: white;
   font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
   font-size: 0.75rem;

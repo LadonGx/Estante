@@ -406,7 +406,7 @@ export function FileList({
       />
 
       <TechnicalDetailsDialog
-        file={dialog?.type === 'technical' ? dialog.file : null}
+        files={dialog?.type === 'technical' ? [dialog.file] : []}
         onClose={closeDialog}
       />
 

@@ -1,70 +1,80 @@
 import { useMemo } from 'react';
 import type { ReactElement } from 'react';
-import { useNavigate } from 'react-router';
-import { workPath } from '../../app/routes';
+import { displayCoverKey } from '@estante/shared';
 import { WORK_MENU_LABELS } from '../../constants/labels';
-import { Menu, type MenuItem } from '../../ui';
-import { IconMoreVertical } from './library-icons';
+import { IconCheck, IconClose, IconInfo, Menu, type MenuItem } from '../../ui';
+import { WorkCover } from '../covers/work-cover';
+import { IconBookmark, IconMoreVertical } from './library-icons';
 import type { LibraryEntry } from './queries';
 
-export interface WorkCardMenuProps {
-  entry: LibraryEntry;
+/** Every callback must be stable: the cards are memoized. */
+export interface WorkActions {
   onOpenCategories: (entry: LibraryEntry) => void;
   onToggleRead: (entry: LibraryEntry, markAsRead: boolean) => void;
+  onShowDetails: (entry: LibraryEntry) => void;
   onRequestDelete: (entry: LibraryEntry) => void;
 }
 
-export function getReadToggleLabel(entry: Pick<LibraryEntry, 'fileCount' | 'unreadCount'>): string {
-  const hasUnread = entry.unreadCount > 0;
-  if (entry.fileCount >= 2) {
-    return hasUnread ? WORK_MENU_LABELS.markAllRead : WORK_MENU_LABELS.markAllUnread;
-  }
-  return hasUnread ? WORK_MENU_LABELS.markRead : WORK_MENU_LABELS.markUnread;
+export interface WorkCardMenuProps extends WorkActions {
+  entry: LibraryEntry;
+}
+
+export function getReadToggleLabel(entry: Pick<LibraryEntry, 'unreadCount'>): string {
+  return entry.unreadCount > 0 ? WORK_MENU_LABELS.markWorkRead : WORK_MENU_LABELS.markWorkUnread;
 }
 
 export function WorkCardMenu({
   entry,
   onOpenCategories,
   onToggleRead,
+  onShowDetails,
   onRequestDelete,
 }: WorkCardMenuProps): ReactElement {
-  const navigate = useNavigate();
-
-  const items = useMemo<MenuItem[]>(() => {
-    const hasUnread = entry.unreadCount > 0;
-    return [
-      {
-        id: 'open',
-        label: WORK_MENU_LABELS.open,
-        onSelect: () => {
-          void navigate(workPath(entry.work.id));
-        },
-      },
-      {
-        id: 'categories',
-        label: WORK_MENU_LABELS.categories,
-        onSelect: () => onOpenCategories(entry),
-      },
+  const items = useMemo<MenuItem[]>(
+    () => [
       {
         id: 'read-toggle',
         label: getReadToggleLabel(entry),
-        onSelect: () => onToggleRead(entry, hasUnread),
+        icon: <IconCheck size={18} />,
+        onSelect: () => onToggleRead(entry, entry.unreadCount > 0),
       },
       {
-        id: 'delete',
-        label: WORK_MENU_LABELS.delete,
+        id: 'categories',
+        label: WORK_MENU_LABELS.workCategories,
+        icon: <IconBookmark size={18} />,
+        onSelect: () => onOpenCategories(entry),
+      },
+      {
+        id: 'details',
+        label: WORK_MENU_LABELS.fileDetails,
+        icon: <IconInfo size={18} />,
+        onSelect: () => onShowDetails(entry),
+      },
+      {
+        id: 'remove',
+        label: WORK_MENU_LABELS.removeWork,
+        icon: <IconClose size={18} />,
         danger: true,
+        separatorBefore: true,
         onSelect: () => onRequestDelete(entry),
       },
-    ];
-  }, [entry, navigate, onOpenCategories, onToggleRead, onRequestDelete]);
+    ],
+    [entry, onOpenCategories, onToggleRead, onShowDetails, onRequestDelete],
+  );
 
+  const { work } = entry;
   return (
     <Menu
-      label={WORK_MENU_LABELS.menu}
+      label={WORK_MENU_LABELS.menuOf(work.title)}
       triggerIcon={<IconMoreVertical size={18} />}
       align="end"
       items={items}
+      sheet={{
+        title: work.title,
+        subtitle: work.authors.join(', '),
+        // Mounted, and its cover read, only while the sheet is open.
+        media: <WorkCover coverKey={displayCoverKey(work)} title={work.title} size="sm" />,
+      }}
     />
   );
 }

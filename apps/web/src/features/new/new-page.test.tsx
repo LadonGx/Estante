@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RouterProvider, createMemoryRouter } from 'react-router';
 import {
@@ -9,8 +9,9 @@ import {
   type WorkKind,
   defaultWorkFields,
 } from '@estante/shared';
-import { ROUTES, workPath } from '../../app/routes';
+import { readerPath, ROUTES, workPath } from '../../app/routes';
 import { mockViewport, renderApp } from '../../app/test-utils';
+import { SHEET_QUERY } from '../../app/use-media-query';
 import { initAppSettings } from '../../data/app-settings-init';
 import { resetDbForTests } from '../../data/db';
 import { setFileStore } from '../../data/file-store';
@@ -53,6 +54,7 @@ function nextHash(): string {
 
 interface SeedFileSpec {
   label: string;
+  title?: string | null;
   format?: FileFormat;
   importedAt: Date;
   sortIndex?: number;
@@ -68,10 +70,17 @@ async function seedWork(
   title: string,
   kind: WorkKind,
   fileSpecs: SeedFileSpec[],
+  options: { authors?: string[] } = {},
 ): Promise<SeededWork> {
   const defaultFormat: FileFormat = kind === 'book' ? 'epub' : kind === 'document' ? 'pdf' : 'cbz';
   const work = await workRepo.create(
-    workInput({ title, sortTitle: toSortTitle(title), kind, coverKey: null }),
+    workInput({
+      title,
+      sortTitle: toSortTitle(title),
+      kind,
+      authors: options.authors ?? [],
+      coverKey: null,
+    }),
   );
 
   const files: WorkFile[] = [];
@@ -90,6 +99,7 @@ async function seedWork(
           sha256: hash,
           storageKey: `files/${work.id}-${i + 1}.${format}`,
           label: spec.label,
+          title: spec.title ?? null,
           number: i + 1,
           sortIndex: spec.sortIndex ?? i + 1,
           pageCount: format === 'epub' ? null : 24,
@@ -107,6 +117,22 @@ function freezeNow(date: Date): void {
   vi.setSystemTime(date);
 }
 
+function mockSheetViewport(): void {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: query === SHEET_QUERY,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  );
+}
+
 function renderNewPage(): ReturnType<typeof createMemoryRouter> {
   const router = createMemoryRouter([{ path: ROUTES.new, element: <NewPage /> }], {
     initialEntries: [ROUTES.new],
@@ -117,6 +143,12 @@ function renderNewPage(): ReturnType<typeof createMemoryRouter> {
     </ToastProvider>,
   );
   return router;
+}
+
+function rowOf(link: HTMLElement): HTMLElement {
+  const row = link.closest('li');
+  if (row === null) throw new Error('Expected a row around the link');
+  return row;
 }
 
 interface NewFixture {
@@ -225,8 +257,103 @@ function buildSnapshot(count: number): NewFilesSnapshot {
     });
   }
 
-  return { files, works };
+  return { files, works, firstFileIds: new Set(files.map((file) => file.id)) };
 }
+
+/** A snapshot at the cap: one work has more than 200 files (its first is off screen), another has one. */
+function buildCappedSnapshotWithHiddenFirst(): NewFilesSnapshot {
+  const base = new Date(2026, 3, 20, 12, 0, 0).getTime();
+  const longWork: Work = {
+    id: 'work-long',
+    ownerId: null,
+    title: 'Série Longa',
+    sortTitle: 'serie longa',
+    seriesKey: null,
+    kind: 'manga',
+    authors: [],
+    description: null,
+    genres: [],
+    year: null,
+    coverKey: null,
+    lastReadAt: null,
+    hiddenFromHistoryAt: null,
+    source: { type: 'local' },
+    ...defaultWorkFields(),
+    createdAt: new Date(base).toISOString(),
+    updatedAt: new Date(base).toISOString(),
+    deletedAt: null,
+  };
+  const singleWork: Work = {
+    ...longWork,
+    id: 'work-single',
+    title: 'Obra Única',
+    sortTitle: 'obra unica',
+  };
+
+  const files: WorkFile[] = [];
+  for (let i = 0; i < ACTIVITY_LIMIT - 1; i += 1) {
+    const iso = new Date(base - i * 1000).toISOString();
+    files.push({
+      id: `file-long-${i}`,
+      ownerId: null,
+      workId: longWork.id,
+      fileName: `serie-${i}.cbz`,
+      format: 'cbz',
+      originalFormat: 'cbz',
+      sizeBytes: 1024,
+      sourceSha256: 'a'.repeat(64),
+      sha256: 'a'.repeat(64),
+      storageKey: `files/long-${i}.cbz`,
+      coverKey: null,
+      label: `Cap. ${i + 1}`,
+      title: null,
+      number: i + 1,
+      volume: null,
+      sortIndex: i + 1,
+      pageCount: 24,
+      importedAt: iso,
+      createdAt: iso,
+      updatedAt: iso,
+      deletedAt: null,
+    });
+  }
+
+  const singleIso = new Date(2026, 3, 20, 17, 30).toISOString();
+  const singleFile: WorkFile = {
+    id: 'file-single',
+    ownerId: null,
+    workId: singleWork.id,
+    fileName: 'unica.cbz',
+    format: 'cbz',
+    originalFormat: 'cbz',
+    sizeBytes: 1024,
+    sourceSha256: 'b'.repeat(64),
+    sha256: 'b'.repeat(64),
+    storageKey: 'files/unica.cbz',
+    coverKey: null,
+    label: 'Parte 1',
+    title: null,
+    number: 1,
+    volume: null,
+    sortIndex: 1,
+    pageCount: 24,
+    importedAt: singleIso,
+    createdAt: singleIso,
+    updatedAt: singleIso,
+    deletedAt: null,
+  };
+  files.unshift(singleFile);
+
+  return {
+    files,
+    works: [longWork, singleWork],
+    // The first file of the long work is older than the 200 newest and is not in `files`.
+    firstFileIds: new Set(['file-long-hidden-first', singleFile.id]),
+  };
+}
+
+const originalShowModal = HTMLDialogElement.prototype.showModal;
+const originalClose = HTMLDialogElement.prototype.close;
 
 beforeEach(async () => {
   vi.useRealTimers();
@@ -237,6 +364,13 @@ beforeEach(async () => {
   setFileStore(new MemoryFileStore());
   mockViewport(true);
 
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
+
   const real = realHooks.useNewFilesSnapshot;
   if (real !== null) {
     vi.mocked(useNewFilesSnapshot).mockReset();
@@ -245,9 +379,12 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  cleanup();
   vi.useRealTimers();
   setFileStore(null);
   vi.unstubAllGlobals();
+  HTMLDialogElement.prototype.showModal = originalShowModal;
+  HTMLDialogElement.prototype.close = originalClose;
 });
 
 describe('NewPage (/novos)', () => {
@@ -315,46 +452,199 @@ describe('NewPage (/novos)', () => {
 
     const today = await screen.findByRole('region', { name: 'Hoje' });
     const todayItems = within(today).getAllByRole('listitem');
-    const todayLinks = todayItems.map((item) => within(item).getByRole('link'));
+    const todayRows = todayItems.map((item) =>
+      within(item).getByRole('link', { name: /^Zéfiro$|^Bruma$|^Alvorada$/ }),
+    );
 
     // Alvorada 17:30, then the 14:59:59 batch ordered by work.sortTitle (Bruma, Zéfiro) and
     // compareWorkFiles (Cap. 1 before Cap. 2, despite creation order).
-    expect(todayLinks.map((link) => link.getAttribute('href'))).toEqual([
+    expect(todayRows.map((link) => link.getAttribute('href'))).toEqual([
       workPath(fixture.alvorada.work.id),
       workPath(fixture.bruma.work.id),
       workPath(fixture.zefiro.work.id),
       workPath(fixture.zefiro.work.id),
     ]);
 
-    // Single file with label equal to the title: label omitted.
-    expect(within(todayLinks[0]!).getAllByText('Alvorada')).toHaveLength(1);
-    expect(within(todayLinks[0]!).getByText('há 30 min')).toBeInTheDocument();
+    const alvorada = todayItems[0]!;
+    // Single file with label equal to the title: label omitted; only the desktop detail says nova.
+    expect(within(alvorada).getAllByText('Alvorada')).toHaveLength(1);
+    expect(within(alvorada).getByText('Obra nova')).toBeInTheDocument();
+    expect(within(alvorada).getByText('Há 30 min')).toBeInTheDocument();
+    expect(within(alvorada).getByText('Obra nova · Importado há 30 min')).toBeInTheDocument();
 
-    expect(within(todayLinks[1]!).getAllByText('Bruma')).toHaveLength(1);
-    expect(within(todayLinks[1]!).getByText('há 3 h')).toBeInTheDocument();
+    const bruma = todayItems[1]!;
+    expect(within(bruma).getAllByText('Bruma')).toHaveLength(1);
+    expect(within(bruma).getByText('Obra nova')).toBeInTheDocument();
+    expect(within(bruma).getByText('Há 3 horas')).toBeInTheDocument();
+    expect(within(bruma).getByText('Obra nova · Importado há 3 horas')).toBeInTheDocument();
 
-    expect(within(todayLinks[2]!).getByText('Zéfiro')).toBeInTheDocument();
-    expect(within(todayLinks[2]!).getByText('Cap. 1')).toBeInTheDocument();
-    expect(within(todayLinks[2]!).getByText('há 3 h')).toBeInTheDocument();
+    // Both Zéfiro files show their labels; only the first file ever imported is "obra nova".
+    const zefiroCap1 = todayItems[2]!;
+    expect(within(zefiroCap1).getByText('Zéfiro')).toBeInTheDocument();
+    expect(within(zefiroCap1).getByText('Cap. 1')).toBeInTheDocument();
+    expect(within(zefiroCap1).getByText(', obra nova')).toBeInTheDocument();
+    expect(within(zefiroCap1).getByText('Há 3 horas')).toBeInTheDocument();
+    expect(within(zefiroCap1).getByText('Obra nova · Importado há 3 horas')).toBeInTheDocument();
 
-    expect(within(todayLinks[3]!).getByText('Zéfiro')).toBeInTheDocument();
-    expect(within(todayLinks[3]!).getByText('Cap. 2')).toBeInTheDocument();
-    expect(within(todayLinks[3]!).getByText('há 3 h')).toBeInTheDocument();
+    const zefiroCap2 = todayItems[3]!;
+    expect(within(zefiroCap2).getByText('Zéfiro')).toBeInTheDocument();
+    expect(within(zefiroCap2).getByText('Cap. 2')).toBeInTheDocument();
+    expect(within(zefiroCap2).queryByText(/obra nova/i)).not.toBeInTheDocument();
+    expect(within(zefiroCap2).getByText('Há 3 horas')).toBeInTheDocument();
+    expect(within(zefiroCap2).getByText('Importado há 3 horas')).toBeInTheDocument();
 
     // Yesterday: single file whose label differs from the title keeps the label.
     const yesterday = screen.getByRole('region', { name: 'Ontem' });
     const yesterdayItems = within(yesterday).getAllByRole('listitem');
     expect(yesterdayItems).toHaveLength(1);
-    const manualLink = within(yesterdayItems[0]!).getByRole('link');
+    const manual = yesterdayItems[0]!;
+    const manualLink = within(manual).getByRole('link', { name: 'Manual de Campo' });
     expect(manualLink).toHaveAttribute('href', workPath(fixture.manual.work.id));
-    expect(within(manualLink).getByText('Manual de Campo')).toBeInTheDocument();
-    expect(within(manualLink).getByText('Parte 1')).toBeInTheDocument();
-    expect(within(manualLink).getByText('ontem')).toBeInTheDocument();
+    expect(within(manual).getByText('Manual de Campo')).toBeInTheDocument();
+    expect(within(manual).getByText('Parte 1')).toBeInTheDocument();
+    expect(within(manual).getByText(', obra nova')).toBeInTheDocument();
+    expect(within(manual).getByText('22:00')).toBeInTheDocument();
+    expect(within(manual).getByText('Obra nova · 22:00')).toBeInTheDocument();
 
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
     ).toEqual(['Hoje', 'Ontem']);
     expect(screen.queryByText(/\.(cbz|epub|pdf)/i)).not.toBeInTheDocument();
+  });
+
+  it('shows the file title after the label, once, skipping a title equal to the label or work', async () => {
+    await seedWork('Atlas', 'manga', [
+      {
+        label: 'Cap. 5',
+        title: 'O Observatório',
+        importedAt: new Date(2026, 3, 20, 16, 0),
+      },
+      { label: 'Cap. 6', title: 'Cap. 6', importedAt: new Date(2026, 3, 20, 17, 0) },
+      { label: 'Cap. 7', title: 'Atlas', importedAt: new Date(2026, 3, 20, 17, 30) },
+      { label: 'Cap. 8', title: '  ', importedAt: new Date(2026, 3, 20, 17, 45) },
+    ]);
+    freezeNow(NOW);
+    renderNewPage();
+
+    const today = await screen.findByRole('region', { name: 'Hoje' });
+    const items = within(today).getAllByRole('listitem');
+    expect(items).toHaveLength(4);
+
+    // Newest first: Cap. 8, Cap. 7, Cap. 6, Cap. 5 (the first file ever imported is Cap. 5).
+    const cap8 = items[0]!;
+    expect(within(cap8).getByText('Cap. 8')).toBeInTheDocument();
+    expect(within(cap8).queryByText(/obra nova/i)).not.toBeInTheDocument();
+
+    const cap7 = items[1]!;
+    expect(within(cap7).getByText('Cap. 7')).toBeInTheDocument();
+    expect(within(cap7).queryByText(/Cap\. 7, Atlas/)).not.toBeInTheDocument();
+    expect(within(cap7).queryByText(/obra nova/i)).not.toBeInTheDocument();
+
+    const cap6 = items[2]!;
+    expect(within(cap6).getByText('Cap. 6')).toBeInTheDocument();
+    expect(within(cap6).queryByText(/Cap\. 6, Cap\. 6/)).not.toBeInTheDocument();
+    expect(within(cap6).queryByText(/obra nova/i)).not.toBeInTheDocument();
+
+    const cap5 = items[3]!;
+    expect(within(cap5).getByText('Cap. 5, O Observatório')).toBeInTheDocument();
+    expect(within(cap5).getByText(', obra nova')).toBeInTheDocument();
+    expect(within(cap5).getByText('Obra nova · Importado há 2 horas')).toBeInTheDocument();
+  });
+
+  it('row opens the work, play opens that file, and the menu navigates or shows details of that file only', async () => {
+    const observatorio = await seedWork('Observatório', 'manga', [
+      {
+        label: 'Cap. 1',
+        importedAt: new Date(2026, 3, 20, 16, 0),
+        fileName: 'observatorio-1.cbz',
+      },
+      {
+        label: 'Cap. 2',
+        importedAt: new Date(2026, 3, 20, 17, 0),
+        fileName: 'observatorio-2.cbz',
+      },
+    ]);
+    freezeNow(NOW);
+    const router = renderNewPage();
+
+    const today = await screen.findByRole('region', { name: 'Hoje' });
+    const items = within(today).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+
+    const cap2Row = items[0]!;
+    expect(within(cap2Row).getByRole('link', { name: 'Observatório' })).toHaveAttribute(
+      'href',
+      workPath(observatorio.work.id),
+    );
+    expect(within(cap2Row).getByRole('link', { name: 'Ler Observatório, Cap. 2' })).toHaveAttribute(
+      'href',
+      readerPath(observatorio.files[1]!.id),
+    );
+
+    fireEvent.click(within(cap2Row).getByRole('button', { name: 'Mais opções de Observatório' }));
+    const menu = await screen.findByRole('menu');
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Abrir obra', 'Detalhes do arquivo']);
+
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Detalhes do arquivo' }));
+    const details = await screen.findByRole('dialog', { name: 'Detalhes do arquivo' });
+    expect(within(details).getByText('observatorio-2.cbz')).toBeInTheDocument();
+    expect(within(details).queryByText('observatorio-1.cbz')).not.toBeInTheDocument();
+    expect(within(details).queryByRole('tab')).not.toBeInTheDocument();
+
+    fireEvent.click(within(details).getByRole('button', { name: 'Fechar' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Detalhes do arquivo' })).not.toBeInTheDocument();
+    });
+
+    // The same menu on the other row shows its own file only.
+    fireEvent.click(within(items[1]!).getByRole('button', { name: 'Mais opções de Observatório' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Detalhes do arquivo' }));
+    const otherDetails = await screen.findByRole('dialog', { name: 'Detalhes do arquivo' });
+    expect(within(otherDetails).getByText('observatorio-1.cbz')).toBeInTheDocument();
+    expect(within(otherDetails).queryByText('observatorio-2.cbz')).not.toBeInTheDocument();
+    fireEvent.click(within(otherDetails).getByRole('button', { name: 'Fechar' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Detalhes do arquivo' })).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(within(cap2Row).getByRole('button', { name: 'Mais opções de Observatório' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Abrir obra' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(workPath(observatorio.work.id));
+    });
+  });
+
+  it('opens the row menu as a sheet on mobile with cover, title and author', async () => {
+    await seedWork(
+      'Alvorada',
+      'book',
+      [{ label: 'Alvorada', fileName: 'alvorada.epub', importedAt: new Date(2026, 3, 20, 17, 30) }],
+      { authors: ['Ana Prado', 'Beto Lima'] },
+    );
+    freezeNow(NOW);
+    mockSheetViewport();
+    renderNewPage();
+
+    const today = await screen.findByRole('region', { name: 'Hoje' });
+    const trigger = within(today).getByRole('button', { name: 'Mais opções de Alvorada' });
+    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+    fireEvent.click(trigger);
+
+    const sheet = await screen.findByRole('dialog', { name: 'Alvorada' });
+    expect(within(sheet).getByText('Ana Prado, Beto Lima')).toBeInTheDocument();
+    expect(within(sheet).getByText('A')).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Abrir obra' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Detalhes do arquivo' })).toBeInTheDocument();
+    expect(within(sheet).queryByRole('menuitem')).not.toBeInTheDocument();
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Detalhes do arquivo' }));
+    const details = await screen.findByRole('dialog', { name: 'Detalhes do arquivo' });
+    expect(within(details).getByText('alvorada.epub')).toBeInTheDocument();
+    expect(within(details).queryByRole('tab')).not.toBeInTheDocument();
   });
 
   it('updates live when a new file is imported without remounting the page, and shows the now-redundant label', async () => {
@@ -364,9 +654,9 @@ describe('NewPage (/novos)', () => {
     freezeNow(NOW);
     renderNewPage();
 
-    const firstLink = await screen.findByRole('link', { name: /Alvorada/ });
+    const firstLink = await screen.findByRole('link', { name: 'Alvorada' });
     const heading = screen.getByRole('heading', { level: 1, name: 'Novos' });
-    expect(within(firstLink).getAllByText('Alvorada')).toHaveLength(1);
+    expect(within(rowOf(firstLink)).getAllByText('Alvorada')).toHaveLength(1);
     expect(screen.queryByText('Cap. 2')).not.toBeInTheDocument();
 
     await act(async () => {
@@ -383,14 +673,69 @@ describe('NewPage (/novos)', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getAllByRole('link', { name: /Alvorada/ })).toHaveLength(2);
+      expect(screen.getAllByRole('link', { name: 'Alvorada' })).toHaveLength(2);
     });
-    const links = screen.getAllByRole('link', { name: /Alvorada/ });
-    expect(within(links[0]!).getByText('Cap. 2')).toBeInTheDocument();
-    expect(within(links[0]!).getByText('há 15 min')).toBeInTheDocument();
+    const links = screen.getAllByRole('link', { name: 'Alvorada' });
+    const newRow = rowOf(links[0]!);
+    expect(within(newRow).getByText('Cap. 2')).toBeInTheDocument();
+    expect(within(newRow).getByText('Há 15 min')).toBeInTheDocument();
+    expect(within(newRow).getByText('Importado há 15 min')).toBeInTheDocument();
+    expect(within(newRow).queryByText(/obra nova/i)).not.toBeInTheDocument();
+
     // With two files in the snapshot, the first file's label is no longer redundant.
-    expect(within(links[1]!).getAllByText('Alvorada')).toHaveLength(2);
+    const oldRow = rowOf(links[1]!);
+    expect(within(oldRow).getAllByText('Alvorada')).toHaveLength(2);
+    expect(within(oldRow).getByText(', obra nova')).toBeInTheDocument();
+    expect(within(oldRow).getByText('Obra nova · Importado há 30 min')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Novos' })).toBe(heading);
+  });
+
+  it('keeps day headings and times right around midnight', async () => {
+    await seedWork(
+      'Ontem à Noite',
+      'book',
+      [{ label: 'Ontem à Noite', importedAt: new Date(2026, 2, 10, 23, 55) }],
+      { authors: [] },
+    );
+    await seedWork('Hoje Cedo', 'book', [
+      { label: 'Hoje Cedo', importedAt: new Date(2026, 2, 11, 0, 4, 30) },
+    ]);
+    freezeNow(new Date(2026, 2, 11, 0, 5));
+    renderNewPage();
+
+    const today = await screen.findByRole('region', { name: 'Hoje' });
+    const todayRow = within(today).getAllByRole('listitem')[0]!;
+    expect(within(todayRow).getByText('Hoje Cedo')).toBeInTheDocument();
+    expect(within(todayRow).getByText('Agora')).toBeInTheDocument();
+    expect(within(todayRow).getByText('Obra nova · Importado agora')).toBeInTheDocument();
+
+    const yesterday = screen.getByRole('region', { name: 'Ontem' });
+    const yesterdayRow = within(yesterday).getAllByRole('listitem')[0]!;
+    expect(within(yesterdayRow).getByText('Ontem à Noite')).toBeInTheDocument();
+    expect(within(yesterdayRow).getByText('23:55')).toBeInTheDocument();
+    expect(within(yesterdayRow).getByText('Obra nova · 23:55')).toBeInTheDocument();
+  });
+
+  it('shows "obra nova" only for the first file even when a work has more than 200 files', () => {
+    vi.mocked(useNewFilesSnapshot).mockReturnValue(buildCappedSnapshotWithHiddenFirst());
+    freezeNow(NOW);
+    renderNewPage();
+
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(ACTIVITY_LIMIT);
+
+    const singleRow = items.find(
+      (item) => within(item).queryByRole('link', { name: 'Obra Única' }) !== null,
+    );
+    expect(singleRow).toBeDefined();
+    expect(within(singleRow!).getByText(', obra nova')).toBeInTheDocument();
+    expect(within(singleRow!).getByText('Obra nova · Importado há 30 min')).toBeInTheDocument();
+
+    const longRows = items.filter((item) => item !== singleRow);
+    expect(longRows).toHaveLength(ACTIVITY_LIMIT - 1);
+    for (const row of longRows) {
+      expect(within(row).queryByText(/obra nova/i)).not.toBeInTheDocument();
+    }
   });
 
   it('shows the cap footer when the snapshot hits ACTIVITY_LIMIT', () => {

@@ -3,7 +3,9 @@
  * backdrop, so whatever must stay usable (the toasts) has to move inside it.
  */
 
-const openDialogs: HTMLElement[] = [];
+export type ModalKind = 'dialog' | 'sheet';
+
+const openDialogs: { dialog: HTMLElement; kind: ModalKind }[] = [];
 const listeners = new Set<() => void>();
 
 function notify(): void {
@@ -11,18 +13,27 @@ function notify(): void {
 }
 
 /** Call after `showModal()`; the returned function is for when the dialog closes. */
-export function registerModalDialog(dialog: HTMLElement): () => void {
-  openDialogs.push(dialog);
+export function registerModalDialog(dialog: HTMLElement, kind: ModalKind = 'dialog'): () => void {
+  const entry = { dialog, kind };
+  openDialogs.push(entry);
   notify();
   return () => {
-    const index = openDialogs.lastIndexOf(dialog);
+    const index = openDialogs.indexOf(entry);
     if (index !== -1) openDialogs.splice(index, 1);
     notify();
   };
 }
 
+function topEntry() {
+  return openDialogs.findLast((entry) => entry.dialog.isConnected);
+}
+
 export function topModalDialog(): HTMLElement | null {
-  return openDialogs.findLast((dialog) => dialog.isConnected) ?? null;
+  return topEntry()?.dialog ?? null;
+}
+
+export function topModalIsSheet(): boolean {
+  return topEntry()?.kind === 'sheet';
 }
 
 export function subscribeModalDialogs(listener: () => void): () => void {

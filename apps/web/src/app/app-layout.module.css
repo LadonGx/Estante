@@ -1,17 +1,19 @@
 .root {
-  --mobileheader-height: 56px;
+  --mobileheader-height: 60px;
   --page-gap: 24px;
 
   min-height: 100dvh;
 }
 
 .main {
+  min-width: 0;
   padding: var(--page-gap);
 }
 
 .content {
-  max-width: 1280px;
+  max-width: 1264px;
   margin: 0 auto;
+  min-width: 0;
 }
 
 /* Fixed bars reserve their space here, so content never shifts between routes. */
@@ -20,7 +22,16 @@
 }
 
 .sidebar .main {
+  padding-top: 20px;
   padding-left: calc(var(--sidebar-width) + var(--page-gap));
+}
+
+.sidebarSearch {
+  margin-bottom: var(--page-gap);
+}
+
+.sidebarSearchField {
+  max-width: 400px;
 }
 
 .mobile {

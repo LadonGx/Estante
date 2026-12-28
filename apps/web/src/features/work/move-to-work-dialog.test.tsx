@@ -1,5 +1,14 @@
 import type { ReactElement } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toSortTitle, type Work, type WorkKind } from '@estante/shared';
 import { FEEDBACK_LABELS, LOADING_LABELS, MOVE_LABELS } from '../../constants/labels';
@@ -14,6 +23,26 @@ import { MoveToWorkDialog } from './move-to-work-dialog';
 
 const originalShowModal = HTMLDialogElement.prototype.showModal;
 const originalClose = HTMLDialogElement.prototype.close;
+
+// A busy machine takes longer than the default second to load and draw the list.
+configure({ asyncUtilTimeout: 4000 });
+
+/**
+ * The list left on screen by a load. The skeleton of a slow load can still replace a list just
+ * drawn (its 200 ms timer fires before the effects that cancel it), and the list is mounted again
+ * when the skeleton leaves: only a list that outlives those effects is the final one.
+ */
+async function findList(): Promise<HTMLElement> {
+  const list = { name: MOVE_LABELS.title };
+  await screen.findByRole('radiogroup', list);
+  // Turns of the event loop, not a delay: by the end the timer was cancelled or drew the skeleton.
+  for (let turn = 0; turn < 2; turn += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+  }
+  return screen.findByRole('radiogroup', list);
+}
 
 function renderWithToast(ui: ReactElement): ReturnType<typeof render> {
   return render(<ToastProvider>{ui}</ToastProvider>);
@@ -62,7 +91,7 @@ describe('MoveToWorkDialog', () => {
       <MoveToWorkDialog open currentWorkId={current.id} onClose={onClose} onConfirm={onConfirm} />,
     );
 
-    const group = await screen.findByRole('radiogroup', { name: 'Mover para obra' });
+    const group = await findList();
     const options = within(group).getAllByRole('radio');
 
     expect(listSpy).toHaveBeenCalledTimes(1);
@@ -72,7 +101,7 @@ describe('MoveToWorkDialog', () => {
     expect(within(options[1]!).getByText('Bruma de Aço')).toBeInTheDocument();
     expect(within(options[1]!).getByText('Mangá')).toBeInTheDocument();
     expect(within(options[2]!).getByText('Zebra')).toBeInTheDocument();
-    expect(within(options[2]!).getByText('PDF')).toBeInTheDocument();
+    expect(within(options[2]!).getByText('Documento')).toBeInTheDocument();
     expect(screen.queryByText('Obra Atual')).not.toBeInTheDocument();
 
     const search = screen.getByRole('searchbox', { name: 'Buscar obra' });
@@ -120,7 +149,7 @@ describe('MoveToWorkDialog', () => {
 
     const { rerender } = renderWithToast(<MoveToWorkDialog open {...props} />);
 
-    const group = await screen.findByRole('radiogroup', { name: 'Mover para obra' });
+    const group = await findList();
     expect(within(group).getAllByRole('radio')).toHaveLength(1);
     expect(screen.getByRole('radio', { name: /Primeira Obra/ })).toBeInTheDocument();
     expect(listSpy).toHaveBeenCalledTimes(1);
@@ -141,7 +170,8 @@ describe('MoveToWorkDialog', () => {
         <MoveToWorkDialog open {...props} />
       </ToastProvider>,
     );
-    await screen.findByText('Criada Depois');
+    await findList();
+    expect(screen.getByText('Criada Depois')).toBeInTheDocument();
     expect(listSpy).toHaveBeenCalledTimes(2);
     expect(screen.getAllByRole('radio')).toHaveLength(2);
   });
@@ -173,7 +203,7 @@ describe('MoveToWorkDialog', () => {
       <MoveToWorkDialog open currentWorkId={current.id} onClose={vi.fn()} onConfirm={vi.fn()} />,
     );
 
-    const group = await screen.findByRole('radiogroup', { name: 'Mover para obra' });
+    const group = await findList();
     const radios = within(group).getAllByRole('radio');
     expect(radios).toHaveLength(3);
     expect(radios[0]).toHaveAttribute('tabindex', '0');
@@ -208,7 +238,7 @@ describe('MoveToWorkDialog', () => {
       <MoveToWorkDialog open currentWorkId={current.id} onClose={vi.fn()} onConfirm={vi.fn()} />,
     );
 
-    await screen.findByRole('radiogroup', { name: 'Mover para obra' });
+    await findList();
     const search = screen.getByRole('searchbox', { name: 'Buscar obra' });
 
     fireEvent.click(screen.getByRole('radio', { name: /Beta/ }));
@@ -231,7 +261,7 @@ describe('MoveToWorkDialog', () => {
       <MoveToWorkDialog open currentWorkId={current.id} onClose={vi.fn()} onConfirm={onConfirm} />,
     );
 
-    await screen.findByRole('radiogroup', { name: 'Mover para obra' });
+    await findList();
     fireEvent.click(screen.getByRole('radio', { name: /Alfa/ }));
     const moveButton = screen.getByRole('button', { name: 'Mover' });
     fireEvent.click(moveButton);
@@ -343,7 +373,8 @@ describe('MoveToWorkDialog', () => {
 
     fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
 
-    expect(await screen.findByRole('radio', { name: /Alvorada/ })).toBeInTheDocument();
+    await findList();
+    expect(screen.getByRole('radio', { name: /Alvorada/ })).toBeInTheDocument();
     expect(screen.queryByText(FEEDBACK_LABELS.loadWorksFailed)).not.toBeInTheDocument();
     expect(listSpy).toHaveBeenCalledTimes(2);
   });
@@ -408,7 +439,8 @@ describe('MoveToWorkDialog', () => {
         <MoveToWorkDialog open currentWorkId={current.id} onClose={vi.fn()} onConfirm={vi.fn()} />,
       );
 
-      const customOption = await screen.findByRole('radio', { name: /Alfa Personalizada/ });
+      await findList();
+      const customOption = screen.getByRole('radio', { name: /Alfa Personalizada/ });
       const fileOption = screen.getByRole('radio', { name: /Beta Arquivo/ });
 
       await waitFor(() => {

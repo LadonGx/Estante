@@ -108,6 +108,7 @@ describe('buildHistoryEntries', () => {
     expect(entries[0]!.work).toBe(work);
     expect(entries[0]!.lastFile.id).toBe(f2.id);
     expect(entries[0]!.lastProgress.workFileId).toBe(f2.id);
+    expect(entries[0]!.fileCount).toBe(3);
     expect(entries[0]!.destination.id).toBe(f2.id);
     expect(entries[0]!.destinationNote).toBeNull();
   });
@@ -260,6 +261,7 @@ describe('buildHistoryEntries', () => {
     );
 
     expect(entries).toHaveLength(1);
+    expect(entries[0]!.fileCount).toBe(1);
     expect(entries[0]!.lastFile.id).toBe(live.id);
     expect(entries[0]!.destination.id).toBe(live.id);
   });

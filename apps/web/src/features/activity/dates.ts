@@ -4,10 +4,10 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
-const shortDateFormatter = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' });
-const yearDateFormatter = new Intl.DateTimeFormat('pt-BR', {
+const dayFormatter = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long' });
+const yearDayFormatter = new Intl.DateTimeFormat('pt-BR', {
   day: 'numeric',
-  month: 'short',
+  month: 'long',
   year: 'numeric',
 });
 
@@ -23,10 +23,12 @@ function localDayNumber(date: Date): number {
   return Math.round(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS);
 }
 
-function formatShortDate(date: Date, now: Date): string {
-  return date.getFullYear() === now.getFullYear()
-    ? shortDateFormatter.format(date)
-    : yearDateFormatter.format(date);
+export function isSameLocalDay(a: Date, b: Date): boolean {
+  return localDayNumber(a) === localDayNumber(b);
+}
+
+function formatLocalTime(date: Date): string {
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 /** Local calendar day of an ISO timestamp as `YYYY-MM-DD`. */
@@ -35,37 +37,42 @@ export function localDayKey(iso: string): string {
   return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-/** Day group heading: `Hoje`, `Ontem`, `18 de dez.` (same year) or `18 de dez. de 2025`. */
+/** Day group heading: `Hoje`, `Ontem`, `18 de dezembro` or `18 de dezembro de 2025`. */
 export function formatDayHeading(iso: string, now: Date): string {
   const date = new Date(iso);
   const dayDiff = localDayNumber(now) - localDayNumber(date);
 
   if (dayDiff === 0) return ACTIVITY_LABELS.today;
   if (dayDiff === 1) return ACTIVITY_LABELS.yesterday;
-  return formatShortDate(date, now);
+  return date.getFullYear() === now.getFullYear()
+    ? dayFormatter.format(date)
+    : yearDayFormatter.format(date);
 }
 
 /**
- * Relative time of an ISO timestamp by local calendar day: `agora`, `há X min`, `há X h`, `ontem`,
- * `há X dias` or the short date. Future timestamps (clock skew) read as `agora`.
+ * Relative time today (`Agora`, `Há X min`, `Há X horas`) and local `HH:mm` on another day.
+ * Future timestamps (clock skew) read as `Agora`.
  */
 export function formatRelativeTime(iso: string, now: Date): string {
   const date = new Date(iso);
   const elapsedMs = now.getTime() - date.getTime();
 
-  if (elapsedMs < 0) return ACTIVITY_LABELS.justNow;
+  if (elapsedMs < 0) return ACTIVITY_LABELS.now;
+  if (!isSameLocalDay(date, now)) return formatLocalTime(date);
 
-  const dayDiff = localDayNumber(now) - localDayNumber(date);
+  const minutes = Math.floor(elapsedMs / MINUTE_MS);
+  if (minutes < 1) return ACTIVITY_LABELS.now;
+  if (minutes < 60) return ACTIVITY_LABELS.minutes(minutes);
+  return ACTIVITY_LABELS.hours(Math.floor(elapsedMs / HOUR_MS));
+}
 
-  if (dayDiff === 0) {
-    const minutes = Math.floor(elapsedMs / MINUTE_MS);
-    if (minutes < 1) return ACTIVITY_LABELS.justNow;
-    if (minutes < 60) return ACTIVITY_LABELS.minutesAgo(minutes);
-    return ACTIVITY_LABELS.hoursAgo(Math.floor(elapsedMs / HOUR_MS));
+/** Time shown on mobile in "Novos": `Importado há 2 horas` today, `14:20` on other days. */
+export function formatImportedTime(iso: string, now: Date): string {
+  const date = new Date(iso);
+  if (isSameLocalDay(date, now)) {
+    return ACTIVITY_LABELS.imported(formatRelativeTime(iso, now));
   }
-  if (dayDiff === 1) return ACTIVITY_LABELS.yesterdayRelative;
-  if (dayDiff < 7) return ACTIVITY_LABELS.daysAgo(dayDiff);
-  return formatShortDate(date, now);
+  return formatRelativeTime(iso, now);
 }
 
 /** Groups items by the local calendar day of their timestamp, keeping input order in each group. */

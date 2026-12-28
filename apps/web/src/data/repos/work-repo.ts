@@ -28,8 +28,8 @@ import { maxProgressLastReadAt } from './progress-repo';
 const { create, update: updateWork, get, list } = createRepo(db.works, workSchema);
 
 /**
- * `lastReadAt` and `hiddenFromHistoryAt` are written only by `progressRepo`, `hideFromHistory`
- * and `unhideFromHistory`; `sortTitle` is derived from `title` by `update`.
+ * `lastReadAt` and `hiddenFromHistoryAt` are written only by `progressRepo`, `hideFromHistory`,
+ * `unhideFromHistory` and `clearHistory`; `sortTitle` is derived from `title` by `update`.
  */
 export type WorkPatch = Partial<
   Omit<NewRecord<Work>, 'lastReadAt' | 'hiddenFromHistoryAt' | 'sortTitle'>
@@ -334,6 +334,26 @@ export const workRepo = {
       const work = await db.works.get(workId);
       if (!work || !isActive(work) || work.hiddenFromHistoryAt === null) return;
       await db.works.put(applyPatch(workSchema, work, { hiddenFromHistoryAt: null }, nowIso()));
+    });
+  },
+
+  /**
+   * Hides every work still visible in History, not only the 200 shown on the page (spec 14), in
+   * one transaction over all of them. Nothing is deleted and no other field changes.
+   */
+  async clearHistory(): Promise<void> {
+    await db.transaction('rw', db.works, async () => {
+      const works = await db.works
+        .filter(
+          (work) => isActive(work) && work.lastReadAt !== null && work.hiddenFromHistoryAt === null,
+        )
+        .toArray();
+      if (works.length === 0) return;
+      // One timestamp for the whole clear, so every hidden work shares the same edit time.
+      const now = nowIso();
+      for (const work of works) {
+        await db.works.put(applyPatch(workSchema, work, { hiddenFromHistoryAt: now }, now));
+      }
     });
   },
 

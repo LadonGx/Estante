@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultWorkFields, type Progress, type Work, type WorkFile } from '@estante/shared';
@@ -13,6 +13,7 @@ const ISO = new Date(2026, 2, 10, 14, 0, 0).toISOString();
 
 function makeEntry(
   coverOverrides: Partial<Pick<Work, 'coverKey' | 'customCoverKey'>>,
+  overrides: Partial<HistoryEntry> = {},
 ): HistoryEntry {
   const work: Work = {
     id: 'work-1',
@@ -78,10 +79,94 @@ function makeEntry(
     work,
     lastFile: file,
     lastProgress: progress,
+    fileCount: 1,
     destination: file,
     destinationNote: null,
+    ...overrides,
   };
 }
+
+function renderRow(entry: HistoryEntry, onRemove = vi.fn()) {
+  render(
+    <MemoryRouter>
+      <ul>
+        <HistoryRow entry={entry} now={NOW} onRemove={onRemove} registerLink={vi.fn()} />
+      </ul>
+    </MemoryRouter>,
+  );
+  return onRemove;
+}
+
+describe('HistoryRow actions and text', () => {
+  it('row opens the work, play opens the destination, and the menu has open and remove', async () => {
+    const entry = makeEntry(
+      { coverKey: null },
+      { destination: { ...makeEntry({ coverKey: null }).lastFile, id: 'file-2', label: 'Cap. 2' } },
+    );
+    const onRemove = renderRow(entry);
+
+    const row = screen.getByRole('listitem');
+    expect(within(row).getByRole('link', { name: 'Crônicas do Vento' })).toHaveAttribute(
+      'href',
+      '/obra/work-1',
+    );
+    expect(within(row).getByRole('link', { name: 'Continuar Crônicas do Vento' })).toHaveAttribute(
+      'href',
+      '/ler/file-2',
+    );
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Mais opções de Crônicas do Vento' }));
+    const menu = await screen.findByRole('menu');
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Abrir obra', 'Remover do histórico']);
+
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Remover do histórico' }));
+    expect(onRemove).toHaveBeenCalledTimes(1);
+    expect(onRemove).toHaveBeenCalledWith(entry);
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+  });
+
+  it('shows formatPosition with history style, the next note and the time', () => {
+    const entry = makeEntry(
+      { coverKey: null },
+      {
+        fileCount: 3,
+        destination: { ...makeEntry({ coverKey: null }).lastFile, id: 'file-2', label: 'Cap. 2' },
+        destinationNote: 'next',
+      },
+    );
+    renderRow(entry);
+
+    const row = screen.getByRole('listitem');
+    expect(within(row).getByText('Cap. 1, pág. 4 de 24')).toBeInTheDocument();
+    expect(within(row).getByText('Próximo: Cap. 2')).toBeInTheDocument();
+    expect(within(row).getByText('Próximo: Cap. 2')).toHaveClass(/note/);
+    expect(within(row).getByRole('link', { name: 'Continuar Crônicas do Vento' })).toHaveAttribute(
+      'href',
+      '/ler/file-2',
+    );
+  });
+
+  it('shows Lido for a finished file with a single file and hides the label equal to the title', () => {
+    const base = makeEntry({ coverKey: null });
+    const entry = makeEntry(
+      { coverKey: null },
+      {
+        lastFile: { ...base.lastFile, label: 'Crônicas do Vento' },
+        lastProgress: { ...base.lastProgress, completed: true, locator: null },
+      },
+    );
+    renderRow(entry);
+
+    const row = screen.getByRole('listitem');
+    expect(within(row).getByText('Lido')).toBeInTheDocument();
+  });
+});
 
 describe('HistoryRow cover', () => {
   const originalCreateObjectURL = URL.createObjectURL;

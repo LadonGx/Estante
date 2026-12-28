@@ -18,12 +18,19 @@ function ActivityRowSkeleton(): ReactElement {
         </span>
         <span className={styles.text}>
           <Skeleton width="58%" className={skeletonStyles.title} />
-          <Skeleton width="34%" className={skeletonStyles.subtitle} />
-        </span>
-        <span className={styles.meta}>
-          <Skeleton width={42} className={skeletonStyles.time} />
+          <Skeleton width="36%" className={skeletonStyles.detail} />
+          <span className={styles.mobileTime}>
+            <Skeleton width="52%" className={skeletonStyles.mobileTime} />
+          </span>
         </span>
       </div>
+      <span className={styles.desktopTime}>
+        <Skeleton width={48} className={skeletonStyles.time} />
+      </span>
+      <Skeleton className={`${skeletonStyles.play} ${styles.playSkeleton}`} />
+      <span className={styles.menuSlot}>
+        <Skeleton className={skeletonStyles.menu} />
+      </span>
     </div>
   );
 }
