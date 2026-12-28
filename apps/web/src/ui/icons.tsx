@@ -86,8 +86,8 @@ export function IconHistory({ size = 20, ...props }: IconProps): ReactElement {
 export function IconImport({ size = 20, ...props }: IconProps): ReactElement {
   return (
     <svg {...createBaseProps(size, props)}>
-      <path d="M12 3.75v10.5" />
-      <path d="M8.25 10.75L12 14.5l3.75-3.75" />
+      <path d="M12 14.5V4" />
+      <path d="M8.25 7.5L12 3.75l3.75 3.75" />
       <path d="M4.5 15.5v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3" />
     </svg>
   );
