@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { KeyboardEvent, MouseEvent, RefObject, SyntheticEvent } from 'react';
-import { registerModalDialog, type ModalKind } from './modal-stack';
+import { registerModalDialog, topModalDialog, type ModalKind } from './modal-stack';
 
 export interface ModalDialogProps {
   onCancel: (event: SyntheticEvent<HTMLDialogElement>) => void;
@@ -50,12 +50,16 @@ export function useModalDialog(
     dialogProps: {
       onCancel(event) {
         event.preventDefault();
+        if (dialogRef.current !== topModalDialog()) return;
+        event.stopPropagation();
         if (escapeHandledRef.current) return;
         onClose();
       },
       onKeyDown(event) {
         if (event.key !== 'Escape') return;
+        if (dialogRef.current !== topModalDialog()) return;
         event.preventDefault();
+        event.stopPropagation();
         escapeHandledRef.current = true;
         queueMicrotask(() => {
           escapeHandledRef.current = false;
