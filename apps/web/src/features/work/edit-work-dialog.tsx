@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
 import type { Work, WorkKind } from '@estante/shared';
+import { SHEET_QUERY } from '../../app/use-media-query';
 import { EDIT_WORK_LABELS, KIND_SINGULAR_LABELS } from '../../constants/labels';
-import { Button, Dialog, useToast } from '../../ui';
+import type { WorkPatch } from '../../data/repos';
+import { Button, Dialog, Sheet, useToast } from '../../ui';
 import { SegmentedControl, type SegmentedOption } from '../reader/settings-panel/segmented-control';
 import { editWorkWithFeedback } from './work-feedback';
 import styles from './edit-work-dialog.module.css';
@@ -13,6 +15,14 @@ export interface EditWorkDialogProps {
   onClose: () => void;
 }
 
+type ModalForm = 'dialog' | 'sheet';
+
+interface InitialEditValues {
+  title: string;
+  kind: WorkKind;
+  description: string | null;
+}
+
 const KIND_OPTIONS: SegmentedOption<WorkKind>[] = [
   { value: 'manga', label: KIND_SINGULAR_LABELS.manga },
   { value: 'comic', label: KIND_SINGULAR_LABELS.comic },
@@ -20,7 +30,26 @@ const KIND_OPTIONS: SegmentedOption<WorkKind>[] = [
   { value: 'document', label: KIND_SINGULAR_LABELS.document },
 ];
 
-export function EditWorkDialog({ open, work, onClose }: EditWorkDialogProps): ReactElement {
+function readModalForm(): ModalForm {
+  return typeof window.matchMedia === 'function' && window.matchMedia(SHEET_QUERY).matches
+    ? 'sheet'
+    : 'dialog';
+}
+
+function normalizeDescription(value: string | null): string | null {
+  const trimmed = value?.trim() ?? '';
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function snapshotInitialValues(work: Work): InitialEditValues {
+  return {
+    title: work.title.trim(),
+    kind: work.kind,
+    description: normalizeDescription(work.description),
+  };
+}
+
+export function EditWorkDialog({ open, work, onClose }: EditWorkDialogProps): ReactElement | null {
   const toast = useToast();
   const titleId = useId();
   const titleErrorId = useId();
@@ -28,8 +57,15 @@ export function EditWorkDialog({ open, work, onClose }: EditWorkDialogProps): Re
 
   const nextSessionKey = open ? work.id : null;
   const [sessionKey, setSessionKey] = useState<string | null>(nextSessionKey);
+  // Decide sheet vs dialog when opening and lock it until close so the on-screen keyboard
+  // shrinking the viewport never swaps the modal or drops typed input and focus.
+  const [modalForm, setModalForm] = useState<ModalForm>(() => readModalForm());
+  const [initialValues, setInitialValues] = useState<InitialEditValues>(() =>
+    snapshotInitialValues(work),
+  );
   const [title, setTitle] = useState(work.title);
   const [kind, setKind] = useState<WorkKind>(work.kind);
+  const [kindTouched, setKindTouched] = useState(false);
   const [description, setDescription] = useState(work.description ?? '');
   const [titleError, setTitleError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -52,8 +88,11 @@ export function EditWorkDialog({ open, work, onClose }: EditWorkDialogProps): Re
   if (sessionKey !== nextSessionKey) {
     setSessionKey(nextSessionKey);
     if (open) {
+      setModalForm(readModalForm());
+      setInitialValues(snapshotInitialValues(work));
       setTitle(work.title);
       setKind(work.kind);
+      setKindTouched(false);
       setDescription(work.description ?? '');
       setTitleError(null);
       setSaving(false);
@@ -74,18 +113,30 @@ export function EditWorkDialog({ open, work, onClose }: EditWorkDialogProps): Re
       return;
     }
 
-    const trimmedDescription = description.trim();
-    const nextDescription = trimmedDescription.length > 0 ? trimmedDescription : null;
-    const targetWorkId = work.id;
+    const nextDescription = normalizeDescription(description);
+    const patch: WorkPatch = {};
+    if (trimmedTitle !== initialValues.title) {
+      patch.title = trimmedTitle;
+    }
+    if (kindTouched || kind !== initialValues.kind) {
+      patch.kind = kind;
+    }
+    if (nextDescription !== initialValues.description) {
+      patch.description = nextDescription;
+    }
 
     setTitleError(null);
+
+    if (Object.keys(patch).length === 0) {
+      onClose();
+      return;
+    }
+
+    const targetWorkId = work.id;
+
     editWorkWithFeedback({
       workId: targetWorkId,
-      patch: {
-        title: trimmedTitle,
-        kind,
-        description: nextDescription,
-      },
+      patch,
       toast,
       onStart: () => {
         if (mountedRef.current && openRef.current && workIdRef.current === targetWorkId) {
@@ -110,9 +161,15 @@ export function EditWorkDialog({ open, work, onClose }: EditWorkDialogProps): Re
     handleSave();
   }
 
+  if (!open) {
+    return null;
+  }
+
+  const Modal = modalForm === 'sheet' ? Sheet : Dialog;
+
   return (
-    <Dialog
-      open={open}
+    <Modal
+      open
       onClose={handleClose}
       title={EDIT_WORK_LABELS.title}
       footer={
@@ -162,6 +219,7 @@ export function EditWorkDialog({ open, work, onClose }: EditWorkDialogProps): Re
             onChange={(nextKind) => {
               if (!saving) {
                 setKind(nextKind);
+                setKindTouched(true);
               }
             }}
           />
@@ -181,6 +239,6 @@ export function EditWorkDialog({ open, work, onClose }: EditWorkDialogProps): Re
           />
         </div>
       </form>
-    </Dialog>
+    </Modal>
   );
 }

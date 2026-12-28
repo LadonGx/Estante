@@ -1,12 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
-import { useNavigate, useParams } from 'react-router';
-import { DEFAULT_READER_SETTINGS, type Work, type WorkFile } from '@estante/shared';
+import { Link, useNavigate, useParams } from 'react-router';
+import {
+  DEFAULT_READER_SETTINGS,
+  resolveCurrentWorkFile,
+  type Work,
+  type WorkFile,
+} from '@estante/shared';
 import { ROUTES, workPath } from '../../app/routes';
+import { SHEET_QUERY } from '../../app/use-media-query';
 import {
   BACK_TO_LIBRARY,
   CONFIRM_LABELS,
   FEEDBACK_LABELS,
+  METADATA_LABELS,
   WORK_LABELS,
 } from '../../constants/labels';
 import {
@@ -15,8 +22,9 @@ import {
   type ReaderSettingsValues,
   type WorkDetails,
 } from '../../data/repos';
-import { Button, Dialog, EmptyState, IconBook, useDelayedLoading, useToast } from '../../ui';
+import { Button, Dialog, EmptyState, IconBook, Sheet, useDelayedLoading, useToast } from '../../ui';
 import { WorkCategoriesDialog } from '../categories/work-categories-dialog';
+import { MetadataDialog } from '../metadata/metadata-dialog';
 import {
   ReaderSettingsForm,
   type ReaderSettingsSection,
@@ -25,6 +33,7 @@ import { ConfirmDeleteDialog } from './confirm-delete-dialog';
 import { EditWorkDialog } from './edit-work-dialog';
 import { FileList } from './file-list';
 import { SynopsisCard } from './synopsis-card';
+import { TechnicalDetailsDialog } from './technical-details-dialog';
 import { useWorkRemoval } from './use-work-removal';
 import { WorkDetailsCard } from './work-details-card';
 import {
@@ -37,6 +46,7 @@ import {
   workMoveFilesToastKey,
 } from './work-feedback';
 import { WorkHero } from './work-hero';
+import { IconChevronLeft } from './work-icons';
 import { WorkSkeleton } from './work-skeleton';
 import styles from './work-page.module.css';
 
@@ -47,6 +57,12 @@ function coversAllActiveFiles(
   if (activeFiles.length === 0) return false;
   const selected = new Set(fileIds);
   return activeFiles.every((file) => selected.has(file.id));
+}
+
+function readSettingsModalForm(): 'dialog' | 'sheet' {
+  return typeof window.matchMedia === 'function' && window.matchMedia(SHEET_QUERY).matches
+    ? 'sheet'
+    : 'dialog';
 }
 
 export function WorkPage(): ReactElement {
@@ -65,20 +81,27 @@ export function WorkPage(): ReactElement {
 
   const [activeWorkId, setActiveWorkId] = useState(workId);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsForm, setSettingsForm] = useState<'dialog' | 'sheet'>('dialog');
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [metadataOpen, setMetadataOpen] = useState(false);
+  const [fileDetailsOpen, setFileDetailsOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [fileListResetKey, setFileListResetKey] = useState(0);
   const [actionBusy, setActionBusy] = useState(false);
   const actionBusyRef = useRef(false);
   const mountedRef = useRef(true);
   const currentWorkIdRef = useRef<string | null>(null);
+  const pageRef = useRef<HTMLElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
 
   if (workId !== activeWorkId) {
     setActiveWorkId(workId);
     setSettingsOpen(false);
     setCategoriesOpen(false);
     setEditOpen(false);
+    setMetadataOpen(false);
+    setFileDetailsOpen(false);
     setDeleteOpen(false);
     setFileListResetKey((count) => count + 1);
   }
@@ -93,6 +116,32 @@ export function WorkPage(): ReactElement {
 
   const activeFiles = activeDetails?.files;
   const currentWorkId = activeDetails?.work.id ?? null;
+
+  const hasLoadedWork = !isLoading && !showSkeleton && activeDetails !== null;
+
+  useLayoutEffect(() => {
+    if (!hasLoadedWork) return;
+    const page = pageRef.current;
+    if (!page) return;
+    if (typeof IntersectionObserver !== 'function') {
+      page.dataset.workPage = 'scrolled';
+      return;
+    }
+
+    page.dataset.workPage = 'top';
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return;
+
+    const observer = new IntersectionObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (!entry || !pageRef.current) return;
+      pageRef.current.dataset.workPage = entry.isIntersecting ? 'top' : 'scrolled';
+    });
+    observer.observe(sentinel);
+    return () => {
+      observer.disconnect();
+    };
+  }, [currentWorkId, hasLoadedWork]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -127,6 +176,19 @@ export function WorkPage(): ReactElement {
     },
     [removing],
   );
+
+  const handleOpenMetadata = useCallback((): void => {
+    if (busy) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      toast.show({
+        key: 'metadata-offline',
+        tone: 'info',
+        message: METADATA_LABELS.offline,
+      });
+      return;
+    }
+    setMetadataOpen(true);
+  }, [busy, toast]);
 
   const handleMarkRead = useCallback(
     async (fileIds: string[]): Promise<boolean> => {
@@ -253,6 +315,13 @@ export function WorkPage(): ReactElement {
     };
   }, [activeDetails?.readerSettings]);
 
+  const activeProgress = activeDetails?.progress;
+  const currentFileId = useMemo(() => {
+    if (!activeFiles || !activeProgress) return undefined;
+    const progressByFileId = new Map(activeProgress.map((entry) => [entry.workFileId, entry]));
+    return resolveCurrentWorkFile(activeFiles, progressByFileId)?.file.id;
+  }, [activeFiles, activeProgress]);
+
   if (isLoading || showSkeleton) {
     if (showSkeleton) {
       return <WorkSkeleton />;
@@ -285,33 +354,57 @@ export function WorkPage(): ReactElement {
   }
 
   const { work, files, progress, categories, categoryIds } = activeDetails;
-  const hasDescription = (work.description?.trim().length ?? 0) > 0;
+  const canSearchMetadata = work.kind === 'manga' || work.kind === 'comic';
+  const SettingsModal = settingsForm === 'sheet' ? Sheet : Dialog;
 
   return (
-    <article className={styles.page}>
-      <WorkHero
-        work={work}
-        files={files}
-        progress={progress}
-        hasReaderSettings={settingsSections.length > 0}
-        busy={busy}
-        onOpenSettings={() => {
-          if (!busy) setSettingsOpen(true);
-        }}
-        onOpenCategories={() => {
-          if (!busy) setCategoriesOpen(true);
-        }}
-        onOpenEdit={() => {
-          if (!busy) setEditOpen(true);
-        }}
-        onRequestDelete={() => {
-          if (!busy) setDeleteOpen(true);
-        }}
-      />
+    <article ref={pageRef} className={styles.page}>
+      <div ref={sentinelRef} className={styles.barSentinel} aria-hidden="true" />
+      <div className={styles.topRow}>
+        <Link to={ROUTES.library} className={styles.backLink}>
+          <IconChevronLeft size={18} />
+          <span>{WORK_LABELS.back}</span>
+        </Link>
+      </div>
 
       <div className={styles.columns}>
         <div className={styles.mainColumn}>
-          {hasDescription ? <SynopsisCard description={work.description} /> : null}
+          <WorkHero
+            work={work}
+            files={files}
+            progress={progress}
+            hasReaderSettings={settingsSections.length > 0}
+            busy={busy}
+            onOpenSettings={() => {
+              if (!busy) {
+                setSettingsForm(readSettingsModalForm());
+                setSettingsOpen(true);
+              }
+            }}
+            onOpenCategories={() => {
+              if (!busy) setCategoriesOpen(true);
+            }}
+            onOpenEdit={() => {
+              if (!busy) setEditOpen(true);
+            }}
+            onOpenFileDetails={() => {
+              if (!busy) setFileDetailsOpen(true);
+            }}
+            onOpenMetadata={canSearchMetadata ? handleOpenMetadata : undefined}
+            onRequestDelete={() => {
+              if (!busy) setDeleteOpen(true);
+            }}
+          />
+
+          <SynopsisCard
+            description={work.description}
+            kind={work.kind}
+            busy={busy}
+            onSearchMetadata={canSearchMetadata ? handleOpenMetadata : undefined}
+            onFillByHand={() => {
+              if (!busy) setEditOpen(true);
+            }}
+          />
 
           <FileList
             files={files}
@@ -328,27 +421,35 @@ export function WorkPage(): ReactElement {
         </div>
 
         <aside className={styles.sideColumn}>
-          <WorkDetailsCard work={work} files={files} />
+          <WorkDetailsCard
+            work={work}
+            files={files}
+            progress={progress}
+            busy={busy}
+            onOpenMetadata={canSearchMetadata ? handleOpenMetadata : undefined}
+          />
         </aside>
       </div>
 
-      <Dialog
-        open={settingsOpen && settingsSections.length > 0}
-        onClose={() => setSettingsOpen(false)}
-        title={WORK_LABELS.settingsTitle}
-        footer={
-          <Button variant="primary" onClick={() => setSettingsOpen(false)}>
-            {WORK_LABELS.done}
-          </Button>
-        }
-      >
-        <ReaderSettingsForm
-          workId={work.id}
-          kind={work.kind}
-          sections={settingsSections}
-          value={readerSettingsValue}
-        />
-      </Dialog>
+      {settingsOpen && settingsSections.length > 0 ? (
+        <SettingsModal
+          open
+          onClose={() => setSettingsOpen(false)}
+          title={WORK_LABELS.settingsTitle}
+          footer={
+            <Button variant="primary" onClick={() => setSettingsOpen(false)}>
+              {WORK_LABELS.done}
+            </Button>
+          }
+        >
+          <ReaderSettingsForm
+            workId={work.id}
+            kind={work.kind}
+            sections={settingsSections}
+            value={readerSettingsValue}
+          />
+        </SettingsModal>
+      ) : null}
 
       <WorkCategoriesDialog
         open={categoriesOpen}
@@ -360,6 +461,22 @@ export function WorkPage(): ReactElement {
       />
 
       <EditWorkDialog open={editOpen} work={work} onClose={() => setEditOpen(false)} />
+
+      <MetadataDialog
+        open={metadataOpen && canSearchMetadata}
+        work={work}
+        onClose={() => setMetadataOpen(false)}
+        onFillByHand={() => {
+          setMetadataOpen(false);
+          setEditOpen(true);
+        }}
+      />
+
+      <TechnicalDetailsDialog
+        files={fileDetailsOpen ? files : []}
+        initialFileId={currentFileId}
+        onClose={() => setFileDetailsOpen(false)}
+      />
 
       <ConfirmDeleteDialog
         open={deleteOpen}

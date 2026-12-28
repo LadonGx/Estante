@@ -1,14 +1,19 @@
 .hero {
-  position: relative;
-  margin-top: calc(-1 * var(--page-gap, 24px));
+  display: block;
 }
 
+/*
+ * Decorative blurred cover anchored to the document top so it reaches behind the fixed top bar
+ * without ever expanding the page width. Negative z-index sits above body's background and below
+ * all page content and fixed bars.
+ */
 .banner {
   position: absolute;
   top: 0;
-  bottom: 0;
-  left: calc(-1 * var(--hero-bleed-left, var(--page-gap, 24px)));
-  right: calc(-1 * var(--hero-bleed-right, var(--page-gap, 24px)));
+  left: 0;
+  right: 0;
+  height: 580px;
+  z-index: -1;
   overflow: hidden;
   pointer-events: none;
 }
@@ -18,8 +23,19 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: blur(28px) saturate(1.1);
-  transform: scale(1.14);
+  object-position: center 22%;
+  filter: blur(44px) saturate(1.45);
+  transform: scale(1.2);
+  opacity: 0.44;
+}
+
+:global([data-theme='oled']) .bannerImage {
+  opacity: 0.46;
+}
+
+:global([data-theme='light']) .bannerImage {
+  filter: blur(44px) saturate(1.55);
+  opacity: 0.36;
 }
 
 .bannerFallback {
@@ -33,38 +49,61 @@
   inset: 0;
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--bg) 38%, transparent) 0%,
-    color-mix(in srgb, var(--bg) 74%, transparent) 66%,
+    color-mix(in srgb, var(--bg) 42%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 52%, transparent) 38%,
+    color-mix(in srgb, var(--bg) 82%, transparent) 72%,
+    var(--bg) 100%
+  );
+}
+
+:global([data-theme='oled']) .bannerScrim {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg) 40%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 50%, transparent) 38%,
+    color-mix(in srgb, var(--bg) 82%, transparent) 72%,
+    var(--bg) 100%
+  );
+}
+
+:global([data-theme='light']) .bannerScrim {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg) 28%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 44%, transparent) 38%,
+    color-mix(in srgb, var(--bg) 78%, transparent) 72%,
     var(--bg) 100%
   );
 }
 
 .content {
   position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 20px;
-  padding: 28px 0 24px;
-  text-align: center;
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr);
+  grid-template-areas:
+    'cover meta'
+    'actions actions';
+  align-items: start;
+  gap: 16px;
 }
 
 .coverSlot {
-  flex: none;
-  width: 148px;
+  grid-area: cover;
+  width: 100%;
 }
 
 .cover {
+  border-radius: 20px;
   border: 1px solid var(--border);
-  box-shadow: 0 14px 32px color-mix(in srgb, var(--reader-bg) 60%, transparent);
+  box-shadow: 0 14px 32px color-mix(in srgb, var(--reader-bg) 50%, transparent);
 }
 
 .meta {
+  grid-area: meta;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 10px;
+  align-items: flex-start;
+  gap: 8px;
   min-width: 0;
   max-width: 100%;
 }
@@ -73,37 +112,72 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
+  gap: 6px;
+}
+
+.metaPill,
+.statusPill {
+  color: var(--text);
 }
 
 .title {
   margin: 0;
   color: var(--text);
   font-family: var(--font-display);
-  font-size: clamp(1.5rem, 3vw, 2.25rem);
+  font-size: 1.75rem;
   font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
   overflow-wrap: break-word;
   max-width: 100%;
 }
 
+/* Boosted muted tint so metadata stays >= 4.5:1 even over a pure white/black cover. */
 .authors {
   margin: 0;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--text) 42%, var(--muted));
   font-family: var(--font-ui);
   font-size: 0.9375rem;
   line-height: 1.4;
+  overflow-wrap: break-word;
+  max-width: 100%;
+}
+
+.altTitles {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: color-mix(in srgb, var(--text) 42%, var(--muted));
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  min-width: 0;
+  max-width: 100%;
+}
+
+:global([data-theme='light']) .authors,
+:global([data-theme='light']) .altTitles {
+  color: color-mix(in srgb, var(--text) 52%, var(--muted));
+}
+
+.altTitlesIcon {
+  flex: none;
+  color: currentColor;
+  opacity: 0.8;
+}
+
+.altTitlesText {
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .actions {
+  grid-area: actions;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
   gap: 10px;
-  margin-top: 8px;
+  min-width: 0;
 }
 
 .cta {
@@ -111,7 +185,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 20px;
   border-radius: var(--radius-pill);
   background-color: var(--fill);
@@ -119,28 +193,78 @@
   font-family: var(--font-ui);
   font-size: 0.9375rem;
   font-weight: 600;
-  line-height: 1;
+  line-height: 1.35;
   text-decoration: none;
+  width: 100%;
   max-width: 100%;
 }
 
-.cta span {
+.ctaContinue {
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.ctaMain {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.ctaFile {
+  font-weight: 600;
+  line-height: 1.35;
+  opacity: 0.95;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 
 .cta:hover {
   opacity: 0.92;
 }
 
-.iconActions {
-  display: inline-flex;
+.secondaryActions {
+  display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+
+.categoriesButton {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background-color: var(--elevated);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.categoriesButton:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--elevated) 84%, var(--text) 16%);
+}
+
+.categoriesButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .actionButton {
+  flex: none;
+  width: 44px;
+  height: 44px;
   background-color: var(--elevated);
   border-color: var(--border);
   color: var(--text);
@@ -154,11 +278,12 @@
 
 .menuSlot {
   display: inline-flex;
+  flex: none;
 }
 
-.menuSlot button[aria-haspopup='menu'] {
-  width: 40px;
-  height: 40px;
+.menuSlot button[aria-haspopup] {
+  width: 44px;
+  height: 44px;
   padding: 0;
   border-radius: var(--radius-pill);
   background-color: var(--elevated);
@@ -166,37 +291,101 @@
   color: var(--text);
 }
 
-.menuSlot button[aria-haspopup='menu']:hover,
-.menuSlot button[aria-haspopup='menu'][aria-expanded='true'] {
+.menuSlot button[aria-haspopup]:hover,
+.menuSlot button[aria-haspopup][aria-expanded='true'] {
   background-color: color-mix(in srgb, var(--elevated) 84%, var(--text) 16%);
   border-color: var(--border);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .cta {
-    transition: opacity 140ms ease;
+  .cta,
+  .categoriesButton {
+    transition:
+      opacity 140ms ease,
+      background-color 140ms ease;
+  }
+}
+
+@media (max-width: 767px) {
+  .banner {
+    height: 460px;
+  }
+
+  .altTitlesText {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 359px) {
+  .content {
+    grid-template-columns: 108px minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .title {
+    font-size: 1.5rem;
   }
 }
 
 @media (min-width: 640px) {
   .content {
-    flex-direction: row;
-    align-items: center;
-    gap: 28px;
-    padding: 36px 0 28px;
-    text-align: left;
+    grid-template-columns: 216px minmax(0, 1fr);
+    grid-template-rows: 1fr auto auto 1fr;
+    grid-template-areas: none;
+    column-gap: 28px;
+    row-gap: 0;
+    align-items: start;
   }
 
   .coverSlot {
-    width: 176px;
+    grid-area: auto;
+    grid-column: 1;
+    grid-row: 1 / -1;
+    align-self: start;
   }
 
   .meta {
-    align-items: flex-start;
+    grid-area: auto;
+    grid-column: 2;
+    grid-row: 2;
+    gap: 10px;
   }
 
-  .badges,
+  .badges {
+    gap: 8px;
+  }
+
+  .title {
+    font-size: clamp(2rem, 3.2vw, 2.75rem);
+  }
+
   .actions {
-    justify-content: flex-start;
+    grid-area: auto;
+    grid-column: 2;
+    grid-row: 3;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 18px;
+  }
+
+  .cta {
+    width: auto;
+  }
+
+  .ctaContinue {
+    min-width: 224px;
+  }
+
+  .secondaryActions {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .categoriesButton {
+    flex: none;
   }
 }

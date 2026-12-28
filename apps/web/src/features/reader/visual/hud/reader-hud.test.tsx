@@ -547,7 +547,7 @@ describe('ReaderHud — panels, focus and layouts', () => {
     expect(links[1]).toHaveAttribute('aria-current', 'page');
     expect(within(links[1]!).getByText(READER_LABELS.currentFile)).toBeInTheDocument();
     expect(within(links[1]!).getAllByText('Cap. 2')).toHaveLength(1);
-    expect(within(links[1]!).getByText('Pág. 14 / 32')).toBeInTheDocument();
+    expect(within(links[1]!).getByText('Pág. 14 de 32')).toBeInTheDocument();
 
     // File 3: not-started + distinct metadata title
     expect(links[2]).toHaveAttribute('href', readerPath(session.files[2]!.id));

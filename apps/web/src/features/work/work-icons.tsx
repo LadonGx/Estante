@@ -20,6 +20,22 @@ function createBaseProps(size: number, props: SVGProps<SVGSVGElement>): SVGProps
   };
 }
 
+export function IconChevronLeft({ size = 18, ...props }: WorkIconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <path d="M14.75 6.25L9 12l5.75 5.75" />
+    </svg>
+  );
+}
+
+export function IconEdit({ size = 20, ...props }: WorkIconProps): ReactElement {
+  return (
+    <svg {...createBaseProps(size, props)}>
+      <path d="M16.5 4.5a2.12 2.12 0 0 1 3 3L8.25 18.75 4 20l1.25-4.25L16.5 4.5Z" />
+    </svg>
+  );
+}
+
 export function IconSliders({ size = 20, ...props }: WorkIconProps): ReactElement {
   return (
     <svg {...createBaseProps(size, props)}>
