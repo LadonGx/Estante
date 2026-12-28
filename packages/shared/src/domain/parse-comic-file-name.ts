@@ -30,6 +30,11 @@ const ATTACHED_MARKER =
 const MARKER_WORD = /^(vol\.?|volume\.?|cap\.?|capitulo\.?|chapter\.?|ch\.?|edicao\.?|ed\.)$/;
 const MARKER_NUMBER = /^(\d+(?:\.\d+)?)([:,.\-–—]?)$/;
 const BARE_NUMBER = /^\d+(?:\.\d+)?$/;
+/** "005 v2" and "c005v2": the second version of a scan, not a volume. */
+const VERSION_WORD = /^v[2-9]$/;
+const VERSION_SUFFIX = /(\d)v[2-9]$/i;
+/** A number written as a chapter: with a leading zero or a decimal part. */
+const PADDED_NUMBER = /^(?:0\d+(?:\.\d+)?|\d+\.\d+)$/;
 
 const TRAILING_SEPARATORS: ReadonlySet<string> = new Set([' ', '-', '–', '—', ':', ',', '|']);
 const LEADING_SEPARATORS: ReadonlySet<string> = new Set([' ', '-', '–', '—', ':']);
@@ -49,6 +54,10 @@ interface Marker {
   end: number;
   /** Nothing follows the number inside its word. */
   clean: boolean;
+  /** Written with the single letter `c`, which is also how ordinary words end ("Plano C4"). */
+  short: boolean;
+  /** An upper case `C` without a leading zero: alone, it needs the batch or the library. */
+  weak: boolean;
 }
 
 /** A number without a marker that may be the chapter. */
@@ -66,6 +75,8 @@ interface Analysis {
   volume: Marker | null;
   chapter: Marker | null;
   bare: BareNumber | null;
+  /** `toSortTitle` of the text before the only marker, when that marker is weak. */
+  weakKey: string | null;
 }
 
 function isComicFile(fileName: string): boolean {
@@ -101,6 +112,35 @@ function removeBracketGroups(text: string): string {
     }
   }
   return result.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * "Neblina.Vol.03.Cap.12": in a name without spaces the dots are the spaces. They stay in decimals
+ * ("010.5"), in initials ("S.O.S") and in `Ed.`, which needs its own.
+ */
+function spaceDots(text: string): string {
+  const groups = matchPairs(text, '(', ')');
+  const dots: number[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const groupEnd = groups.get(i);
+    if (groupEnd !== undefined) i = groupEnd;
+    else if (text[i] === ' ') return text;
+    else if (text[i] === '.') dots.push(i);
+  }
+
+  let result = '';
+  let start = 0;
+  dots.forEach((dot, index) => {
+    const before = text.slice(start, dot);
+    const after = text.slice(dot + 1, dots[index + 1] ?? text.length);
+    const isDecimal =
+      /\d$/.test(before) && !/^\d{4}$/.test(before) && /^\d(?:v[2-9])?$/i.test(after);
+    const isInitial = /^\p{L}$/u.test(before) && /^\p{L}$/u.test(after);
+    const keep = isDecimal || isInitial || before.toLowerCase() === 'ed';
+    result += before + (keep ? '.' : ' ');
+    start = dot + 1;
+  });
+  return (result + text.slice(start)).replace(/\s+/g, ' ').trim();
 }
 
 function tokenize(text: string): Token[] {
@@ -212,22 +252,62 @@ function markerAt(tokens: readonly Token[], index: number): Marker | null {
   const value = toNumber(digits ?? '');
   if (value === null) return null;
   const kind = name?.startsWith('v') ? 'volume' : 'chapter';
-  return { kind, value, start: index, end, clean: tail === '' };
+  const short = name === 'c';
+  const weak = short && token.text.startsWith('C') && !/^0\d/.test(digits ?? '');
+  return { kind, value, start: index, end, clean: tail === '', short, weak };
 }
 
-/** The first volume and the first chapter; a repeated marker is ordinary title text. */
+/** Drops the version of a scan after a chapter: "005 v2", "005v2", "c005 v2", "Cap 05 v2". */
+function dropVersions(tokens: readonly Token[]): Token[] {
+  const cut = tokens.map((token) => {
+    if (token.isGroup || !VERSION_SUFFIX.test(token.text)) return token;
+    const text = token.text.replace(VERSION_SUFFIX, '$1');
+    const isNumber = PADDED_NUMBER.test(text) || ATTACHED_MARKER.test(toSortTitle(text));
+    return isNumber ? { ...token, text } : token;
+  });
+
+  const chapterEnds = new Set<number>();
+  for (let i = 0; i < cut.length; i += 1) {
+    const marker = markerAt(cut, i);
+    if (marker?.kind === 'chapter') chapterEnds.add(marker.end);
+    else if (PADDED_NUMBER.test(cut[i]?.text ?? '')) chapterEnds.add(i + 1);
+    if (marker) i = marker.end - 1;
+  }
+  return dropTokens(
+    cut,
+    (token, index) =>
+      !token.isGroup && chapterEnds.has(index) && VERSION_WORD.test(token.text.toLowerCase()),
+  );
+}
+
+/**
+ * The first volume and the first chapter; a repeated marker is ordinary title text. So is one that
+ * comes after words, when it reads like the end of a title: `C4`, or a volume after the chapter.
+ */
 function findMarkers(tokens: readonly Token[]): {
   volume: Marker | null;
   chapter: Marker | null;
 } {
   let volume: Marker | null = null;
   let chapter: Marker | null = null;
-  for (let i = 0; i < tokens.length; i += 1) {
+  /** Ordinary words since the first marker, not only separators and groups. */
+  let words = false;
+  for (let i = 0; i < tokens.length && (volume === null || chapter === null); i += 1) {
+    const token = tokens[i];
     const marker = markerAt(tokens, i);
-    if (marker === null) continue;
-    if (marker.kind === 'volume') volume ??= marker;
-    else chapter ??= marker;
-    i = marker.end - 1;
+    if (marker !== null) {
+      i = marker.end - 1;
+      const isRepeated = (marker.kind === 'volume' ? volume : chapter) !== null;
+      const readsAsTitle = words && (marker.kind === 'volume' || marker.short);
+      if (!isRepeated && !readsAsTitle) {
+        if (marker.kind === 'volume') volume = marker;
+        else chapter = marker;
+        continue;
+      }
+    } else if (token === undefined || token.isGroup || trimStartSeparators(token.text) === '') {
+      continue;
+    }
+    words = volume !== null || chapter !== null;
   }
   return { volume, chapter };
 }
@@ -260,7 +340,8 @@ function findBareNumber(tokens: readonly Token[], volume: Marker | null): BareNu
 
 /** Rules 1 to 3, and the candidate of rule 4. */
 function analyze(fileName: string): Analysis {
-  let tokens = dropTokens(tokenize(removeBracketGroups(cleanFileName(fileName))), isTagGroup);
+  const text = spaceDots(removeBracketGroups(cleanFileName(fileName)));
+  let tokens = dropVersions(dropTokens(tokenize(text), isTagGroup));
 
   let markers = findMarkers(tokens);
   const starts = [markers.volume, markers.chapter].flatMap((m) => (m ? [m.start] : []));
@@ -272,7 +353,12 @@ function analyze(fileName: string): Analysis {
   }
 
   const bare = markers.chapter === null ? findBareNumber(tokens, markers.volume) : null;
-  return { tokens, ...markers, bare };
+  const { volume, chapter } = markers;
+  const weakKey =
+    volume === null && chapter?.weak
+      ? toSortTitle(trimEndSeparators(join(tokens.slice(0, chapter.start))))
+      : null;
+  return { tokens, ...markers, bare, weakKey };
 }
 
 function toParsedName(analysis: Analysis, bare: BareNumber | null): ParsedComicName {
@@ -328,22 +414,27 @@ export function parseComicFileNames(
 
   // Different numbers per remaining text: the same number twice says nothing about a series.
   const batch = new Map<string, Set<number>>();
+  const count = (key: string, value: number): void => {
+    batch.set(key, (batch.get(key) ?? new Set<number>()).add(value));
+  };
   for (const analysis of analyses) {
-    if (analysis === null || analysis.volume !== null || analysis.bare === null) continue;
-    const { key, value } = analysis.bare;
-    const numbers = batch.get(key) ?? new Set<number>();
-    batch.set(key, numbers.add(value));
+    if (analysis === null || analysis.volume !== null) continue;
+    if (analysis.bare !== null) count(analysis.bare.key, analysis.bare.value);
+    if (analysis.weakKey !== null && analysis.chapter) {
+      count(analysis.weakKey, analysis.chapter.value);
+    }
   }
+  const vouched = (key: string): boolean =>
+    (batch.get(key)?.size ?? 0) >= 2 || existingSeriesKeys.has(key);
 
   return analyses.map((analysis) => {
     if (analysis === null) return { series: null, volume: null, chapter: null, title: null };
 
-    const { bare, volume } = analysis;
-    const accepted =
-      bare !== null &&
-      (bare.sure ||
-        (volume === null &&
-          ((batch.get(bare.key)?.size ?? 0) >= 2 || existingSeriesKeys.has(bare.key))));
+    const { bare, volume, weakKey } = analysis;
+    if (weakKey !== null && !vouched(weakKey)) {
+      return toParsedName({ ...analysis, chapter: null }, null);
+    }
+    const accepted = bare !== null && (bare.sure || (volume === null && vouched(bare.key)));
     return toParsedName(analysis, accepted ? bare : null);
   });
 }

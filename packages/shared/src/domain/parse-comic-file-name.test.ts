@@ -84,9 +84,8 @@ describe('parseComicFileNames: names found in the wild', () => {
     ['Neblina c001-010.cbz', [null, null, null, 'Neblina c001-010']],
     ['Neblina Cap 10,5.cbz', [null, null, null, 'Neblina Cap 10,5']],
     ['Neblina V3NT0.cbz', [null, null, null, 'Neblina V3NT0']],
-    ['Neblina.v01.cbz', [null, null, null, 'Neblina.v01']],
     ['Neblina - 003 - O Farol.cbz', [null, null, null, 'Neblina - 003 - O Farol']],
-    ['C4 no Porto.cbz', [null, null, 4, 'no Porto']],
+    ['C4 no Porto.cbz', [null, null, null, 'C4 no Porto']],
     ['v02 - A Travessia.cbz', [null, 2, null, 'A Travessia']],
     ['001.cbz', [null, null, 1, null]],
     ['Neblina (Zona-Equipe).cbz', [null, null, null, 'Neblina (Zona-Equipe)']],
@@ -286,6 +285,85 @@ describe('parseComicFileNames: a repeated marker', () => {
   });
 });
 
+describe('parseComicFileNames: a second marker inside a title', () => {
+  it.each<[string, Row]>([
+    ['Neblina Vol 1 - Plano C4', ['Neblina', 1, null, 'Plano C4']],
+    ['Neblina Cap 3 - Depois do V2', ['Neblina', null, 3, 'Depois do V2']],
+    ['Neblina Cap 12 - Fim do Volume 1', ['Neblina', null, 12, 'Fim do Volume 1']],
+    // Still structure: next to the first one, or a chapter written in full.
+    ['Neblina Vol 1 C4', ['Neblina', 1, 4, null]],
+    ['Neblina v02 - c010', ['Neblina', 2, 10, null]],
+    ['Neblina Cap 7 - Volume 2', ['Neblina', 2, 7, null]],
+    ['Neblina Vol 2 - Título - Cap 14', ['Neblina', 2, 14, null]],
+  ])('%s', (name, row) => {
+    expect(parse(`${name}.cbz`)).toEqual(parsed(row));
+  });
+});
+
+describe('parseComicFileNames: the version of a scan', () => {
+  it.each<[string, Row]>([
+    ['Neblina 005 v2', ['Neblina', null, 5, null]],
+    ['Neblina 05v2 (Digital)', ['Neblina', null, 5, null]],
+    ['Neblina_005v3', ['Neblina', null, 5, null]],
+    ['Neblina c005 v2', ['Neblina', null, 5, null]],
+    ['Neblina - Cap 05 v2', ['Neblina', null, 5, null]],
+    ['Neblina v02 - c010 v3', ['Neblina', 2, 10, null]],
+    // A volume, not a version.
+    ['Neblina v2', ['Neblina', 2, null, null]],
+    ['Neblina 005 v02', ['Neblina 005', 2, null, null]],
+    ['Neblina 2 v3', ['Neblina 2', 3, null, null]],
+  ])('%s', (name, row) => {
+    expect(parse(`${name}.cbz`)).toEqual(parsed(row));
+  });
+
+  it('joins the version to the other chapters', () => {
+    const names = ['Neblina 004.cbz', 'Neblina 005 v2.cbz', 'Neblina 006.cbz'];
+    expect(parseComicFileNames(names, NO_SERIES).map((name) => name.series)).toEqual([
+      'Neblina',
+      'Neblina',
+      'Neblina',
+    ]);
+  });
+});
+
+describe('parseComicFileNames: an upper case C alone', () => {
+  it('is title text without a second file or the series', () => {
+    expect(parse('Estação C4.cbz')).toEqual(parsed([null, null, null, 'Estação C4']));
+    expect(cleanComicTitle('Estação C4.cbz')).toBe('Estação C4');
+  });
+
+  it('is a chapter with one of them, or with a leading zero', () => {
+    const batch = parseComicFileNames(['Neblina C4.cbz', 'Neblina C5.cbz'], NO_SERIES);
+    expect(batch).toEqual([parsed(['Neblina', null, 4, null]), parsed(['Neblina', null, 5, null])]);
+    expect(parse('Neblina C4.cbz', library('Neblina'))).toEqual(parsed(['Neblina', null, 4, null]));
+    expect(parse('Neblina C04.cbz')).toEqual(parsed(['Neblina', null, 4, null]));
+    expect(parse('Neblina c4.cbz')).toEqual(parsed(['Neblina', null, 4, null]));
+  });
+});
+
+describe('parseComicFileNames: dots instead of spaces', () => {
+  it.each<[string, Row]>([
+    ['Neblina.v01', ['Neblina', 1, null, null]],
+    ['Neblina.Vol.03.Cap.12', ['Neblina', 3, 12, null]],
+    ['Horizonte.de.Cobre.03', ['Horizonte de Cobre', null, 3, null]],
+    ['Neblina.005.(2024).(Digital)', ['Neblina', null, 5, null]],
+    ['[Grupo].Neblina.Ed.3', ['Neblina', null, 3, null]],
+    ['Neblina.c010.5', ['Neblina', null, 10.5, null]],
+    ['Neblina.-.Cap.05.-.O.Observatorio', ['Neblina', null, 5, 'O Observatorio']],
+    ['S.O.S.04', ['S.O.S', null, 4, null]],
+    ['Cidade.2049', [null, null, null, 'Cidade 2049']],
+    ['Neblina.V3NT0', [null, null, null, 'Neblina V3NT0']],
+    // With a space anywhere, the dots are part of the name.
+    ['Dr. Neblina 3.5', [null, null, null, 'Dr. Neblina 3.5']],
+  ])('%s', (name, row) => {
+    expect(parse(`${name}.cbr`)).toEqual(parsed(row));
+  });
+
+  it('cleans the title too', () => {
+    expect(cleanComicTitle('Cartas.do.Mar.Interior.(Digital).cbz')).toBe('Cartas do Mar Interior');
+  });
+});
+
 describe('parseComicFileNames: the batch needs two different numbers', () => {
   it.each([[['Neblina 3.cbz', 'Neblina 3 (Digital).cbz']], [['Neblina 3.cbz', 'Neblina 3.cbr']]])(
     'does not group %j',
@@ -335,6 +413,10 @@ describe('parseComicFileNames: very long names', () => {
     ['open parentheses', '('.repeat(size)],
     ['nested groups', `${'('.repeat(size / 2)}${')'.repeat(size / 2)}`],
     ['separators', `Farol ${'- '.repeat(size / 2)}x Cap 1`],
+    ['dots', `Farol${'.'.repeat(size)}x`],
+    ['dotted words', 'a1.'.repeat(size / 4)],
+    ['repeated short markers', `Farol v1 ${'x C4 '.repeat(size / 5)}`],
+    ['repeated versions', `Farol ${'c05 v2 '.repeat(size / 7)}`],
     ['spaces', `Farol${' '.repeat(size)}x`],
     ['underscores', `Farol${'_'.repeat(size)}x`],
     ['digits', `Farol ${'1'.repeat(size)}x`],
