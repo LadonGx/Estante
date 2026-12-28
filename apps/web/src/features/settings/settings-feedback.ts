@@ -9,6 +9,7 @@ export const SETTINGS_TOAST_KEYS = {
   gridDensity: 'settings:grid-density',
   librarySort: 'settings:library-sort',
   organizeByFileName: 'settings:organize-by-file-name',
+  metadataLanguage: 'settings:metadata-language',
   showContinueReading: 'settings:show-continue',
   sidebar: 'settings:sidebar',
   theme: 'settings:theme',
@@ -21,6 +22,7 @@ const seqByKey: Record<SettingKey, number> = {
   gridDensity: 0,
   librarySort: 0,
   organizeByFileName: 0,
+  metadataLanguage: 0,
   showContinueReading: 0,
   sidebar: 0,
   theme: 0,
@@ -103,6 +105,18 @@ export function saveOrganizeByFileName(
     'organizeByFileName',
     { organizeByFileName },
     FEEDBACK_LABELS.organizeByFileNameFailed,
+    toast,
+  );
+}
+
+export function saveMetadataLanguage(
+  metadataLanguage: AppSettings['metadataLanguage'],
+  toast: ToastContextValue,
+): void {
+  saveAppSetting(
+    'metadataLanguage',
+    { metadataLanguage },
+    FEEDBACK_LABELS.metadataLanguageFailed,
     toast,
   );
 }

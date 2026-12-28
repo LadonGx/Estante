@@ -1,20 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReactElement } from 'react';
+import type { ChangeEvent, ReactElement } from 'react';
 import { useLocation } from 'react-router';
 import {
   NAV_LABELS,
+  SETTINGS_LANGUAGE_LABELS,
   SETTINGS_LABELS,
   SETTINGS_SECTION_LABELS,
   SETTINGS_THEME_LABELS,
 } from '../../constants/labels';
 import { useAppSettings } from '../../data/repos/app-settings-repo';
-import { useToast } from '../../ui';
-import { saveOrganizeByFileName, saveShowContinueReading } from './settings-feedback';
+import { IconChevronDown, useToast } from '../../ui';
+import {
+  saveMetadataLanguage,
+  saveOrganizeByFileName,
+  saveShowContinueReading,
+} from './settings-feedback';
 import { useSidebarSetting } from './sidebar-setting';
 import { STORAGE_SECTION_ID, StorageSection } from './storage-section';
 import { THEME_NAMES, useTheme } from './theme';
 import styles from './settings-page.module.css';
 
+const LANGUAGE_TITLE_ID = 'settings-language-title';
+const LANGUAGE_HINT_ID = 'settings-language-hint';
 const ORGANIZE_TITLE_ID = 'settings-organize-title';
 const ORGANIZE_HINT_ID = 'settings-organize-hint';
 const CONTINUE_TITLE_ID = 'settings-continue-title';
@@ -31,9 +38,17 @@ export function SettingsPage(): ReactElement {
   const { sidebar, setSidebar, ready: sidebarReady } = useSidebarSetting();
   const settings = useAppSettings();
   const ready = settings !== undefined;
+  const metadataLanguage = settings?.metadataLanguage ?? 'pt-BR';
   const organizeByFileName = settings?.organizeByFileName ?? true;
   const showContinueReading = settings?.showContinueReading ?? true;
   const toast = useToast();
+
+  function handleLanguageChange(event: ChangeEvent<HTMLSelectElement>): void {
+    const next = event.target.value;
+    if (next === 'pt-BR' || next === 'en') {
+      saveMetadataLanguage(next, toast);
+    }
+  }
 
   // Navigating to #armazenamento (also from inside the app) scrolls to the section and
   // lands keyboard and screen reader focus on its heading. Wait for the storage card and
@@ -77,6 +92,31 @@ export function SettingsPage(): ReactElement {
         </h2>
 
         <div className={styles.card}>
+          <div className={`${styles.row} ${styles.languageRow}`}>
+            <div className={styles.rowText}>
+              <span id={LANGUAGE_TITLE_ID} className={styles.rowTitle}>
+                {SETTINGS_LABELS.language}
+              </span>
+              <span id={LANGUAGE_HINT_ID} className={styles.hint}>
+                {SETTINGS_LABELS.languageHint}
+              </span>
+            </div>
+            <span className={styles.selectWrap}>
+              <select
+                aria-labelledby={LANGUAGE_TITLE_ID}
+                aria-describedby={LANGUAGE_HINT_ID}
+                value={metadataLanguage}
+                disabled={!ready}
+                onChange={handleLanguageChange}
+                className={styles.select}
+              >
+                <option value="pt-BR">{SETTINGS_LANGUAGE_LABELS['pt-BR']}</option>
+                <option value="en">{SETTINGS_LANGUAGE_LABELS.en}</option>
+              </select>
+              <IconChevronDown size={18} className={styles.selectChevron} aria-hidden="true" />
+            </span>
+          </div>
+
           <label className={`${styles.row} ${styles.toggleRow}`}>
             <span className={styles.rowText}>
               <span id={ORGANIZE_TITLE_ID} className={styles.rowTitle}>
