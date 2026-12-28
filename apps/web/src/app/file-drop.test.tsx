@@ -145,16 +145,16 @@ describe('FileDrop', () => {
     await renderApp('/importar');
     await screen.findByRole('heading', { level: 1, name: 'Importar' });
 
-    // Inside ImportPage's own zone (already calls preventDefault and enqueues): must enter once.
+    // Over the drop area of the page: must enter once.
     const insideFile = comic('dentro.cbz');
-    const zone = screen.getByText('Arraste arquivos aqui ou escolha do dispositivo').parentElement!;
+    const zone = screen.getByTestId('import-drop-area');
     fireEvent.dragEnter(zone, { dataTransfer: fileTransfer([insideFile]) });
     expect(screen.getByText(IMPORT_LABELS.dropToImport)).toBeInTheDocument();
     fireEvent.drop(zone, { dataTransfer: fileTransfer([insideFile]) });
     expect(screen.queryByText(IMPORT_LABELS.dropToImport)).not.toBeInTheDocument();
     expect(add).toHaveBeenCalledTimes(1);
 
-    // Outside ImportPage's zone: FileDrop handles it once.
+    // Outside it: once too.
     add.mockClear();
     const outsideFile = comic('fora.cbz');
     const outsideTransfer = fileTransfer([outsideFile]);

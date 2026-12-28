@@ -314,6 +314,24 @@ export const workRepo = {
     return options.includeDeleted ? works : works.filter(isActive);
   },
 
+  /**
+   * `seriesKey` of every active work with an active `.cbz` file: the series a loose comic file may
+   * be matched against (spec 15). A book never captures a comic.
+   */
+  async listComicSeriesKeys(): Promise<Set<string>> {
+    return db.transaction('r', db.works, db.workFiles, async () => {
+      const files = await db.workFiles
+        .filter((file) => isActive(file) && file.format === 'cbz')
+        .toArray();
+      const works = await db.works.bulkGet([...new Set(files.map((file) => file.workId))]);
+      const keys = new Set<string>();
+      for (const work of works) {
+        if (work && isActive(work) && work.seriesKey !== null) keys.add(work.seriesKey);
+      }
+      return keys;
+    });
+  },
+
   /** Hides the work from History (10). Reading it again clears the flag. */
   async hideFromHistory(workId: string): Promise<void> {
     await db.transaction('rw', db.works, async () => {

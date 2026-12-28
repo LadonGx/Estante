@@ -101,7 +101,7 @@ describe('readPdf', () => {
     expect(error).toBeInstanceOf(ImportAdapterError);
     expect(error).toMatchObject({
       reason: 'encrypted',
-      message: 'Arquivo protegido por senha',
+      message: 'O arquivo tem senha. Salve uma cópia sem senha e importe.',
     });
   });
 
@@ -110,14 +110,14 @@ describe('readPdf', () => {
     await expect(readPdf(corrupt)).rejects.toMatchObject({
       name: 'ImportAdapterError',
       reason: 'corrupt',
-      message: 'Arquivo corrompido ou ilegível',
+      message: 'O arquivo está corrompido. Tente exportar de novo.',
     });
 
     const empty = new File([], 'empty.pdf', { type: 'application/pdf' });
     await expect(readPdf(empty)).rejects.toMatchObject({
       name: 'ImportAdapterError',
       reason: 'corrupt',
-      message: 'Arquivo corrompido ou ilegível',
+      message: 'O arquivo está corrompido. Tente exportar de novo.',
     });
   });
 });

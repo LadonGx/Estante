@@ -5,7 +5,7 @@ export type ImportFormat = FileFormat | 'cbr';
 
 /**
  * Per-file state shown in the queue. The worker only reports `reading`, `converting`, `extracting`
- * and `saving`; `queued`, `done`, `duplicate`, `error` and `cancelled` belong to the coordinator.
+ * and `saving`; `queued`, `paused`, `done`, `duplicate` and `error` belong to the coordinator.
  */
 export type ImportState =
   | 'queued'
@@ -13,28 +13,15 @@ export type ImportState =
   | 'converting'
   | 'extracting'
   | 'saving'
+  | 'paused'
   | 'done'
   | 'duplicate'
-  | 'error'
-  | 'cancelled';
+  | 'error';
 
 export type WorkerImportState = Extract<
   ImportState,
   'reading' | 'converting' | 'extracting' | 'saving'
 >;
-
-/** Queue labels (PT-BR). `error` is shown as `Erro: <message>`. */
-export const IMPORT_STATE_LABELS: Readonly<Record<ImportState, string>> = {
-  queued: 'Na fila',
-  reading: 'Lendo',
-  converting: 'Convertendo CBR → CBZ',
-  extracting: 'Extraindo capa e dados',
-  saving: 'Salvando',
-  done: 'Concluído',
-  duplicate: 'Já está na biblioteca',
-  error: 'Erro',
-  cancelled: 'Cancelado',
-};
 
 /**
  * `ComicInfo.xml`, already parsed and normalized. Every field is optional in the source file:
@@ -127,9 +114,18 @@ export type ImportWorkerResponse =
 
 /** PT-BR messages for the error reasons the worker can report. */
 export const IMPORT_ERROR_MESSAGES: Readonly<Record<ImportErrorReason, string>> = {
-  unsupported: 'Formato não suportado',
-  corrupt: 'Arquivo corrompido ou ilegível',
-  encrypted: 'Arquivo protegido por senha',
-  quota: 'Espaço insuficiente no dispositivo',
-  unknown: 'Não foi possível importar o arquivo',
+  unsupported: 'Este formato não é aceito. Importe um CBZ, CBR, EPUB ou PDF.',
+  corrupt: 'O arquivo está corrompido. Tente exportar de novo.',
+  encrypted: 'O arquivo tem senha. Salve uma cópia sem senha e importe.',
+  quota: 'Falta espaço neste aparelho. Libere espaço e continue a fila.',
+  unknown: 'Não deu para importar. Remova este item e tente de novo.',
 };
+
+/** PT-BR messages for what only the queue can run into. */
+export const IMPORT_QUEUE_ERROR_MESSAGES = {
+  libraryRead: 'Não deu para ler sua biblioteca. Remova este item e importe de novo.',
+  lookup: 'Não deu para conferir o que já está salvo. Remova este item e importe de novo.',
+  restoreNotSaved: 'O arquivo voltou, mas a biblioteca não foi atualizada. Abra a obra e confira.',
+  removedWhileRestoring:
+    'A obra foi removida no meio do caminho. Remova este item e importe de novo.',
+} as const;

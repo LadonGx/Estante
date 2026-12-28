@@ -24,7 +24,7 @@ export interface ImportToastProps {
 }
 
 function isTerminalState(state: ImportState): boolean {
-  return state === 'done' || state === 'duplicate' || state === 'error' || state === 'cancelled';
+  return state === 'done' || state === 'duplicate' || state === 'error';
 }
 
 function itemProgress(item: ImportQueueItem): number {
@@ -32,9 +32,9 @@ function itemProgress(item: ImportQueueItem): number {
     case 'done':
     case 'duplicate':
     case 'error':
-    case 'cancelled':
       return 1;
     case 'queued':
+    case 'paused':
       return 0;
     case 'reading': {
       const percent =
@@ -53,83 +53,34 @@ interface BatchCounts {
   done: number;
   duplicate: number;
   error: number;
-  cancelled: number;
   active: number;
 }
 
+/** A restored file is `done`. */
 function countBatch(batch: readonly ImportQueueItem[]): BatchCounts {
-  let done = 0;
-  let duplicate = 0;
-  let error = 0;
-  let cancelled = 0;
-  let active = 0;
-
+  const counts: BatchCounts = { done: 0, duplicate: 0, error: 0, active: 0 };
   for (const item of batch) {
-    switch (item.state) {
-      case 'done':
-        done += 1;
-        break;
-      case 'duplicate':
-        duplicate += 1;
-        break;
-      case 'error':
-        error += 1;
-        break;
-      case 'cancelled':
-        cancelled += 1;
-        break;
-      default:
-        active += 1;
-        break;
-    }
+    if (item.state === 'done') counts.done += 1;
+    else if (item.state === 'duplicate') counts.duplicate += 1;
+    else if (item.state === 'error') counts.error += 1;
+    else counts.active += 1;
   }
-
-  return { done, duplicate, error, cancelled, active };
+  return counts;
 }
 
 function buildSummaryToast(counts: BatchCounts, onViewQueue: () => void): ToastOptions {
-  const { done, duplicate, error, cancelled } = counts;
-  const hasProblems = error > 0 || cancelled > 0;
+  const { done, duplicate, error } = counts;
+  const duplicates = duplicate > 0 ? IMPORT_TOAST_LABELS.duplicates(duplicate) : null;
 
-  if (hasProblems) {
-    const viewQueueAction = {
-      label: IMPORT_TOAST_LABELS.viewQueue,
-      onClick: onViewQueue,
-    };
-
-    if (done > 0) {
-      const parts: string[] = [];
-      if (error > 0) parts.push(IMPORT_TOAST_LABELS.failed(error));
-      if (cancelled > 0) parts.push(IMPORT_TOAST_LABELS.cancelled(cancelled));
-      if (duplicate > 0) parts.push(IMPORT_TOAST_LABELS.duplicates(duplicate));
-      return {
-        key: IMPORT_TOAST_KEY,
-        tone: 'error',
-        message: IMPORT_TOAST_LABELS.done(done),
-        description: parts.join(' · '),
-        action: viewQueueAction,
-      };
-    }
-
-    if (error > 0) {
-      const parts: string[] = [];
-      if (cancelled > 0) parts.push(IMPORT_TOAST_LABELS.cancelled(cancelled));
-      if (duplicate > 0) parts.push(IMPORT_TOAST_LABELS.duplicates(duplicate));
-      return {
-        key: IMPORT_TOAST_KEY,
-        tone: 'error',
-        message: IMPORT_TOAST_LABELS.failed(error),
-        ...(parts.length > 0 ? { description: parts.join(' · ') } : {}),
-        action: viewQueueAction,
-      };
-    }
-
+  if (error > 0) {
+    const failed = IMPORT_TOAST_LABELS.failed(error);
+    const rest = [done > 0 ? failed : null, duplicates].filter((part) => part !== null);
     return {
       key: IMPORT_TOAST_KEY,
       tone: 'error',
-      message: IMPORT_TOAST_LABELS.cancelled(cancelled),
-      ...(duplicate > 0 ? { description: IMPORT_TOAST_LABELS.duplicates(duplicate) } : {}),
-      action: viewQueueAction,
+      message: done > 0 ? IMPORT_TOAST_LABELS.done(done) : failed,
+      ...(rest.length > 0 ? { description: rest.join(' · ') } : {}),
+      action: { label: IMPORT_TOAST_LABELS.viewQueue, onClick: onViewQueue },
     };
   }
 
@@ -138,7 +89,7 @@ function buildSummaryToast(counts: BatchCounts, onViewQueue: () => void): ToastO
       key: IMPORT_TOAST_KEY,
       tone: 'success',
       message: IMPORT_TOAST_LABELS.done(done),
-      ...(duplicate > 0 ? { description: IMPORT_TOAST_LABELS.duplicates(duplicate) } : {}),
+      ...(duplicates !== null ? { description: duplicates } : {}),
     };
   }
 
@@ -147,6 +98,16 @@ function buildSummaryToast(counts: BatchCounts, onViewQueue: () => void): ToastO
     tone: 'info',
     message: IMPORT_TOAST_LABELS.duplicates(duplicate),
   };
+}
+
+/** What was in the queue when the progress toast was closed by hand. */
+interface Dismissal {
+  ids: ReadonlySet<string>;
+  errors: ReadonlySet<string>;
+}
+
+function errorIds(items: readonly ImportQueueItem[]): string[] {
+  return items.filter((item) => item.state === 'error').map((item) => item.id);
 }
 
 /**
@@ -162,26 +123,34 @@ export function ImportToast({ router, queue }: ImportToastProps): null {
     activeQueue.getSnapshot,
     activeQueue.getSnapshot,
   );
+  const status = useSyncExternalStore(
+    activeQueue.subscribe,
+    activeQueue.getStatus,
+    activeQueue.getStatus,
+  );
   const pathname = useSyncExternalStore(
     router.subscribe,
     () => router.state.location.pathname,
     () => router.state.location.pathname,
   );
   const isOnImportPage = pathname === ROUTES.import || pathname === `${ROUTES.import}/`;
+  const isPaused = status.state === 'paused';
 
-  // If the queue already held only finished items at mount, do not surface a stale summary.
-  const initialAllTerminal = items.length > 0 && items.every((item) => isTerminalState(item.state));
-  const batchStartRef = useRef(initialAllTerminal ? items.length : 0);
-  const reportedEndRef = useRef(initialAllTerminal ? items.length : 0);
-  const batchWasActiveRef = useRef(false);
-  const dismissedAtLengthRef = useRef<number | null>(null);
-  const dismissedErrorCountRef = useRef(0);
+  // Items already summed up, by id: `remove()` makes the list shorter. A queue that only held
+  // finished items at mount does not surface a stale summary.
+  const reportedRef = useRef<Set<string> | null>(null);
+  reportedRef.current ??= new Set(
+    items.every((item) => isTerminalState(item.state)) ? items.map((item) => item.id) : [],
+  );
+  const dismissedRef = useRef<Dismissal | null>(null);
+  const pauseClosedRef = useRef(false);
+  const shownRef = useRef<'progress' | 'paused' | null>(null);
   const programmaticDismissRef = useRef(false);
-  const latestLengthRef = useRef(items.length);
-  const latestErrorCountRef = useRef(0);
+  const latestItemsRef = useRef(items);
 
   useEffect(() => {
     function dismissProgrammatically(): void {
+      shownRef.current = null;
       programmaticDismissRef.current = true;
       try {
         toast.dismiss(IMPORT_TOAST_KEY);
@@ -194,46 +163,46 @@ export function ImportToast({ router, queue }: ImportToastProps): null {
       void router.navigate(ROUTES.import);
     }
 
-    // Queue reset (e.g. test double swapped or cleared).
-    if (items.length < reportedEndRef.current || items.length < batchStartRef.current) {
-      batchStartRef.current = 0;
-      reportedEndRef.current = 0;
-      batchWasActiveRef.current = false;
-      dismissedAtLengthRef.current = null;
-      dismissedErrorCountRef.current = 0;
-    }
+    latestItemsRef.current = items;
+    const reported = reportedRef.current ?? new Set<string>();
 
-    // New files added after the previous batch became empty start a fresh batch.
-    if (!batchWasActiveRef.current && items.length > reportedEndRef.current) {
-      batchStartRef.current = reportedEndRef.current;
-      dismissedAtLengthRef.current = null;
-      dismissedErrorCountRef.current = 0;
-    }
-
-    const batch = items.slice(batchStartRef.current);
-    const counts = countBatch(batch);
-    latestLengthRef.current = items.length;
-    latestErrorCountRef.current = counts.error;
-
-    if (batch.length === 0) {
+    if (isPaused) {
+      if (isOnImportPage) {
+        dismissProgrammatically();
+      } else if (!pauseClosedRef.current) {
+        shownRef.current = 'paused';
+        toast.show({
+          key: IMPORT_TOAST_KEY,
+          tone: 'error',
+          message: IMPORT_TOAST_LABELS.noSpace,
+          action: { label: IMPORT_TOAST_LABELS.viewQueue, onClick: openQueue },
+          onClose: () => {
+            if (!programmaticDismissRef.current) pauseClosedRef.current = true;
+          },
+        });
+      }
       return;
     }
+    pauseClosedRef.current = false;
+    if (shownRef.current === 'paused') dismissProgrammatically();
+
+    const batch = items.filter((item) => !reported.has(item.id));
+    const counts = countBatch(batch);
 
     if (counts.active > 0) {
-      batchWasActiveRef.current = true;
-
       if (isOnImportPage) {
         dismissProgrammatically();
         return;
       }
 
-      if (dismissedAtLengthRef.current !== null) {
-        const hasNewError = counts.error > dismissedErrorCountRef.current;
-        const hasNewFiles = items.length > dismissedAtLengthRef.current;
+      const dismissed = dismissedRef.current;
+      if (dismissed !== null) {
+        const hasNewError = errorIds(batch).some((id) => !dismissed.errors.has(id));
+        const hasNewFiles = items.some((item) => !dismissed.ids.has(item.id));
         if (!hasNewError && !hasNewFiles) {
           return;
         }
-        dismissedAtLengthRef.current = null;
+        dismissedRef.current = null;
       }
 
       const finishedCount = batch.length - counts.active;
@@ -245,6 +214,7 @@ export function ImportToast({ router, queue }: ImportToastProps): null {
           ? IMPORT_TOAST_LABELS.failed(counts.error)
           : IMPORT_TOAST_LABELS.runningHint;
 
+      shownRef.current = 'progress';
       toast.show({
         key: IMPORT_TOAST_KEY,
         tone: 'progress',
@@ -257,34 +227,36 @@ export function ImportToast({ router, queue }: ImportToastProps): null {
         },
         onClose: () => {
           if (programmaticDismissRef.current) return;
-          dismissedAtLengthRef.current = latestLengthRef.current;
-          dismissedErrorCountRef.current = latestErrorCountRef.current;
+          const latest = latestItemsRef.current;
+          dismissedRef.current = {
+            ids: new Set(latest.map((item) => item.id)),
+            errors: new Set(errorIds(latest)),
+          };
         },
       });
       return;
     }
 
-    // All items in the batch reached a terminal state.
-    if (items.length > reportedEndRef.current) {
-      batchWasActiveRef.current = false;
-      reportedEndRef.current = items.length;
-      dismissedAtLengthRef.current = null;
-      dismissedErrorCountRef.current = 0;
+    dismissedRef.current = null;
 
+    // Every item of the batch ended, by itself or because the rest was removed.
+    if (batch.length > 0) {
+      for (const item of batch) reported.add(item.id);
       if (isOnImportPage) {
         dismissProgrammatically();
         return;
       }
-
+      shownRef.current = null;
       toast.show(buildSummaryToast(counts, openQueue));
       return;
     }
 
-    // Entering the Importar screen clears any visible summary toast too.
-    if (isOnImportPage) {
+    // Nothing left to report: a progress toast has no work behind it, and entering the Importar
+    // screen clears any visible summary too.
+    if (isOnImportPage || shownRef.current !== null) {
       dismissProgrammatically();
     }
-  }, [items, isOnImportPage, router, toast]);
+  }, [items, isPaused, isOnImportPage, router, toast]);
 
   return null;
 }

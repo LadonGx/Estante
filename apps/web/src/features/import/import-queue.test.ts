@@ -82,12 +82,7 @@ function createSpyRarExtractor(entries: readonly RarEntry[]): {
 }
 
 function isTerminal(item: ImportQueueItem): boolean {
-  return (
-    item.state === 'done' ||
-    item.state === 'duplicate' ||
-    item.state === 'error' ||
-    item.state === 'cancelled'
-  );
+  return item.state === 'done' || item.state === 'duplicate' || item.state === 'error';
 }
 
 async function waitForQueueIdle(
@@ -486,13 +481,13 @@ describe('import coordinator (integration with worker handler, Dexie and MemoryF
     expect(mangaWork).toBeDefined();
   });
 
-  it('on QuotaExceededError rolls back partial blob, writes no Dexie row, cancels remaining queued items and keeps earlier imports', async () => {
+  it('on QuotaExceededError rolls back partial blob, writes no Dexie row, pauses with the rest waiting and keeps earlier imports', async () => {
     const backing = new MemoryFileStore();
     let putCount = 0;
 
     // File 1 writes 2 blobs (file + cover: putCount 1 & 2).
     // File 2 writes its main file blob (putCount 3), then throws QuotaExceededError on cover (putCount 4),
-    // exercising partial-blob cleanup in step 2 as well as queue cancellation for File 3.
+    // exercising partial-blob cleanup in step 2 as well as the pause before File 3.
     const quotaFileStore: FileStore = {
       async put(key: string, data: Blob): Promise<void> {
         putCount += 1;
@@ -521,11 +516,9 @@ describe('import coordinator (integration with worker handler, Dexie and MemoryF
       'comic',
     );
 
-    const items = await waitForQueueIdle(queue, 3);
-    expect(items[0]?.state).toBe('done');
-    expect(items[1]?.state).toBe('error');
-    expect(items[1]?.message).toBe(IMPORT_ERROR_MESSAGES.quota);
-    expect(items[2]?.state).toBe('cancelled');
+    await waitFor(() => expect(queue.getStatus().state).toBe('paused'));
+    const items = queue.getSnapshot();
+    expect(items.map((item) => item.state)).toEqual(['done', 'paused', 'queued']);
 
     // Only file 1 exists in Dexie and in FileStore (no partial blob from file 2, nothing from file 3).
     const works = await workRepo.list();
@@ -579,11 +572,11 @@ describe('import coordinator (integration with worker handler, Dexie and MemoryF
 
     expect(items[0]).toMatchObject({
       state: 'error',
-      message: 'Formato não suportado',
+      message: 'Este formato não é aceito. Importe um CBZ, CBR, EPUB ou PDF.',
     });
     expect(items[1]).toMatchObject({
       state: 'error',
-      message: 'Arquivo corrompido ou ilegível',
+      message: 'O arquivo está corrompido. Tente exportar de novo.',
     });
     expect(await workRepo.list()).toEqual([]);
     expect(await workFileRepo.list()).toEqual([]);

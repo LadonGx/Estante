@@ -2,13 +2,23 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { FEEDBACK_LABELS, IMPORT_TOAST_LABELS } from '../constants/labels';
-import type { ImportQueue, ImportQueueItem } from '../features/import/import-queue';
+import type {
+  ImportQueue,
+  ImportQueueItem,
+  ImportQueueStatus,
+} from '../features/import/import-queue';
 import { ToastProvider } from '../ui';
 import { ImportToast } from './import-toast';
 import { ROUTES } from './routes';
 
-function createFakeQueue(initial: readonly ImportQueueItem[] = []) {
-  let snapshot: readonly ImportQueueItem[] = initial;
+type FakeItem = Omit<ImportQueueItem, 'displayName'>;
+
+const named = (items: readonly FakeItem[]): ImportQueueItem[] =>
+  items.map((item) => ({ ...item, displayName: item.fileName }));
+
+function createFakeQueue(initial: readonly FakeItem[] = []) {
+  let snapshot: readonly ImportQueueItem[] = named(initial);
+  let status: ImportQueueStatus = { state: 'idle', missingBytes: null };
   const listeners = new Set<() => void>();
 
   const queue: ImportQueue = {
@@ -24,10 +34,22 @@ function createFakeQueue(initial: readonly ImportQueueItem[] = []) {
     getSnapshot() {
       return snapshot;
     },
+    getStatus() {
+      return status;
+    },
+    resume() {
+      // The queue's own tests cover it.
+    },
+    remove() {
+      // Controlled directly via `setItems` in tests.
+    },
   };
 
-  function setItems(next: readonly ImportQueueItem[]): void {
-    snapshot = next;
+  /** A list holding a paused item is a paused queue. */
+  function setItems(next: readonly FakeItem[]): void {
+    snapshot = named(next);
+    const state = next.some((item) => item.state === 'paused') ? 'paused' : 'idle';
+    if (state !== status.state) status = { state, missingBytes: null };
     for (const listener of [...listeners]) {
       listener();
     }
@@ -36,7 +58,7 @@ function createFakeQueue(initial: readonly ImportQueueItem[] = []) {
   return { queue, setItems };
 }
 
-function mountImportToast(initialPath = '/', initialItems: readonly ImportQueueItem[] = []) {
+function mountImportToast(initialPath = '/', initialItems: readonly FakeItem[] = []) {
   const { queue, setItems } = createFakeQueue(initialItems);
   const router = createMemoryRouter(
     [
@@ -208,7 +230,7 @@ describe('ImportToast', () => {
     expect(screen.getByRole('button', { name: IMPORT_TOAST_LABELS.viewQueue })).toBeInTheDocument();
   });
 
-  it('shows truthful summaries for all duplicates, all failed, and quota cancellations', () => {
+  it('shows truthful summaries for all duplicates, and all failed', () => {
     const { setItems } = mountImportToast('/');
 
     // Batch 1: all duplicates.
@@ -248,34 +270,6 @@ describe('ImportToast', () => {
       ]);
     });
     expect(screen.getByText(IMPORT_TOAST_LABELS.failed(1))).toBeInTheDocument();
-    expect(getToastCard()).toHaveAttribute('data-tone', 'error');
-    expect(screen.getByRole('button', { name: IMPORT_TOAST_LABELS.viewQueue })).toBeInTheDocument();
-
-    // Batch 3: quota error + cancelled remaining files.
-    act(() => {
-      setItems([
-        { id: '1', fileName: 'a.cbz', state: 'duplicate' },
-        { id: '2', fileName: 'b.cbz', state: 'duplicate' },
-        { id: '3', fileName: 'c.cbz', state: 'error', message: 'Erro' },
-        { id: '4', fileName: 'd.cbz', state: 'reading' },
-        { id: '5', fileName: 'e.cbz', state: 'queued' },
-        { id: '6', fileName: 'f.cbz', state: 'queued' },
-      ]);
-    });
-    expect(screen.getByText(IMPORT_TOAST_LABELS.running(1, 3))).toBeInTheDocument();
-
-    act(() => {
-      setItems([
-        { id: '1', fileName: 'a.cbz', state: 'duplicate' },
-        { id: '2', fileName: 'b.cbz', state: 'duplicate' },
-        { id: '3', fileName: 'c.cbz', state: 'error', message: 'Erro' },
-        { id: '4', fileName: 'd.cbz', state: 'error', message: 'Espaço insuficiente' },
-        { id: '5', fileName: 'e.cbz', state: 'cancelled' },
-        { id: '6', fileName: 'f.cbz', state: 'cancelled' },
-      ]);
-    });
-    expect(screen.getByText(IMPORT_TOAST_LABELS.failed(1))).toBeInTheDocument();
-    expect(screen.getByText(IMPORT_TOAST_LABELS.cancelled(2))).toBeInTheDocument();
     expect(getToastCard()).toHaveAttribute('data-tone', 'error');
     expect(screen.getByRole('button', { name: IMPORT_TOAST_LABELS.viewQueue })).toBeInTheDocument();
   });
@@ -320,5 +314,94 @@ describe('ImportToast', () => {
       ]);
     });
     expect(screen.getByText(IMPORT_TOAST_LABELS.done(2))).toBeInTheDocument();
+  });
+
+  it('shows the paused queue as an error with "Ver fila", and not again once closed', async () => {
+    const { router, setItems } = mountImportToast('/');
+    const paused: FakeItem[] = [
+      { id: '1', fileName: 'a.cbz', state: 'done' },
+      { id: '2', fileName: 'b.cbz', state: 'paused' },
+      { id: '3', fileName: 'c.cbz', state: 'queued' },
+    ];
+
+    act(() => setItems(paused));
+    expect(screen.getByText(IMPORT_TOAST_LABELS.noSpace)).toBeInTheDocument();
+    expect(getToastCard()).toHaveAttribute('data-tone', 'error');
+
+    // Visiting Importar hides it; leaving without having closed it brings it back.
+    fireEvent.click(screen.getByRole('button', { name: IMPORT_TOAST_LABELS.viewQueue }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(router.state.location.pathname).toBe(ROUTES.import);
+    expect(screen.queryByText(IMPORT_TOAST_LABELS.noSpace)).not.toBeInTheDocument();
+    await act(async () => {
+      await router.navigate('/');
+    });
+    expect(screen.getByText(IMPORT_TOAST_LABELS.noSpace)).toBeInTheDocument();
+
+    // Closed by hand: more files in the same pause do not bring it back.
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.closeToast }));
+    act(() => setItems([...paused, { id: '4', fileName: 'd.cbz', state: 'queued' }]));
+    expect(screen.queryByText(IMPORT_TOAST_LABELS.noSpace)).not.toBeInTheDocument();
+
+    // Resumed, and full again: a new pause says so.
+    act(() => setItems([paused[0]!, { id: '2', fileName: 'b.cbz', state: 'reading' }]));
+    act(() => setItems(paused));
+    expect(screen.getByText(IMPORT_TOAST_LABELS.noSpace)).toBeInTheDocument();
+  });
+
+  it('gives way to progress when the queue continues, and to the summary at the end', () => {
+    const { setItems } = mountImportToast('/');
+
+    act(() => setItems([{ id: '1', fileName: 'a.cbz', state: 'paused' }]));
+    act(() => setItems([{ id: '1', fileName: 'a.cbz', state: 'reading' }]));
+    expect(screen.queryByText(IMPORT_TOAST_LABELS.noSpace)).not.toBeInTheDocument();
+    expect(screen.getByText(IMPORT_TOAST_LABELS.running(1, 1))).toBeInTheDocument();
+
+    act(() => setItems([{ id: '1', fileName: 'a.cbz', state: 'done', outcome: 'restored' }]));
+    expect(screen.getByText(IMPORT_TOAST_LABELS.done(1))).toBeInTheDocument();
+    expect(getToastCard()).toHaveAttribute('data-tone', 'success');
+  });
+
+  it('neither repeats nor loses a summary when items are removed', () => {
+    const { setItems } = mountImportToast('/');
+    const done: FakeItem = { id: '1', fileName: 'a.cbz', state: 'done' };
+    const failed: FakeItem = { id: '2', fileName: 'b.cbz', state: 'error' };
+
+    act(() =>
+      setItems([
+        { ...done, state: 'reading' },
+        { ...failed, state: 'queued' },
+      ]),
+    );
+    act(() => setItems([done, failed]));
+    expect(screen.getByText(IMPORT_TOAST_LABELS.failed(1))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.closeToast }));
+
+    // Removing what was summed up says nothing again.
+    act(() => setItems([done]));
+    expect(getToastCard()).toBeNull();
+
+    // The next batch is counted on its own, although the list is shorter than before.
+    act(() => setItems([done, { id: '3', fileName: 'c.cbz', state: 'reading' }]));
+    expect(screen.getByText(IMPORT_TOAST_LABELS.running(1, 1))).toBeInTheDocument();
+    act(() => setItems([done, { id: '3', fileName: 'c.cbz', state: 'done' }]));
+    expect(screen.getByText(IMPORT_TOAST_LABELS.done(1))).toBeInTheDocument();
+  });
+
+  it('sums up what ended when the rest of the batch is removed, and drops an empty progress', () => {
+    const { setItems } = mountImportToast('/');
+    const paused: FakeItem = { id: '2', fileName: 'b.cbz', state: 'paused' };
+
+    act(() => setItems([{ id: '1', fileName: 'a.cbz', state: 'done' }, paused]));
+    act(() => setItems([{ id: '1', fileName: 'a.cbz', state: 'done' }]));
+    expect(screen.queryByText(IMPORT_TOAST_LABELS.noSpace)).not.toBeInTheDocument();
+    expect(screen.getByText(IMPORT_TOAST_LABELS.done(1))).toBeInTheDocument();
+
+    act(() => setItems([{ id: '3', fileName: 'c.cbz', state: 'queued' }]));
+    expect(screen.getByText(IMPORT_TOAST_LABELS.running(1, 1))).toBeInTheDocument();
+    act(() => setItems([]));
+    expect(getToastCard()).toBeNull();
   });
 });
