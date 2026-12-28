@@ -80,12 +80,6 @@ describe('spec 12 labels', () => {
       '1 arquivo já estava na biblioteca',
       '3 arquivos já estavam na biblioteca',
     ],
-    [
-      'cancelled',
-      IMPORT_TOAST_LABELS.cancelled,
-      '1 arquivo não foi importado',
-      '3 arquivos não foram importados',
-    ],
   ])('agrees in number: %s', (_case, label, one, three) => {
     expect(label(1)).toBe(one);
     expect(label(3)).toBe(three);

@@ -37,17 +37,9 @@ export const SEARCH_LABELS = {
 } as const;
 export const BACK_TO_LIBRARY = 'Voltar para a Biblioteca';
 
-export const THEME_LABELS: Record<ThemeName, string> = {
-  matte: 'Dark Matte',
-  oled: 'OLED',
-  light: 'Claro',
-};
-
 export const SETTINGS_LABELS = {
   theme: 'Tema',
-  sidebar: 'Mostrar barra lateral',
   sidebarHint: 'Em telas largas, troca a barra do topo por uma lateral.',
-  /** Name of the sidebar toggle in the redrawn page; `sidebar` is the old one. */
   sidebarToggle: 'Barra lateral',
   showContinueReadingHint: 'Aparece no topo da Biblioteca.',
   organizeByFileName: 'Organizar pelo nome do arquivo',
@@ -64,7 +56,6 @@ export const SETTINGS_LABELS = {
   freeSpaceAfter: '.',
 } as const;
 
-/** Theme names of the redrawn settings page; `THEME_LABELS` still names OLED the old way. */
 export const SETTINGS_THEME_LABELS: Record<ThemeName, string> = {
   matte: 'Dark Matte',
   oled: 'Preto OLED',
@@ -549,8 +540,6 @@ export const IMPORT_TOAST_LABELS = {
     count === 1
       ? '1 arquivo já estava na biblioteca'
       : `${count} arquivos já estavam na biblioteca`,
-  cancelled: (count: number): string =>
-    count === 1 ? '1 arquivo não foi importado' : `${count} arquivos não foram importados`,
   noSpace: 'Importação parada por falta de espaço',
 } as const;
 
@@ -659,15 +648,11 @@ export const UNSUPPORTED_BROWSER_LABELS = {
 export const SETTINGS_SECTION_LABELS = {
   metadata: 'Metadados',
   appearance: 'Aparência',
-  library: 'Biblioteca',
   storage: 'Armazenamento',
   showContinueReading: 'Mostrar “Continuar lendo”',
-  gridDensity: 'Densidade da grade',
   storageUsed: 'Espaço usado pela Estante neste aparelho',
-  usageOf: (used: string, quota: string): string => `${used} de ${quota}`,
   usageBar: 'Espaço usado do total disponível',
   persisted: 'Armazenamento protegido',
   notPersisted: 'O navegador pode apagar os arquivos se faltar espaço',
-  persist: 'Proteger armazenamento',
   persistRefused: 'O navegador ainda não permitiu. Instalar o app costuma liberar.',
 } as const;
