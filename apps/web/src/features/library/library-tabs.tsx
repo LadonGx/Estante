@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { ReactElement } from 'react';
 import type { Category } from '@estante/shared';
+import { DESKTOP_QUERY, useMediaQuery } from '../../app/use-media-query';
 import {
   KIND_LABELS,
   LIBRARY_LABELS,
@@ -8,7 +9,6 @@ import {
   NAV_LABELS,
 } from '../../constants/labels';
 import { Button, Tabs, type TabItem } from '../../ui';
-import { IconPencil } from './library-icons';
 import type { LibraryTab } from './queries';
 import styles from './library-tabs.module.css';
 
@@ -58,6 +58,7 @@ export function LibraryTabs({
   onManageCategories,
   idPrefix,
 }: LibraryTabsProps): ReactElement {
+  const isWide = useMediaQuery(DESKTOP_QUERY);
   const items = useMemo<TabItem[]>(
     () => [
       { id: 'all', label: LIBRARY_TAB_LABELS.all },
@@ -86,15 +87,16 @@ export function LibraryTabs({
           idPrefix={idPrefix}
         />
       </div>
-      <Button
-        variant="ghost"
-        className={styles.manageButton}
-        onClick={onManageCategories}
-        title={LIBRARY_LABELS.manageCategories}
-      >
-        <IconPencil className={styles.manageIcon} />
-        <span className={styles.manageText}>{LIBRARY_LABELS.manageCategories}</span>
-      </Button>
+      {isWide ? (
+        <Button
+          variant="ghost"
+          className={styles.manageButton}
+          onClick={onManageCategories}
+          title={LIBRARY_LABELS.manageCategories}
+        >
+          {LIBRARY_LABELS.manageCategories}
+        </Button>
+      ) : null}
     </div>
   );
 }

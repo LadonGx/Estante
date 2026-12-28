@@ -8,8 +8,8 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  margin: -4px;
-  padding: 4px;
+  margin: -4px calc(-1 * var(--tabs-edge, 4px));
+  padding: 4px var(--tabs-edge, 4px);
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;

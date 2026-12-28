@@ -40,8 +40,11 @@ export function Tabs({
     if (!list || !tab) return;
     const listRect = list.getBoundingClientRect();
     const tabRect = tab.getBoundingClientRect();
-    const before = tabRect.left - (listRect.left + EDGE);
-    const after = tabRect.right - (listRect.right - EDGE);
+    const computed = window.getComputedStyle(list);
+    const edgeStart = Number.parseFloat(computed.paddingLeft) || EDGE;
+    const edgeEnd = Number.parseFloat(computed.paddingRight) || EDGE;
+    const before = tabRect.left - (listRect.left + edgeStart);
+    const after = tabRect.right - (listRect.right - edgeEnd);
     const delta = before < 0 ? before : after > 0 ? after : 0;
     if (delta === 0) return;
     const left = list.scrollLeft + delta;
