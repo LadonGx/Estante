@@ -275,6 +275,17 @@ describe('SearchField with delayed router updates', () => {
     expect(input).toHaveValue('');
   });
 
+  it.each([
+    ['', 'neblina', '/'],
+    ['neblina', '', '/?aba=manga&q=neblina'],
+  ])('goes back to "%s" when a link wins over "%s", not yet in the address', (q, typed, link) => {
+    const { input, navigateExternal } = renderDelayedSearch(q === '' ? '/' : `/?q=${q}`);
+
+    fireEvent.change(input, { target: { value: typed } });
+    navigateExternal(link);
+    expect(input).toHaveValue(q);
+  });
+
   it('drops pending echoes on a route change and follows Back afterwards', () => {
     const { input, navigateExternal } = renderDelayedSearch('/');
 

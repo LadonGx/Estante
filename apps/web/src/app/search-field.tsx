@@ -64,8 +64,9 @@ export function SearchField({ className, inputRef, onInteract }: SearchFieldProp
     if (index !== -1) {
       // Our own echo settled: drop it and any skipped earlier echoes without disturbing the draft.
       setSent(sent.slice(index + 1));
-    } else if (queryChanged) {
-      // External `q` change (Back, link, Limpar busca): replace the draft and forget older echoes.
+    } else if (queryChanged || sent.length > 0) {
+      // Someone else navigated (Back, link, Limpar busca): replace the draft and forget the echoes
+      // still on their way, which this navigation replaced even when `q` ended up the same.
       if (sent.length > 0) setSent([]);
       setDraft({ path: location.pathname, value: query });
     }
