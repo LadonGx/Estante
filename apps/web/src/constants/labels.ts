@@ -46,8 +46,30 @@ export const THEME_LABELS: Record<ThemeName, string> = {
 export const SETTINGS_LABELS = {
   theme: 'Tema',
   sidebar: 'Mostrar barra lateral',
-  sidebarHint: 'Em telas largas, troca a barra superior por uma barra lateral.',
+  sidebarHint: 'Em telas largas, troca a barra do topo por uma lateral.',
+  /** Name of the sidebar toggle in the redrawn page; `sidebar` is the old one. */
+  sidebarToggle: 'Barra lateral',
+  showContinueReadingHint: 'Aparece no topo da Biblioteca.',
+  organizeByFileName: 'Organizar pelo nome do arquivo',
+  organizeByFileNameHint:
+    'Tira o nome do grupo e junta capítulos da mesma série. Funciona sem internet.',
+  protectFiles: 'Proteger os arquivos',
+  protectFilesHint: 'Pede ao navegador para não apagar sua biblioteca quando faltar espaço.',
+  protect: 'Proteger',
+  used: (size: string): string => `${size} usados`,
+  ofQuota: (size: string): string => `de ${size}`,
+  /** "Para liberar espaço, remova obras na Biblioteca.", split so the last word can be a link. */
+  freeSpaceBefore: 'Para liberar espaço, remova obras na ',
+  freeSpaceLink: 'Biblioteca',
+  freeSpaceAfter: '.',
 } as const;
+
+/** Theme names of the redrawn settings page; `THEME_LABELS` still names OLED the old way. */
+export const SETTINGS_THEME_LABELS: Record<ThemeName, string> = {
+  matte: 'Dark Matte',
+  oled: 'Preto OLED',
+  light: 'Claro',
+};
 
 export const NOT_FOUND_LABELS = {
   title: 'Página não encontrada',
@@ -480,6 +502,7 @@ export const FEEDBACK_LABELS = {
   editWorkFailed: 'Não deu para salvar a obra',
   showContinueFailed: 'Não deu para salvar “Mostrar Continuar lendo”',
   sidebarFailed: 'Não deu para salvar a barra lateral',
+  organizeByFileNameFailed: 'Não deu para salvar “Organizar pelo nome do arquivo”',
   themeFailed: 'Não deu para salvar o tema',
   persistFailed: 'Não deu para pedir a proteção do armazenamento',
   readerSettingsFailed: 'Não deu para salvar as configurações de leitura',
@@ -528,6 +551,62 @@ export const IMPORT_TOAST_LABELS = {
       : `${count} arquivos já estavam na biblioteca`,
   cancelled: (count: number): string =>
     count === 1 ? '1 arquivo não foi importado' : `${count} arquivos não foram importados`,
+  noSpace: 'Importação parada por falta de espaço',
+} as const;
+
+/** The Importar page (spec 15). Error texts of a file stay in `features/import/messages.ts`. */
+export const IMPORT_LABELS = {
+  /** Shown over the whole window while files are dragged onto it. */
+  dropToImport: 'Solte para importar',
+  subtitle: 'Os arquivos ficam só neste aparelho e funcionam sem internet.',
+  dropTitle: 'Solte seus arquivos aqui',
+  /** Title of the drop area on phones, where nothing is dragged. */
+  pickTitle: 'Escolha seus arquivos',
+  acceptedFormats: 'Aceita CBZ, CBR, EPUB e PDF.',
+  /** Only shown while "Organizar pelo nome do arquivo" is on. */
+  namesFromFile: 'Série, volume e capítulo saem do nome do arquivo.',
+  chooseFiles: 'Escolher arquivos',
+  fileInput: 'Escolher arquivos para importar',
+  queueTitle: 'Fila',
+  readyCount: (ready: number, total: number): string =>
+    `${ready} de ${total} ${total === 1 ? 'pronto' : 'prontos'}`,
+  goToLibrary: 'Ir para a Biblioteca',
+  outOfSpace: 'Parada por falta de espaço',
+  resume: 'Continuar',
+  viewWork: 'Ver obra',
+  remove: 'Remover',
+  /** Accessible names: the visible text of the button plus which item it acts on. */
+  viewWorkOf: (name: string): string => `Ver obra de ${name}`,
+  removeItem: (name: string): string => `Remover ${name} da fila`,
+  progressOf: (name: string): string => `Progresso de ${name}`,
+  percent: (value: number): string => `${value}%`,
+  outcomes: {
+    joined: 'Juntado à obra que você já tinha',
+    new: 'Obra nova, ainda sem sinopse',
+    duplicate: 'Já está na biblioteca, nada foi duplicado',
+    restored: 'Arquivo recuperado, seu progresso continua igual',
+  },
+  states: {
+    queued: 'Na fila',
+    reading: 'Lendo',
+    converting: 'Convertendo',
+    extracting: 'Extraindo capa e dados',
+    saving: 'Salvando',
+    paused: 'Sem espaço',
+    done: 'Concluído',
+    duplicate: 'Já está na biblioteca',
+    error: 'Erro',
+  },
+  noSpaceDialog: {
+    title: 'Não cabe mais nada neste aparelho',
+    /** `missing` is a formatted size, or `null` when the browser gives no usable estimate. */
+    description: (missing: string | null): string =>
+      missing === null
+        ? 'Falta espaço para o próximo arquivo. A fila parou, e o que já entrou está salvo.'
+        : `Faltam cerca de ${missing} para o próximo arquivo. A fila parou, e o que já entrou está salvo.`,
+    cancel: 'Cancelar',
+    viewStorage: 'Ver armazenamento',
+  },
 } as const;
 
 export const READER_ERROR_LABELS = {
@@ -578,10 +657,11 @@ export const UNSUPPORTED_BROWSER_LABELS = {
 } as const;
 
 export const SETTINGS_SECTION_LABELS = {
+  metadata: 'Metadados',
   appearance: 'Aparência',
   library: 'Biblioteca',
   storage: 'Armazenamento',
-  showContinueReading: 'Mostrar "Continuar lendo"',
+  showContinueReading: 'Mostrar “Continuar lendo”',
   gridDensity: 'Densidade da grade',
   storageUsed: 'Espaço usado pela Estante neste aparelho',
   usageOf: (used: string, quota: string): string => `${used} de ${quota}`,

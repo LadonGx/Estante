@@ -17,7 +17,46 @@ import {
   LOADING_LABELS,
   READER_ERROR_LABELS,
   REIMPORT_LABELS,
+  IMPORT_LABELS,
+  SETTINGS_LABELS,
 } from './labels';
+
+describe('spec 15 labels', () => {
+  it('names the drop overlay', () => {
+    expect(IMPORT_LABELS.dropToImport).toBe('Solte para importar');
+  });
+
+  it('counts the ready files, in the singular for a queue of one', () => {
+    expect(IMPORT_LABELS.readyCount(0, 1)).toBe('0 de 1 pronto');
+    expect(IMPORT_LABELS.readyCount(1, 1)).toBe('1 de 1 pronto');
+    expect(IMPORT_LABELS.readyCount(2, 5)).toBe('2 de 5 prontos');
+  });
+
+  it('explains the pause with and without an estimate', () => {
+    expect(IMPORT_LABELS.noSpaceDialog.description('86 MB')).toBe(
+      'Faltam cerca de 86 MB para o próximo arquivo. A fila parou, e o que já entrou está salvo.',
+    );
+    expect(IMPORT_LABELS.noSpaceDialog.description(null)).toBe(
+      'Falta espaço para o próximo arquivo. A fila parou, e o que já entrou está salvo.',
+    );
+  });
+
+  it('says which item a button of the queue acts on', () => {
+    expect(IMPORT_LABELS.viewWorkOf('Valkíria de Ferro, Vol. 1')).toBe(
+      'Ver obra de Valkíria de Ferro, Vol. 1',
+    );
+    expect(IMPORT_LABELS.removeItem('Rascunhos antigos')).toBe('Remover Rascunhos antigos da fila');
+  });
+
+  it('writes the storage texts', () => {
+    expect(SETTINGS_LABELS.used('500,9 MB')).toBe('500,9 MB usados');
+    expect(SETTINGS_LABELS.ofQuota('10,1 GB')).toBe('de 10,1 GB');
+    const { freeSpaceBefore, freeSpaceLink, freeSpaceAfter } = SETTINGS_LABELS;
+    expect(`${freeSpaceBefore}${freeSpaceLink}${freeSpaceAfter}`).toBe(
+      'Para liberar espaço, remova obras na Biblioteca.',
+    );
+  });
+});
 
 describe('spec 12 labels', () => {
   it.each<[string, (count: number) => string, string, string]>([
