@@ -302,7 +302,10 @@ function toParsedName(analysis: Analysis, bare: BareNumber | null): ParsedComicN
  * keep the plain `cleanFileName` rule.
  */
 export function cleanComicTitle(fileName: string): string {
-  const fallback = cleanFileName(fileName) || fileName.trim();
+  const raw = fileName.trim();
+  const dot = raw.lastIndexOf('.');
+  // "___.cbz" has nothing left once cleaned: better the raw name, but never with the extension.
+  const fallback = cleanFileName(fileName) || (dot > 0 ? raw.slice(0, dot) : raw);
   if (!isComicFile(fileName)) return fallback;
 
   const { tokens, bare } = analyze(fileName);

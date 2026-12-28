@@ -317,6 +317,7 @@ describe('cleanComicTitle', () => {
     // Nothing is left after rule 2: better the raw name than an empty one.
     ['[Grupo].cbz', '[Grupo]'],
     ['(2024).cbz', '(2024)'],
+    ['___.cbz', '___'],
     // Books and documents keep the current title rule.
     ['[Autor]_Farol_(Digital).epub', '[Autor] Farol (Digital)'],
     ['Farol (2024).pdf', 'Farol (2024)'],
