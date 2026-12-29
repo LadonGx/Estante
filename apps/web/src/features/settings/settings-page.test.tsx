@@ -1,4 +1,5 @@
 import { DEFAULT_APP_SETTINGS } from '@estante/shared';
+import type { ProgressBarPosition } from '@estante/shared';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockViewport, renderApp } from '../../app/test-utils';
@@ -6,6 +7,7 @@ import { DESKTOP_QUERY } from '../../app/use-media-query';
 import {
   FEEDBACK_LABELS,
   NAV_LABELS,
+  PROGRESS_BAR_LABELS,
   SETTINGS_LANGUAGE_LABELS,
   SETTINGS_LABELS,
   SETTINGS_SECTION_LABELS,
@@ -53,22 +55,20 @@ function mockMotion(smooth: boolean): void {
 }
 
 describe('SettingsPage', () => {
-  it('shows the three sections with the new theme names and no removed controls', async () => {
+  it('shows the four sections in order and no removed controls', async () => {
     await renderApp('/configuracoes');
     expect(
       screen.getByRole('heading', { level: 1, name: NAV_LABELS.settings }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { level: 2, name: SETTINGS_SECTION_LABELS.metadata }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('heading', { level: 2, name: SETTINGS_SECTION_LABELS.appearance }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('heading', { level: 2, name: SETTINGS_SECTION_LABELS.storage }),
-    ).toBeInTheDocument();
-
-    expect(screen.queryByRole('heading', { level: 2, name: 'Leitor' })).not.toBeInTheDocument();
+      screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+    ).toEqual([
+      SETTINGS_SECTION_LABELS.metadata,
+      SETTINGS_SECTION_LABELS.appearance,
+      SETTINGS_SECTION_LABELS.reader,
+      SETTINGS_SECTION_LABELS.storage,
+    ]);
+    expect(screen.getByRole('heading', { level: 2, name: 'Leitor' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 2, name: 'Biblioteca' })).not.toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'Compacta' })).not.toBeInTheDocument();
 
@@ -107,6 +107,120 @@ describe('SettingsPage', () => {
     const sidebarSwitch = screen.getByRole('switch', { name: SETTINGS_LABELS.sidebarToggle });
     expect(sidebarSwitch).toHaveAccessibleName(SETTINGS_LABELS.sidebarToggle);
     expect(sidebarSwitch).toHaveAccessibleDescription(SETTINGS_LABELS.sidebarHint);
+
+    const progressBarPicker = screen.getByRole('radiogroup', {
+      name: PROGRESS_BAR_LABELS.title,
+    });
+    expect(progressBarPicker).toHaveAccessibleName(PROGRESS_BAR_LABELS.title);
+    expect(progressBarPicker).toHaveAccessibleDescription(PROGRESS_BAR_LABELS.appHint);
+  });
+
+  const POSITIONS: readonly ProgressBarPosition[] = ['left', 'top', 'right', 'bottom', 'hidden'];
+
+  function positionRadio(position: ProgressBarPosition): HTMLElement {
+    return screen.getByRole('radio', { name: PROGRESS_BAR_LABELS.positions[position] });
+  }
+
+  it('saves each of the five positions and keeps it after mounting again', async () => {
+    for (const position of POSITIONS) {
+      cleanup();
+      resetAppSettingsCacheForTests();
+      await renderApp('/configuracoes');
+
+      const radio = positionRadio(position);
+      await waitFor(() => expect(radio).toBeEnabled());
+      fireEvent.click(radio);
+      await waitFor(() => expect(radio).toBeChecked());
+      await waitFor(async () => expect((await appSettingsRepo.get())?.progressBar).toBe(position));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      cleanup();
+      resetAppSettingsCacheForTests();
+      await renderApp('/configuracoes');
+      const reloaded = positionRadio(position);
+      await waitFor(() => expect(reloaded).toBeEnabled());
+      expect(reloaded).toBeChecked();
+      for (const other of POSITIONS) {
+        if (other !== position) expect(positionRadio(other)).not.toBeChecked();
+      }
+    }
+  });
+
+  it('keeps the position, shows a retryable error toast and saves on retry', async () => {
+    expect(SETTINGS_TOAST_KEYS.progressBar).toBe('settings:progress-bar');
+    await appSettingsRepo.createIfMissing({
+      ...DEFAULT_APP_SETTINGS,
+      theme: 'matte',
+      sidebar: false,
+      gridDensity: 'comfortable',
+      showContinueReading: true,
+      librarySort: 'title',
+    });
+    await renderApp('/configuracoes');
+
+    const top = positionRadio('top');
+    const bottom = positionRadio('bottom');
+    await waitFor(() => expect(top).toBeEnabled());
+    expect(bottom).toBeChecked();
+
+    const spy = vi
+      .spyOn(appSettingsRepo, 'update')
+      .mockRejectedValueOnce(new Error('progress bar fail'));
+    fireEvent.click(top);
+
+    expect(await screen.findByText(FEEDBACK_LABELS.progressBarFailed)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(top).not.toBeChecked();
+    expect(bottom).toBeChecked();
+    expect((await appSettingsRepo.get())?.progressBar).toBe('bottom');
+
+    spy.mockRestore();
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+    await waitFor(async () => expect((await appSettingsRepo.get())?.progressBar).toBe('top'));
+    await waitFor(() => expect(top).toBeChecked());
+    await waitFor(() =>
+      expect(screen.queryByText(FEEDBACK_LABELS.progressBarFailed)).not.toBeInTheDocument(),
+    );
+  });
+
+  it('saves a position chosen with the keyboard and also when the selected one is chosen again', async () => {
+    await appSettingsRepo.createIfMissing({
+      ...DEFAULT_APP_SETTINGS,
+      theme: 'matte',
+      sidebar: false,
+      gridDensity: 'comfortable',
+      showContinueReading: true,
+      librarySort: 'title',
+    });
+    await renderApp('/configuracoes');
+
+    const bottom = positionRadio('bottom');
+    await waitFor(() => expect(bottom).toBeEnabled());
+    expect(bottom).toBeChecked();
+
+    bottom.focus();
+    fireEvent.keyDown(bottom, { key: 'ArrowLeft' });
+    const right = positionRadio('right');
+    await waitFor(async () => expect((await appSettingsRepo.get())?.progressBar).toBe('right'));
+    await waitFor(() => expect(right).toBeChecked());
+    expect(right).toHaveFocus();
+
+    fireEvent.keyDown(right, { key: 'Home' });
+    const left = positionRadio('left');
+    await waitFor(async () => expect((await appSettingsRepo.get())?.progressBar).toBe('left'));
+    await waitFor(() => expect(left).toBeChecked());
+    expect(left).toHaveFocus();
+
+    fireEvent.keyDown(left, { key: 'End' });
+    const hidden = positionRadio('hidden');
+    await waitFor(async () => expect((await appSettingsRepo.get())?.progressBar).toBe('hidden'));
+    await waitFor(() => expect(hidden).toBeChecked());
+    expect(hidden).toHaveFocus();
+
+    const updateSpy = vi.spyOn(appSettingsRepo, 'update');
+    fireEvent.click(hidden);
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledWith({ progressBar: 'hidden' }));
+    expect(hidden).toBeChecked();
   });
 
   it('keeps toggling a switch when its row text is clicked', async () => {

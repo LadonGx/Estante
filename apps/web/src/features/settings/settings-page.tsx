@@ -3,6 +3,7 @@ import type { ChangeEvent, ReactElement } from 'react';
 import { useLocation } from 'react-router';
 import {
   NAV_LABELS,
+  PROGRESS_BAR_LABELS,
   SETTINGS_LANGUAGE_LABELS,
   SETTINGS_LABELS,
   SETTINGS_SECTION_LABELS,
@@ -10,9 +11,11 @@ import {
 } from '../../constants/labels';
 import { useAppSettings } from '../../data/repos/app-settings-repo';
 import { IconChevronDown, useToast } from '../../ui';
+import { ProgressBarPicker } from '../reader/shared/progress-bar-picker';
 import {
   saveMetadataLanguage,
   saveOrganizeByFileName,
+  saveProgressBar,
   saveShowContinueReading,
 } from './settings-feedback';
 import { useSidebarSetting } from './sidebar-setting';
@@ -28,6 +31,8 @@ const CONTINUE_TITLE_ID = 'settings-continue-title';
 const CONTINUE_HINT_ID = 'settings-continue-hint';
 const SIDEBAR_TITLE_ID = 'settings-sidebar-title';
 const SIDEBAR_HINT_ID = 'settings-sidebar-hint';
+const PROGRESS_BAR_TITLE_ID = 'settings-progress-bar-title';
+const PROGRESS_BAR_HINT_ID = 'settings-progress-bar-hint';
 
 export function SettingsPage(): ReactElement {
   const location = useLocation();
@@ -41,6 +46,7 @@ export function SettingsPage(): ReactElement {
   const metadataLanguage = settings?.metadataLanguage ?? 'pt-BR';
   const organizeByFileName = settings?.organizeByFileName ?? true;
   const showContinueReading = settings?.showContinueReading ?? true;
+  const progressBar = settings?.progressBar ?? 'bottom';
   const toast = useToast();
 
   function handleLanguageChange(event: ChangeEvent<HTMLSelectElement>): void {
@@ -207,6 +213,33 @@ export function SettingsPage(): ReactElement {
               className={styles.switch}
             />
           </label>
+        </div>
+      </section>
+
+      <section className={styles.section} aria-labelledby="settings-reader-heading">
+        <h2 id="settings-reader-heading" className={styles.sectionTitle}>
+          {SETTINGS_SECTION_LABELS.reader}
+        </h2>
+
+        <div className={styles.card}>
+          <div className={`${styles.row} ${styles.progressBarRow}`}>
+            <div className={styles.rowText}>
+              <span id={PROGRESS_BAR_TITLE_ID} className={styles.rowTitle}>
+                {PROGRESS_BAR_LABELS.title}
+              </span>
+              <span id={PROGRESS_BAR_HINT_ID} className={styles.hint}>
+                {PROGRESS_BAR_LABELS.appHint}
+              </span>
+            </div>
+            <ProgressBarPicker
+              labelledBy={PROGRESS_BAR_TITLE_ID}
+              describedBy={PROGRESS_BAR_HINT_ID}
+              value={progressBar}
+              disabled={!ready}
+              onChange={(position) => saveProgressBar(position, toast)}
+              className={styles.progressBarPicker}
+            />
+          </div>
         </div>
       </section>
 

@@ -85,6 +85,10 @@
   align-items: center;
 }
 
+.progressBarPicker {
+  max-width: 100%;
+}
+
 .selectWrap {
   position: relative;
   display: inline-flex;
@@ -322,7 +326,8 @@
 }
 
 @media (max-width: 599px) {
-  .languageRow {
+  .languageRow,
+  .progressBarRow {
     flex-direction: column;
     align-items: flex-start;
     gap: 12px;

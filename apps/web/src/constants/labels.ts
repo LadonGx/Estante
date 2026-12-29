@@ -2,6 +2,7 @@ import {
   fileCountNoun,
   type AppSettings,
   type FileCountUnit,
+  type ProgressBarPosition,
   type Work,
   type WorkKind,
 } from '@estante/shared';
@@ -411,6 +412,96 @@ export const READER_LABELS = {
   currentFile: 'Arquivo atual',
 } as const;
 
+export const PROGRESS_BAR_LABELS = {
+  title: 'Barra de progresso',
+  positions: {
+    left: 'Esquerda',
+    top: 'Topo',
+    right: 'Direita',
+    bottom: 'Base',
+    hidden: 'Oculta',
+  } satisfies Record<ProgressBarPosition, string>,
+  appHint: 'Vale para as obras em que você não escolheu outra posição.',
+  workHint: 'Clique em um trecho para ir até a página.',
+} as const;
+
+/** Texts of the shared reader controls (feature 17). */
+export const READER_CONTROLS_LABELS = {
+  tools: 'Ferramentas do leitor',
+  chapters: 'Capítulos',
+  volumes: 'Volumes',
+  readingMode: 'Modo de leitura',
+  /** Accessible name of the button: it says the mode in use. */
+  readingModeCurrent: (mode: string): string => `Modo de leitura: ${mode}`,
+  modeSingle: 'Página única',
+  modeLongStrip: 'Rolagem',
+  fullscreen: 'Tela cheia',
+  exitFullscreen: 'Sair da tela cheia',
+  settings: 'Configurações',
+  settingsTitle: 'Configurações do leitor',
+  settingsSubtitle: 'Salvas só para esta obra.',
+  shortcuts: 'Atalhos',
+  shortcutsTitle: 'Atalhos de teclado',
+  backToWork: 'Voltar para a obra',
+  previousChapter: 'Capítulo anterior',
+  nextChapter: 'Próximo capítulo',
+  previousVolume: 'Volume anterior',
+  nextVolume: 'Próximo volume',
+  /** Second format of the top: "Cap. 12 · 5 de 5". */
+  positionOf: (position: number, count: number): string => `${position} de ${count}`,
+  openChapters: (current: string): string => `Abrir a lista. Atual: ${current}`,
+  currentChapter: 'Lendo agora',
+  pageBar: 'Página',
+  pageOf: (page: number, total: number): string => `${page} de ${total}`,
+  pageAnnouncement: (page: number, total: number): string => `Página ${page} de ${total}`,
+  pageShort: (page: number, total: number): string => `Pág. ${page} de ${total}`,
+} as const;
+
+/** Shortcut cheat sheet of the shared reader controls (feature 17). */
+export const READER_CONTROLS_SHORTCUTS: ReadonlyArray<{
+  keys: readonly string[];
+  action: 'pages' | 'controls' | 'chapters' | 'fullscreen' | 'settings' | 'shortcuts' | 'back';
+  description: string;
+}> = [
+  { keys: ['←', '→'], action: 'pages', description: 'Próxima página e página anterior' },
+  { keys: ['Espaço'], action: 'pages', description: 'Próxima página' },
+  { keys: ['PageUp', 'PageDown'], action: 'pages', description: 'Página anterior e próxima' },
+  { keys: ['Home', 'End'], action: 'pages', description: 'Primeira e última página' },
+  { keys: ['X'], action: 'controls', description: 'Mostrar ou esconder os controles' },
+  { keys: ['C'], action: 'chapters', description: 'Capítulos' },
+  { keys: ['F'], action: 'fullscreen', description: 'Tela cheia' },
+  { keys: ['S'], action: 'settings', description: 'Configurações do leitor' },
+  { keys: ['?'], action: 'shortcuts', description: 'Atalhos de teclado' },
+  { keys: ['Esc'], action: 'back', description: 'Fechar o painel ou voltar para a obra' },
+];
+
+/** Labels of the reader options panel (feature 17). */
+export const READER_OPTIONS_LABELS = {
+  groups: {
+    display: 'Exibição',
+    controls: 'Controles',
+  },
+  readingMode: 'Modo de leitura',
+  modeSingle: 'Página única',
+  modeLongStrip: 'Rolagem',
+  direction: 'Direção',
+  directionAuto: 'Automática',
+  directionLeft: 'Para a esquerda',
+  directionRight: 'Para a direita',
+  directionLeftShort: 'Esquerda',
+  directionRightShort: 'Direita',
+  imageSize: 'Tamanho da imagem',
+  sizeScreen: 'Tela',
+  sizeWidth: 'Largura',
+  background: 'Fundo',
+  backgroundDefault: 'Padrão',
+  backgroundOled: 'OLED',
+  backgroundWhite: 'Branco',
+  restore: 'Restaurar padrões',
+  done: 'Concluir',
+  restored: 'Padrões restaurados',
+} as const;
+
 /** Shortcut cheat sheet of the visual reader (feature 07). */
 export const READER_SHORTCUTS: ReadonlyArray<{ keys: string; description: string }> = [
   { keys: '← / →', description: 'Página anterior / próxima (segue a direção de leitura)' },
@@ -562,6 +653,7 @@ export const FEEDBACK_LABELS = {
   themeFailed: 'Não deu para salvar o tema',
   persistFailed: 'Não deu para pedir a proteção do armazenamento',
   readerSettingsFailed: 'Não deu para salvar as configurações de leitura',
+  progressBarFailed: 'Não deu para salvar a barra de progresso',
   progressFailed: 'Não deu para salvar a posição de leitura',
   hideFromHistoryFailed: 'Não deu para remover do histórico',
   clearHistoryFailed: 'Não deu para limpar o histórico',
@@ -714,6 +806,7 @@ export const UNSUPPORTED_BROWSER_LABELS = {
 export const SETTINGS_SECTION_LABELS = {
   metadata: 'Idioma e metadados',
   appearance: 'Aparência',
+  reader: 'Leitor',
   storage: 'Armazenamento',
   showContinueReading: 'Mostrar “Continuar lendo”',
   storageUsed: 'Espaço usado pela Estante neste aparelho',

@@ -1,0 +1,67 @@
+.root {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background-color: var(--elevated);
+}
+
+.option {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.option:hover:not(:disabled):not(.selected) {
+  color: var(--text);
+}
+
+.option:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.selected {
+  background-color: var(--fill);
+  color: white;
+}
+
+.selected:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+.option:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.disabled {
+  opacity: 0.7;
+}
+
+@media (pointer: coarse) {
+  .option {
+    height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .option {
+    transition:
+      background-color 140ms ease,
+      color 140ms ease,
+      filter 140ms ease;
+  }
+}
