@@ -44,6 +44,13 @@ describe('descriptionToText', () => {
     expect(descriptionToText('<p> </p><div></div><li></li>')).toBeNull();
   });
 
+  it('does not count spaces around blocks as a line', () => {
+    expect(descriptionToText('<p>a</p> <p>b</p>')).toBe('a\nb');
+    expect(descriptionToText('<p>a</p><p> \u00a0 </p><p>b</p>')).toBe('a\nb');
+    expect(descriptionToText('<p>a</p> \n\n <p>b</p>')).toBe('a\n\nb');
+    expect(descriptionToText('a <p>b</p> c')).toBe('a\nb\nc');
+  });
+
   it('does not add a blank line for a break at the end of a paragraph', () => {
     expect(descriptionToText('<p>a<br></p>')).toBe('a');
     expect(descriptionToText('<p>a<br>b</p>')).toBe('a\nb');

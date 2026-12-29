@@ -14,16 +14,17 @@ function readText(root: Node): string {
   const parts: string[] = [];
   const pending: (Node | typeof BLOCK_END)[] = [root];
   let afterBreak = false;
-  let endsWithNewline = false;
+  /** Nothing but spaces was written since the last line break. */
+  let atLineStart = false;
 
   function pushBreak(): void {
     parts.push('\n');
-    endsWithNewline = true;
+    atLineStart = true;
   }
 
   // Neighbouring blocks share one line break; source newlines between them still count.
   function ensureLineBoundary(): void {
-    if (parts.length === 0 || endsWithNewline) return;
+    if (parts.length === 0 || atLineStart) return;
     pushBreak();
   }
 
@@ -39,7 +40,8 @@ function readText(root: Node): string {
       afterBreak = false;
       if (text !== '') {
         parts.push(text);
-        endsWithNewline = text.endsWith('\n');
+        const lastLine = text.slice(text.lastIndexOf('\n') + 1);
+        atLineStart = lastLine.trim() === '' && (atLineStart || lastLine !== text);
       }
     } else if (item instanceof Element) {
       if (HIDDEN_ELEMENTS.has(item.localName)) continue;
