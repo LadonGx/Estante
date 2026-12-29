@@ -54,6 +54,23 @@ function findVisibleImage(stage: HTMLElement | null): HTMLImageElement | null {
   return stage.querySelector<HTMLImageElement>('img:not([hidden])');
 }
 
+interface MeasuredPage {
+  /** From the top of the document. */
+  top: number;
+  height: number;
+  scrollY: number;
+  viewportHeight: number;
+}
+
+function measurePage(rect: DOMRect): MeasuredPage {
+  return {
+    top: rect.top + window.scrollY,
+    height: rect.height,
+    scrollY: window.scrollY,
+    viewportHeight: window.innerHeight,
+  };
+}
+
 interface PageImageProps {
   source: PageSource;
   pageIndex: number;
@@ -121,6 +138,8 @@ export function SinglePageView({
   const stageRef = useRef<HTMLDivElement>(null);
   const pointerStartRef = useRef<PointerStart | null>(null);
   const anchorFractionRef = useRef<number | null>(null);
+  /** Where the page image was when last measured: after a width change it can no longer be read. */
+  const measuredRef = useRef<MeasuredPage | null>(null);
   const holdingAnchorRef = useRef<boolean>(false);
   const lastCodeScrollYRef = useRef<number | null>(null);
   const lastWidthRef = useRef<number>(0);
@@ -134,8 +153,27 @@ export function SinglePageView({
     const rect = img.getBoundingClientRect();
     if (!(rect.height > 0)) return;
     if (stage.clientWidth > 0) lastWidthRef.current = stage.clientWidth;
+    measuredRef.current = measurePage(rect);
     anchorFractionRef.current = (window.innerHeight / 2 - rect.top) / rect.height;
   }, [fit]);
+
+  /**
+   * Called when the width changed: puts in the anchor what was at the middle of the window right
+   * before it, unless the anchor is being held and the person has not scrolled since.
+   */
+  const renewAnchorForWidthChange = useCallback((): void => {
+    const measured = measuredRef.current;
+    if (anchorFractionRef.current === null || measured === null) return;
+    const scrollY = window.scrollY;
+    // A page that got shorter may already have pushed the scroll up to its end.
+    const clamped =
+      scrollY < measured.scrollY &&
+      scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+    const scrolled = !clamped && Math.abs(scrollY - measured.scrollY) > 2;
+    if (holdingAnchorRef.current && !scrolled) return;
+    const middle = (clamped ? measured.scrollY : scrollY) + measured.viewportHeight / 2;
+    anchorFractionRef.current = (middle - measured.top) / measured.height;
+  }, []);
 
   const applyAnchor = useCallback((): void => {
     if (fit !== 'width') return;
@@ -149,10 +187,12 @@ export function SinglePageView({
     const targetY = Math.max(0, imgTop + fraction * rect.height - window.innerHeight / 2);
     window.scrollTo({ top: targetY, behavior: 'instant' as ScrollBehavior });
     lastCodeScrollYRef.current = window.scrollY;
+    measuredRef.current = measurePage(img.getBoundingClientRect());
   }, [fit]);
 
   useEffect(() => {
     anchorFractionRef.current = null;
+    measuredRef.current = null;
     holdingAnchorRef.current = false;
     lastCodeScrollYRef.current = null;
     window.scrollTo(0, 0);
@@ -161,6 +201,7 @@ export function SinglePageView({
   useEffect(() => {
     if (fit !== 'width') {
       anchorFractionRef.current = null;
+      measuredRef.current = null;
       holdingAnchorRef.current = false;
       lastCodeScrollYRef.current = null;
     }
@@ -177,12 +218,13 @@ export function SinglePageView({
     const currentWidth = stage.clientWidth;
     if (lastWidthRef.current > 0 && currentWidth > 0 && currentWidth !== lastWidthRef.current) {
       if (anchorFractionRef.current !== null) {
+        renewAnchorForWidthChange();
         holdingAnchorRef.current = true;
         applyAnchor();
       }
     }
     if (currentWidth > 0) lastWidthRef.current = currentWidth;
-  }, [fit, drawerWidth, applyAnchor]);
+  }, [fit, drawerWidth, applyAnchor, renewAnchorForWidthChange]);
 
   useEffect(() => {
     if (fit !== 'width') return;
@@ -204,6 +246,7 @@ export function SinglePageView({
       ) {
         lastWidthRef.current = stage.clientWidth;
         if (anchorFractionRef.current !== null) {
+          renewAnchorForWidthChange();
           holdingAnchorRef.current = true;
           applyAnchor();
         }
@@ -216,10 +259,17 @@ export function SinglePageView({
 
     const handleResize = (): void => {
       const nextWidth = stage.clientWidth;
-      if (!(nextWidth > 0) || nextWidth === lastWidthRef.current) return;
+      if (!(nextWidth > 0)) return;
+      if (nextWidth === lastWidthRef.current) {
+        // Only the height changed: the page stays still, and its middle is now another point.
+        const measured = measuredRef.current;
+        if (measured !== null && measured.viewportHeight !== window.innerHeight) captureFraction();
+        return;
+      }
       const hadWidth = lastWidthRef.current > 0;
       lastWidthRef.current = nextWidth;
       if (hadWidth && anchorFractionRef.current !== null) {
+        renewAnchorForWidthChange();
         holdingAnchorRef.current = true;
         applyAnchor();
       } else if (anchorFractionRef.current === null) {
@@ -240,13 +290,13 @@ export function SinglePageView({
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', handleResize);
     };
-  }, [fit, applyAnchor, captureFraction]);
+  }, [fit, applyAnchor, captureFraction, renewAnchorForWidthChange]);
 
   const handleVisibleImageLoad = useCallback((): void => {
     if (fit !== 'width') return;
     if (holdingAnchorRef.current) {
       applyAnchor();
-    } else if (anchorFractionRef.current === null) {
+    } else {
       captureFraction();
     }
   }, [fit, applyAnchor, captureFraction]);

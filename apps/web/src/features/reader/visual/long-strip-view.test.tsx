@@ -740,6 +740,125 @@ describe('LongStripView', () => {
     expect(createdUrls.length).toBe(urlsBefore);
   });
 
+  describe('the anchor is what is on screen when the width changes', () => {
+    const wideHeight = estimateDefaultPageHeight(1200);
+    const narrowHeight = estimateDefaultPageHeight(780);
+
+    async function setup(onPageChange = vi.fn()) {
+      setWindowMetrics({ innerWidth: 1200, innerHeight: 800, scrollHeight: 6 * wideHeight + 400 });
+      const { source } = makeFakeSource(6);
+      const view = (drawerWidth: number) => (
+        <LongStripView
+          source={source}
+          total={6}
+          initialPageIndex={1}
+          fit="width"
+          drawerWidth={drawerWidth}
+          onPageChange={onPageChange}
+          onToggleHud={vi.fn()}
+          endCard={<div>Fim</div>}
+        />
+      );
+      const { container, rerender } = render(view(0));
+      await waitFor(() => {
+        expect(screen.getByAltText(READER_LABELS.pageAlt(2, 6))).toBeInTheDocument();
+      });
+      let width = 1200;
+      Object.defineProperty(
+        container.querySelector('[class*="column"]') as HTMLElement,
+        'clientWidth',
+        {
+          configurable: true,
+          get: () => width,
+        },
+      );
+      const scrollBy = (y: number, flush = true) => {
+        window.dispatchEvent(new WheelEvent('wheel', { deltaY: 1 }));
+        setWindowMetrics({ scrollY: y });
+        act(() => {
+          window.dispatchEvent(new Event('scroll'));
+          if (flush) flushRaf();
+        });
+      };
+      const drawer = (open: boolean) => {
+        width = open ? 780 : 1200;
+        rerender(view(open ? 420 : 0));
+      };
+      const resizeHeight = (innerHeight: number) => {
+        setWindowMetrics({ innerHeight });
+        act(() => {
+          window.dispatchEvent(new Event('resize'));
+        });
+      };
+      scrollBy(wideHeight + 900);
+      onPageChange.mockClear();
+      return { onPageChange, scrollBy, drawer, resizeHeight };
+    }
+
+    it('after the window got taller with the drawer closed', async () => {
+      const { onPageChange, drawer, resizeHeight } = await setup();
+      const y = window.scrollY;
+      resizeHeight(1000);
+      expect(window.scrollY).toBe(y);
+
+      drawer(true);
+      // Still the point of page 2 that was at the middle of the taller window.
+      const fraction = (y + 500 - wideHeight) / wideHeight;
+      expect(window.scrollY).toBeCloseTo(narrowHeight + fraction * narrowHeight - 500, 0);
+      drawer(false);
+      expect(window.scrollY).toBeCloseTo(y, 0);
+      expect(onPageChange).not.toHaveBeenCalled();
+    });
+
+    it('after the window got taller with the drawer open', async () => {
+      const { onPageChange, drawer, resizeHeight } = await setup();
+      drawer(true);
+      const y = window.scrollY;
+      resizeHeight(1000);
+      expect(window.scrollY).toBe(y);
+
+      drawer(false);
+      const fraction = (y + 500 - narrowHeight) / narrowHeight;
+      expect(window.scrollY).toBeCloseTo(wideHeight + fraction * wideHeight - 500, 0);
+      expect(onPageChange).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])(
+      'keeps and reports a scroll of the same instant (drawer open before: %s)',
+      async (openBefore) => {
+        const { onPageChange, scrollBy, drawer } = await setup();
+        if (openBefore) drawer(true);
+        const from = openBefore ? narrowHeight : wideHeight;
+        const to = openBefore ? wideHeight : narrowHeight;
+
+        // The middle of page 4, with its frame still to come when the drawer moves.
+        scrollBy(3.5 * from - 400, false);
+        expect(onPageChange).not.toHaveBeenCalled();
+        drawer(!openBefore);
+
+        expect(window.scrollY).toBeCloseTo(3.5 * to - 400, 0);
+        act(() => flushRaf());
+        expect(onPageChange).toHaveBeenCalledTimes(1);
+        expect(onPageChange).toHaveBeenCalledWith(3);
+      },
+    );
+
+    it('does not take a push of the browser for a scroll of the person', async () => {
+      const { onPageChange, drawer } = await setup();
+      const y = window.scrollY;
+      const now = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 1000);
+      // The document got shorter and the browser left the page at its end.
+      setWindowMetrics({ scrollY: y - 300, scrollHeight: y - 300 + 800 });
+      drawer(true);
+      now.mockRestore();
+
+      const fraction = (y + 400 - wideHeight) / wideHeight;
+      expect(window.scrollY).toBeCloseTo(narrowHeight + fraction * narrowHeight - 400, 0);
+      act(() => flushRaf());
+      expect(onPageChange).not.toHaveBeenCalled();
+    });
+  });
+
   it('never reports a page on mount when real low page heights arrive and shrink the document', async () => {
     const { source } = makeFakeSource(12);
     const onPageChange = vi.fn();

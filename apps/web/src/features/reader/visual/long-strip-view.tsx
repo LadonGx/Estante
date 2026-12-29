@@ -33,7 +33,7 @@ import {
   scrollYForViewportAnchor,
   syncHeightMapForWidth,
 } from './long-strip-metrics';
-import type { PointerOrigin, ViewportAnchor } from './long-strip-metrics';
+import type { PageSpan, PointerOrigin, ViewportAnchor } from './long-strip-metrics';
 import { usePageImage } from './use-page-image';
 import type { LongStripHandle, PageSource, ReaderFit } from './types';
 import styles from './long-strip-view.module.css';
@@ -243,7 +243,8 @@ export function LongStripView({
   // - `pinnedPageRef`: mount or imperative jump (`scrollToPage`); real image heights re-align the
   //   page's start without reporting any page change until the person scrolls.
   // - `holdingAnchorRef`: column width changed; the user's middle-of-window anchor is held across
-  //   re-measurements until the person scrolls.
+  //   re-measurements until the person scrolls. Outside of that an old `anchorRef` is stale: every
+  //   new sequence of width changes captures what is on screen at that moment.
   // - `suppressHeightClampRef`: a height-only resize happened while the person was not scrolling,
   //   so a browser clamp at the bottom must not report.
   // - `lastCodeScrollYRef`: exact scrollY landed on by our code / virtualizer.
@@ -387,6 +388,55 @@ export function LongStripView({
     applyCodePositionRef.current = applyCodePosition;
   }, [applyCodePosition]);
 
+  /** Makes the anchor the point at the middle of the window, `scrollY` being where the page is. */
+  const captureAnchor = useCallback(
+    (scrollY: number, height: number): readonly PageSpan[] => {
+      // A scroll whose event has not arrived yet: the items must be the ones around it.
+      syncVirtualizerScrollOffset(virtualizer, scrollY);
+      const items = virtualizer.getVirtualItems();
+      anchorRef.current = captureViewportAnchor(items, scrollY, height) ?? {
+        pageIndex: lastReportedPageRef.current,
+        fraction: 0,
+      };
+      return items;
+    },
+    [virtualizer],
+  );
+
+  /** Prepares the anchor right before a width change moves the pages. */
+  const renewAnchorForWidthChange = useCallback((): void => {
+    const codeY = lastCodeScrollYRef.current;
+    const scrollY = window.scrollY;
+    const previousHeight = prevViewportHeightRef.current;
+    const leftCodePosition = codeY === null || Math.abs(scrollY - codeY) > 2;
+    const unseenScroll = leftCodePosition && scrollY !== prevScrollYRef.current;
+    const scrolledByPerson = unseenScroll && isUserScrollActive();
+    if (holdingAnchorRef.current && anchorRef.current !== null && !scrolledByPerson) return;
+
+    // The browser may already have pushed the scroll up to the end of a document that got shorter.
+    const clamped =
+      unseenScroll &&
+      !scrolledByPerson &&
+      scrollY < prevScrollYRef.current &&
+      scrollY + getViewportHeight() >= getDocumentHeight() - BOTTOM_SCROLL_EPSILON_PX;
+    const items = captureAnchor(clamped ? prevScrollYRef.current : scrollY, previousHeight);
+    if (!scrolledByPerson) return;
+
+    // The scroll waiting for its frame will look like one of ours after this: report it now.
+    const page = resolveCurrentPageIndex({
+      items,
+      total,
+      scrollY,
+      viewportHeight: previousHeight,
+      // At the end only when it was the end before the change too.
+      documentHeight: Math.max(prevDocHeightRef.current, getDocumentHeight()),
+    });
+    if (page !== lastReportedPageRef.current) {
+      lastReportedPageRef.current = page;
+      onPageChangeRef.current(page);
+    }
+  }, [captureAnchor, isUserScrollActive, total]);
+
   const measureLayout = useCallback(
     (reanchor = true): void => {
       const nextWidth = readColumnWidth(columnRef.current, stageRef.current, fit);
@@ -395,13 +445,7 @@ export function LongStripView({
       const heightChanged = nextViewportHeight !== prevViewportHeightRef.current;
 
       if (widthChanged && reanchor && didInitialScrollRef.current && total > 0) {
-        if (anchorRef.current === null) {
-          anchorRef.current = captureViewportAnchor(
-            virtualizer.getVirtualItems(),
-            window.scrollY,
-            prevViewportHeightRef.current,
-          ) ?? { pageIndex: lastReportedPageRef.current, fraction: 0 };
-        }
+        renewAnchorForWidthChange();
         pinnedPageRef.current = null;
         holdingAnchorRef.current = true;
         suppressHeightClampRef.current = false;
@@ -450,6 +494,10 @@ export function LongStripView({
           suppressHeightClampRef.current = true;
           lastCodeScrollYRef.current = window.scrollY;
         }
+        // The page stays still, so the middle of the window is now another point of it.
+        if (!widthChanged && holdingAnchorRef.current) {
+          captureAnchor(window.scrollY, nextViewportHeight);
+        }
         setViewportHeight(nextViewportHeight);
       }
 
@@ -458,7 +506,16 @@ export function LongStripView({
         setScrollMargin((prev) => (prev === nextScrollMargin ? prev : nextScrollMargin));
       }
     },
-    [codeScrollTo, fit, isUserScrollActive, scrollMargin, total, virtualizer],
+    [
+      captureAnchor,
+      codeScrollTo,
+      fit,
+      isUserScrollActive,
+      renewAnchorForWidthChange,
+      scrollMargin,
+      total,
+      virtualizer,
+    ],
   );
 
   useLayoutEffect(() => {
@@ -684,6 +741,7 @@ export function LongStripView({
           suppressHeightClampRef.current = true;
           lastCodeScrollYRef.current = window.scrollY;
           prevScrollYRef.current = window.scrollY;
+          if (holdingAnchorRef.current) captureAnchor(window.scrollY, currentViewportHeight);
           setViewportHeight(currentViewportHeight);
           return;
         }
@@ -770,7 +828,7 @@ export function LongStripView({
         window.cancelAnimationFrame(rafId);
       }
     };
-  }, [fit, isUserScrollActive, measureLayout, total, virtualizer]);
+  }, [captureAnchor, fit, isUserScrollActive, measureLayout, total, virtualizer]);
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const button = event.button ?? 0;

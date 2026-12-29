@@ -412,6 +412,98 @@ describe('SinglePageView scroll', () => {
     rerenderWith({ fit: 'width', drawerWidth: 0 });
     expect(scrollY).toBeCloseTo(2100, 1);
   });
+
+  describe('the width-fit anchor is what is on screen when the width changes', () => {
+    async function setup() {
+      let innerHeight = 900;
+      Object.defineProperty(window, 'innerHeight', { configurable: true, get: () => innerHeight });
+      let scrollY = 0;
+      Object.defineProperty(window, 'scrollY', { configurable: true, get: () => scrollY });
+      scrollTo.mockImplementation((arg?: ScrollToOptions | number, y?: number) => {
+        scrollY = typeof arg === 'number' ? (y ?? 0) : (arg?.top ?? 0);
+      });
+      const { stage, rerenderWith } = renderView({
+        source: new FakeSource(),
+        fit: 'width',
+        drawerWidth: 0,
+      });
+      const img = await screen.findByRole('img', { name: 'Página 1 de 10' });
+      let width = 1440;
+      Object.defineProperty(stage, 'clientWidth', { configurable: true, get: () => width });
+      vi.spyOn(img, 'getBoundingClientRect').mockImplementation(
+        () => new DOMRect(0, -scrollY, width, width * 5),
+      );
+      scrollY = 2100;
+      window.dispatchEvent(new Event('scroll'));
+      return {
+        y: () => scrollY,
+        /** Moves the page without its scroll event, as in the instant before it arrives. */
+        moveTo: (next: number) => {
+          scrollY = next;
+        },
+        drawer: (open: boolean) => {
+          width = open ? 1020 : 1440;
+          rerenderWith({ fit: 'width', drawerWidth: open ? 420 : 0 });
+        },
+        resizeHeight: (next: number) => {
+          innerHeight = next;
+          window.dispatchEvent(new Event('resize'));
+        },
+      };
+    }
+
+    afterEach(() => {
+      Reflect.deleteProperty(document.documentElement, 'scrollHeight');
+    });
+
+    const setDocumentHeight = (value: number) =>
+      Object.defineProperty(document.documentElement, 'scrollHeight', {
+        value,
+        configurable: true,
+      });
+
+    it('after the window got taller with the drawer closed or open', async () => {
+      const view = await setup();
+      setDocumentHeight(7200);
+      view.resizeHeight(1100);
+      expect(view.y()).toBe(2100);
+      view.drawer(true);
+      expect(view.y()).toBeCloseTo((2650 / 7200) * 5100 - 550, 1);
+      view.drawer(false);
+      expect(view.y()).toBeCloseTo(2100, 1);
+
+      view.drawer(true);
+      const narrowY = view.y();
+      view.resizeHeight(900);
+      expect(view.y()).toBe(narrowY);
+      view.drawer(false);
+      expect(view.y()).toBeCloseTo(((narrowY + 450) / 5100) * 7200 - 450, 1);
+    });
+
+    it('after a scroll whose event has not arrived', async () => {
+      const view = await setup();
+      setDocumentHeight(7200);
+      view.moveTo(3000);
+      view.drawer(true);
+      expect(view.y()).toBeCloseTo((3450 / 7200) * 5100 - 450, 1);
+
+      view.moveTo(1000);
+      view.drawer(false);
+      expect(view.y()).toBeCloseTo((1450 / 5100) * 7200 - 450, 1);
+    });
+
+    it('when the shorter page pushed the scroll up to its end', async () => {
+      const view = await setup();
+      setDocumentHeight(7200);
+      view.moveTo(6300);
+      window.dispatchEvent(new Event('scroll'));
+      // The browser already did this when the width of the drawer is applied.
+      setDocumentHeight(5100);
+      view.moveTo(4200);
+      view.drawer(true);
+      expect(view.y()).toBeCloseTo((6750 / 7200) * 5100 - 450, 1);
+    });
+  });
 });
 
 describe('SinglePageView taps', () => {
