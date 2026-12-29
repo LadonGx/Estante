@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactElement } from 'react';
 import { READER_LABELS } from '../../../constants/labels';
 import { PageFailed } from '../reader-error';
@@ -14,6 +14,8 @@ export interface SinglePageViewProps {
   pageIndex: number;
   fit: ReaderFit;
   direction: ReaderDirection;
+  /** Width of the desktop drawer currently open (0 when closed); triggers synchronous re-anchoring. */
+  drawerWidth?: number;
   onAction(action: Exclude<ReaderAction, null>): void;
 }
 
@@ -47,6 +49,11 @@ function stageXRatio(stage: HTMLElement | null, clientX: number): number {
   return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
 }
 
+function findVisibleImage(stage: HTMLElement | null): HTMLImageElement | null {
+  if (!stage) return null;
+  return stage.querySelector<HTMLImageElement>('img:not([hidden])');
+}
+
 interface PageImageProps {
   source: PageSource;
   pageIndex: number;
@@ -54,6 +61,7 @@ interface PageImageProps {
   fit: ReaderFit;
   visible: boolean;
   onSkip(): void;
+  onImageLoad?: () => void;
 }
 
 function PageImage({
@@ -63,6 +71,7 @@ function PageImage({
   fit,
   visible,
   onSkip,
+  onImageLoad,
 }: PageImageProps): ReactElement | null {
   const [attempt, setAttempt] = useState(0);
   const image = usePageImage(source, pageIndex, true, attempt);
@@ -94,6 +103,7 @@ function PageImage({
       aria-hidden={visible ? undefined : true}
       draggable={false}
       className={className}
+      onLoad={visible ? onImageLoad : undefined}
       onError={() => setBrokenUrl(image.url)}
     />
   );
@@ -105,15 +115,141 @@ export function SinglePageView({
   pageIndex,
   fit,
   direction,
+  drawerWidth = 0,
   onAction,
 }: SinglePageViewProps): ReactElement {
   const stageRef = useRef<HTMLDivElement>(null);
   const pointerStartRef = useRef<PointerStart | null>(null);
+  const anchorFractionRef = useRef<number | null>(null);
+  const holdingAnchorRef = useRef<boolean>(false);
+  const lastCodeScrollYRef = useRef<number | null>(null);
+  const lastWidthRef = useRef<number>(0);
   const context: InputContext = { mode: 'single', direction };
 
+  const captureFraction = useCallback((): void => {
+    if (fit !== 'width') return;
+    const stage = stageRef.current;
+    const img = findVisibleImage(stage);
+    if (!stage || !img) return;
+    const rect = img.getBoundingClientRect();
+    if (!(rect.height > 0)) return;
+    if (stage.clientWidth > 0) lastWidthRef.current = stage.clientWidth;
+    anchorFractionRef.current = (window.innerHeight / 2 - rect.top) / rect.height;
+  }, [fit]);
+
+  const applyAnchor = useCallback((): void => {
+    if (fit !== 'width') return;
+    const fraction = anchorFractionRef.current;
+    if (fraction === null) return;
+    const img = findVisibleImage(stageRef.current);
+    if (!img) return;
+    const rect = img.getBoundingClientRect();
+    if (!(rect.height > 0)) return;
+    const imgTop = rect.top + window.scrollY;
+    const targetY = Math.max(0, imgTop + fraction * rect.height - window.innerHeight / 2);
+    window.scrollTo({ top: targetY, behavior: 'instant' as ScrollBehavior });
+    lastCodeScrollYRef.current = window.scrollY;
+  }, [fit]);
+
   useEffect(() => {
+    anchorFractionRef.current = null;
+    holdingAnchorRef.current = false;
+    lastCodeScrollYRef.current = null;
     window.scrollTo(0, 0);
   }, [pageIndex]);
+
+  useEffect(() => {
+    if (fit !== 'width') {
+      anchorFractionRef.current = null;
+      holdingAnchorRef.current = false;
+      lastCodeScrollYRef.current = null;
+    }
+  }, [fit]);
+
+  // Preserve the vertical fraction at the middle of the window across width changes only
+  // (drawer open/close, horizontal resize, orientation); height-only changes (e.g. mobile address
+  // bar while scrolling) never re-anchor or fight the user's scroll.
+  useLayoutEffect(() => {
+    if (fit !== 'width') return;
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const currentWidth = stage.clientWidth;
+    if (lastWidthRef.current > 0 && currentWidth > 0 && currentWidth !== lastWidthRef.current) {
+      if (anchorFractionRef.current !== null) {
+        holdingAnchorRef.current = true;
+        applyAnchor();
+      }
+    }
+    if (currentWidth > 0) lastWidthRef.current = currentWidth;
+  }, [fit, drawerWidth, applyAnchor]);
+
+  useEffect(() => {
+    if (fit !== 'width') return;
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    // Intent alone (tap, wheel at a dead end, wheel inside a panel) never releases the anchor;
+    // only a real scroll away from `lastCodeScrollYRef` replaces it.
+    const onScroll = (): void => {
+      const codeY = lastCodeScrollYRef.current;
+      if (codeY !== null && Math.abs(window.scrollY - codeY) <= 2) {
+        return;
+      }
+      // If width just changed before ResizeObserver ran, re-anchor instead of replacing.
+      if (
+        lastWidthRef.current > 0 &&
+        stage.clientWidth > 0 &&
+        stage.clientWidth !== lastWidthRef.current
+      ) {
+        lastWidthRef.current = stage.clientWidth;
+        if (anchorFractionRef.current !== null) {
+          holdingAnchorRef.current = true;
+          applyAnchor();
+        }
+        return;
+      }
+      holdingAnchorRef.current = false;
+      lastCodeScrollYRef.current = null;
+      captureFraction();
+    };
+
+    const handleResize = (): void => {
+      const nextWidth = stage.clientWidth;
+      if (!(nextWidth > 0) || nextWidth === lastWidthRef.current) return;
+      const hadWidth = lastWidthRef.current > 0;
+      lastWidthRef.current = nextWidth;
+      if (hadWidth && anchorFractionRef.current !== null) {
+        holdingAnchorRef.current = true;
+        applyAnchor();
+      } else if (anchorFractionRef.current === null) {
+        captureFraction();
+      }
+    };
+
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(handleResize);
+      observer.observe(stage);
+    }
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', handleResize, { passive: true });
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [fit, applyAnchor, captureFraction]);
+
+  const handleVisibleImageLoad = useCallback((): void => {
+    if (fit !== 'width') return;
+    if (holdingAnchorRef.current) {
+      applyAnchor();
+    } else if (anchorFractionRef.current === null) {
+      captureFraction();
+    }
+  }, [fit, applyAnchor, captureFraction]);
 
   const emit = (action: ReaderAction): void => {
     if (action !== null) onAction(action);
@@ -174,6 +310,7 @@ export function SinglePageView({
           fit={fit}
           visible={index === pageIndex}
           onSkip={() => onAction('next')}
+          onImageLoad={handleVisibleImageLoad}
         />
       ))}
     </div>

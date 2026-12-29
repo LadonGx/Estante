@@ -126,12 +126,16 @@ describe('mapKey', () => {
 });
 
 describe('mapTap', () => {
-  it('mirrors the side zones on a single page', () => {
+  it('mirrors the 30% side zones and 40% center zone on a single page', () => {
     const zones: Array<[number, Record<'ltr' | 'rtl', ReaderAction>]> = [
-      [0.1, { ltr: 'prev', rtl: 'next' }],
-      [0.5, { ltr: 'toggleHud', rtl: 'toggleHud' }],
-      [0.9, { ltr: 'next', rtl: 'prev' }],
       [0, { ltr: 'prev', rtl: 'next' }],
+      [0.1, { ltr: 'prev', rtl: 'next' }],
+      [0.29, { ltr: 'prev', rtl: 'next' }],
+      [0.3, { ltr: 'toggleHud', rtl: 'toggleHud' }],
+      [0.5, { ltr: 'toggleHud', rtl: 'toggleHud' }],
+      [0.7, { ltr: 'toggleHud', rtl: 'toggleHud' }],
+      [0.71, { ltr: 'next', rtl: 'prev' }],
+      [0.9, { ltr: 'next', rtl: 'prev' }],
       [1, { ltr: 'next', rtl: 'prev' }],
     ];
 

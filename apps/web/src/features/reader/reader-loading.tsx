@@ -3,15 +3,19 @@
  * which covers the engine while it opens underneath.
  */
 import { useEffect, useState } from 'react';
-import type { ReactElement } from 'react';
+import type { CSSProperties, ReactElement } from 'react';
 import { Link } from 'react-router';
 import { DEFAULT_READER_SETTINGS } from '@estante/shared';
 import { workPath } from '../../app/routes';
+import { useReaderLayout } from '../../app/use-media-query';
 import { LOADING_LABELS, READER_ERROR_LABELS } from '../../constants/labels';
-import type { ReaderSession } from '../../data/repos';
+import { useAppSettings, type ReaderSession } from '../../data/repos';
 import { IconArrowLeft, Skeleton, SkeletonScreen } from '../../ui';
 import { backdropOf } from './reader-backdrop';
 import styles from './reader-loading.module.css';
+import { knownProgressBar } from './shared/controls-placement';
+import { IconChevronLeft } from './shared/reader-icons';
+import { PROGRESS_BAR_BOTTOM_INSET, PROGRESS_BAR_HIT_SIZE } from './shared/use-reader-chrome';
 import { supportedVisual } from './visual/supported-visual';
 
 const MINIMUM_SHAPE_MS = 300;
@@ -91,9 +95,21 @@ export interface ReaderLoadingProps {
   show: boolean;
 }
 
+const VISUAL_BACK_VARS = {
+  '--top-bar-offset': `${PROGRESS_BAR_BOTTOM_INSET}px`,
+  '--side-bar-offset': `${PROGRESS_BAR_HIT_SIZE + 8}px`,
+} as CSSProperties;
+
 export function ReaderLoading({ session, show }: ReaderLoadingProps): ReactElement {
+  const layout = useReaderLayout();
+  const appSettings = useAppSettings();
   const backdrop = backdropOf(session);
   const label = session ? LOADING_LABELS.opening(session.file.label) : LOADING_LABELS.openingFile;
+  const isVisual = session?.file.format === 'cbz';
+  const barPosition = isVisual
+    ? knownProgressBar(session.readerSettings?.visual.progressBar ?? null, appSettings)
+    : null;
+  const isPhoneLandscape = layout === 'phone-landscape';
 
   return (
     <div
@@ -104,11 +120,34 @@ export function ReaderLoading({ session, show }: ReaderLoadingProps): ReactEleme
     >
       <SkeletonScreen label={label} className={styles.screen}>
         {session ? (
-          <Link to={workPath(session.work.id)} className={styles.back}>
-            <IconArrowLeft size={18} />
-            <span className="visually-hidden">{READER_ERROR_LABELS.backToWork}</span>
-            <span className={styles.backTitle}>{session.work.title}</span>
-          </Link>
+          isVisual ? (
+            <Link
+              to={workPath(session.work.id)}
+              className={
+                isPhoneLandscape
+                  ? `${styles.backVisual} ${styles.backVisualIconOnly}`
+                  : styles.backVisual
+              }
+              style={VISUAL_BACK_VARS}
+              data-layout={layout}
+              data-bar={barPosition ?? undefined}
+              aria-label={isPhoneLandscape ? READER_ERROR_LABELS.backToWork : undefined}
+            >
+              <IconChevronLeft size={18} />
+              {!isPhoneLandscape ? (
+                <>
+                  <span className="visually-hidden">{READER_ERROR_LABELS.backToWork}: </span>
+                  <span className={styles.backTitle}>{session.work.title}</span>
+                </>
+              ) : null}
+            </Link>
+          ) : (
+            <Link to={workPath(session.work.id)} className={styles.back}>
+              <IconArrowLeft size={18} />
+              <span className="visually-hidden">{READER_ERROR_LABELS.backToWork}</span>
+              <span className={styles.backTitle}>{session.work.title}</span>
+            </Link>
+          )
         ) : null}
         {show ? (
           <>

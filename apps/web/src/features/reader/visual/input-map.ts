@@ -69,11 +69,11 @@ export function mapKey(
   }
 }
 
-/** Maps a tap at `xRatio` (0..1 across the stage) to a reader action. */
+/** Maps a tap at `xRatio` (0..1 across the reading area) to a reader action: 30% sides, 40% center. */
 export function mapTap(xRatio: number, ctx: InputContext): ReaderAction {
   if (ctx.mode === 'longStrip') return 'toggleHud';
 
-  const zone = xRatio < 1 / 3 ? 'left' : xRatio < 2 / 3 ? 'middle' : 'right';
+  const zone = xRatio < 0.3 ? 'left' : xRatio > 0.7 ? 'right' : 'middle';
   if (zone === 'middle') return 'toggleHud';
 
   const isForward = (zone === 'right') === (ctx.direction === 'ltr');

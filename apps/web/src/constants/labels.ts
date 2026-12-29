@@ -234,7 +234,6 @@ export const WORK_LABELS = {
   size: 'Tamanho',
   addedAt: 'Adicionada em',
   metadataCredit: 'Dados do AniList',
-  done: 'Concluir',
   settingsTitle: 'Configurações',
   synopsis: 'Sinopse',
   showMore: 'Mostrar mais',
@@ -352,24 +351,7 @@ export const TECH_LABELS = {
 
 export const READER_SETTINGS_LABELS = {
   savedForThisWork: 'Salvo apenas para esta obra.',
-  layout: 'Layout',
-  display: 'Exibição',
   text: 'Texto',
-  readingMode: 'Modo de leitura',
-  readingModeSingle: 'Página única',
-  readingModeLongStrip: 'Rolagem contínua',
-  direction: 'Direção de leitura',
-  directionKindDefault: (resolved: 'RTL' | 'LTR'): string => `Padrão do tipo (${resolved})`,
-  directionRtl: 'Direita → esquerda',
-  directionLtr: 'Esquerda → direita',
-  directionHint: 'Zonas de toque, teclado e gestos seguem esta direção.',
-  imageSize: 'Tamanho da imagem',
-  fitScreen: 'Ajustar à tela',
-  fitWidth: 'Ajustar à largura',
-  readerBackground: 'Fundo do leitor',
-  backgroundDefault: 'Padrão',
-  backgroundOled: 'Preto OLED',
-  backgroundWhite: 'Branco',
   theme: 'Tema',
   themePaper: 'Papel',
   themeSepia: 'Sépia',
@@ -383,7 +365,6 @@ export const READER_SETTINGS_LABELS = {
   fontSizeIncrease: 'Aumentar tamanho da fonte',
   columnWidth: 'Largura da coluna',
   columnWidthValue: (ch: number): string => `${ch} ch`,
-  restoreDefaults: 'Restaurar padrões',
 } as const;
 
 /** Texts of the visual reader (feature 07). */
@@ -398,8 +379,6 @@ export const READER_LABELS = {
   previousFile: 'Arquivo anterior',
   nextFile: 'Próximo arquivo',
   filePosition: (position: number, count: number): string => `${position}/${count}`,
-  pageSlider: 'Página',
-  pagePosition: (page: number, total: number): string => `${page} / ${total}`,
   tools: 'Ferramentas do leitor',
   back: 'Voltar',
   files: 'Arquivos',
@@ -501,21 +480,6 @@ export const READER_OPTIONS_LABELS = {
   done: 'Concluir',
   restored: 'Padrões restaurados',
 } as const;
-
-/** Shortcut cheat sheet of the visual reader (feature 07). */
-export const READER_SHORTCUTS: ReadonlyArray<{ keys: string; description: string }> = [
-  { keys: '← / →', description: 'Página anterior / próxima (segue a direção de leitura)' },
-  { keys: 'Espaço', description: 'Próxima página' },
-  { keys: 'PageUp / PageDown', description: 'Página anterior / próxima' },
-  { keys: 'Home / End', description: 'Primeira / última página' },
-  { keys: '↑ / ↓', description: 'Rolar a página na rolagem contínua' },
-  { keys: 'X', description: 'Mostrar ou ocultar os controles' },
-  { keys: 'C', description: 'Arquivos' },
-  { keys: 'S', description: 'Configurações' },
-  { keys: 'F', description: 'Tela cheia' },
-  { keys: '?', description: 'Atalhos' },
-  { keys: 'Esc', description: 'Fechar o painel aberto ou voltar para a obra' },
-];
 
 /** Texts of the EPUB reader (feature 08). */
 export const EPUB_LABELS = {

@@ -4,7 +4,8 @@
  */
 .readerSheet,
 .dialog,
-.sheet {
+.sheet,
+.drawer {
   display: flex;
   flex-direction: column;
   min-height: 100%;
@@ -23,4 +24,9 @@
 .sheet {
   --settings-inset-x: 20px;
   --settings-inset-bottom: 16px;
+}
+
+.drawer {
+  --settings-inset-x: 20px;
+  --settings-inset-bottom: 20px;
 }
