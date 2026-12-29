@@ -53,6 +53,55 @@
 }
 
 /*
+ * Shared reader controls (feature 17): above `--reader-bottom-inset`, clear of the tool rail
+ * (52px wide, 28px from the edge = 80px + 12px gap) and any side progress bar (24px hit area +
+ * 12px gap = 36px), and never over the desktop drawer (`--reader-drawer-width`).
+ */
+:global(:root[data-toast-area='reader'][data-reader-controls]) {
+  --toast-bottom: calc(
+    max(var(--reader-bottom-inset, 0px), env(safe-area-inset-bottom, 0px)) + 16px
+  );
+  --toast-left: calc(36px + env(safe-area-inset-left, 0px));
+  --toast-right: calc(92px + env(safe-area-inset-right, 0px));
+}
+
+:global(:root[data-toast-area='reader'][data-reader-controls][data-reader-rail='left']) {
+  --toast-left: calc(92px + env(safe-area-inset-left, 0px));
+  --toast-right: calc(36px + env(safe-area-inset-right, 0px));
+}
+
+:global(:root[data-toast-area='reader'][data-reader-controls='desktop']) {
+  --toast-right: calc(var(--reader-drawer-width, 0px) + 92px + env(safe-area-inset-right, 0px));
+}
+
+:global(:root[data-toast-area='reader'][data-reader-controls='desktop'][data-reader-rail='left']) {
+  --toast-right: calc(var(--reader-drawer-width, 0px) + 36px + env(safe-area-inset-right, 0px));
+}
+
+/* Standing phone: above the bottom tool row (52px tall, 12px above the inset or safe area) + 12px gap. */
+:global(:root[data-toast-area='reader'][data-reader-controls='phone']) {
+  --toast-bottom: calc(
+    max(var(--reader-bottom-inset, 0px), env(safe-area-inset-bottom, 0px)) + 76px
+  );
+  --toast-left: calc(36px + env(safe-area-inset-left, 0px));
+  --toast-right: calc(12px + env(safe-area-inset-right, 0px));
+}
+
+:global(:root[data-toast-area='reader'][data-reader-controls='phone'][data-reader-rail='left']) {
+  --toast-left: calc(12px + env(safe-area-inset-left, 0px));
+  --toast-right: calc(36px + env(safe-area-inset-right, 0px));
+}
+
+@media (min-width: 768px) {
+  :global(:root[data-toast-area='reader'][data-reader-controls]) .viewport {
+    max-width: calc(
+      100vw - var(--toast-right, calc(16px + env(safe-area-inset-right, 0px))) -
+        var(--toast-left, calc(16px + env(safe-area-inset-left, 0px))) + 24px
+    );
+  }
+}
+
+/*
  * A sheet fills the bottom of the window: the toasts go to the top, over its backdrop, and stay
  * short enough to leave its items free.
  */
