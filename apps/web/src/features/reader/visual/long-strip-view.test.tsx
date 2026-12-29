@@ -744,13 +744,18 @@ describe('LongStripView', () => {
     const wideHeight = estimateDefaultPageHeight(1200);
     const narrowHeight = estimateDefaultPageHeight(780);
 
-    async function setup(onPageChange = vi.fn()) {
-      setWindowMetrics({ innerWidth: 1200, innerHeight: 800, scrollHeight: 6 * wideHeight + 400 });
-      const { source } = makeFakeSource(6);
+    async function setup(total = 6) {
+      const onPageChange = vi.fn();
+      setWindowMetrics({
+        innerWidth: 1200,
+        innerHeight: 800,
+        scrollHeight: total * wideHeight + 400,
+      });
+      const { source } = makeFakeSource(total);
       const view = (drawerWidth: number) => (
         <LongStripView
           source={source}
-          total={6}
+          total={total}
           initialPageIndex={1}
           fit="width"
           drawerWidth={drawerWidth}
@@ -761,7 +766,7 @@ describe('LongStripView', () => {
       );
       const { container, rerender } = render(view(0));
       await waitFor(() => {
-        expect(screen.getByAltText(READER_LABELS.pageAlt(2, 6))).toBeInTheDocument();
+        expect(screen.getByAltText(READER_LABELS.pageAlt(2, total))).toBeInTheDocument();
       });
       let width = 1200;
       Object.defineProperty(
@@ -843,10 +848,13 @@ describe('LongStripView', () => {
       },
     );
 
-    it('does not take a push of the browser for a scroll of the person', async () => {
+    it.each([
+      ['long after a scroll', 1000],
+      ['right after a scroll', 0],
+    ])('does not take a push of the browser for a scroll of the person, %s', async (_, later) => {
       const { onPageChange, drawer } = await setup();
       const y = window.scrollY;
-      const now = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 1000);
+      const now = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + later);
       // The document got shorter and the browser left the page at its end.
       setWindowMetrics({ scrollY: y - 300, scrollHeight: y - 300 + 800 });
       drawer(true);
@@ -856,6 +864,24 @@ describe('LongStripView', () => {
       expect(window.scrollY).toBeCloseTo(narrowHeight + fraction * narrowHeight - 400, 0);
       act(() => flushRaf());
       expect(onPageChange).not.toHaveBeenCalled();
+    });
+
+    it('keeps the page mounted when the drawer closes near the end of the file', async () => {
+      const { scrollBy, drawer } = await setup(20);
+      const list = document.querySelector('[class*="list"]') as HTMLElement;
+      // As a browser does: never past the end of what the document has at that moment.
+      scrollToSpy.mockImplementation((arg?: ScrollToOptions | number) => {
+        const top = typeof arg === 'number' ? 0 : (arg?.top ?? 0);
+        const end = Number.parseFloat(list.style.height) + 400 - window.innerHeight;
+        setWindowMetrics({ scrollY: Math.min(top, end) });
+      });
+      drawer(true);
+      scrollBy(18.5 * narrowHeight - 400);
+      const image = await screen.findByAltText(READER_LABELS.pageAlt(19, 20));
+
+      drawer(false);
+      expect(screen.getByAltText(READER_LABELS.pageAlt(19, 20))).toBe(image);
+      expect(window.scrollY).toBeCloseTo(18.5 * wideHeight - 400, 0);
     });
   });
 

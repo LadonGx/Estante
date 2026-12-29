@@ -410,15 +410,20 @@ export function LongStripView({
     const previousHeight = prevViewportHeightRef.current;
     const leftCodePosition = codeY === null || Math.abs(scrollY - codeY) > 2;
     const unseenScroll = leftCodePosition && scrollY !== prevScrollYRef.current;
-    const scrolledByPerson = unseenScroll && isUserScrollActive();
-    if (holdingAnchorRef.current && anchorRef.current !== null && !scrolledByPerson) return;
-
-    // The browser may already have pushed the scroll up to the end of a document that got shorter.
+    const documentHeight = getDocumentHeight();
+    // Up, and yet at the end: the browser pushed the scroll there because the document got shorter
+    // or the window taller, even right after a scroll of the person.
     const clamped =
       unseenScroll &&
-      !scrolledByPerson &&
       scrollY < prevScrollYRef.current &&
-      scrollY + getViewportHeight() >= getDocumentHeight() - BOTTOM_SCROLL_EPSILON_PX;
+      scrollY + getViewportHeight() >= documentHeight - BOTTOM_SCROLL_EPSILON_PX;
+    const scrolledByPerson = unseenScroll && !clamped && isUserScrollActive();
+    if (anchorRef.current !== null) {
+      if (holdingAnchorRef.current && !scrolledByPerson) return;
+      // A late image already moved the pages: the last place the person was seen at is still good.
+      if (clamped && documentHeight < prevDocHeightRef.current) return;
+    }
+
     const items = captureAnchor(clamped ? prevScrollYRef.current : scrollY, previousHeight);
     if (!scrolledByPerson) return;
 
@@ -429,7 +434,7 @@ export function LongStripView({
       scrollY,
       viewportHeight: previousHeight,
       // At the end only when it was the end before the change too.
-      documentHeight: Math.max(prevDocHeightRef.current, getDocumentHeight()),
+      documentHeight: Math.max(prevDocHeightRef.current, documentHeight),
     });
     if (page !== lastReportedPageRef.current) {
       lastReportedPageRef.current = page;
@@ -479,9 +484,14 @@ export function LongStripView({
             pageHeight,
             nextViewportHeight,
           );
+          virtualizer.measure();
+          // The list still has the height of the old width: near the end of the file the browser
+          // would stop the scroll there, and the pages on screen would be unmounted and reloaded.
+          if (listRef.current) listRef.current.style.height = `${virtualizer.getTotalSize()}px`;
           codeScrollTo(targetY);
+        } else {
+          virtualizer.measure();
         }
-        virtualizer.measure();
         lastMeasuredWidthRef.current = nextWidth;
         setColumnWidth(nextWidth);
       }
