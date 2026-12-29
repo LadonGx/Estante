@@ -3,6 +3,10 @@ import { useCallback, useSyncExternalStore } from 'react';
 export const DESKTOP_QUERY = '(min-width: 768px)';
 /** "Sheet or not" of the design: a narrow window, or a short one lying down. */
 export const SHEET_QUERY = '(max-width: 767px), (max-height: 499px) and (orientation: landscape)';
+export const PHONE_LANDSCAPE_QUERY = '(max-height: 499px) and (orientation: landscape)';
+export const READER_DESKTOP_QUERY = '(min-width: 1024px) and (min-height: 500px)';
+
+export type ReaderLayout = 'desktop' | 'tablet' | 'phone-landscape' | 'phone';
 
 interface MediaQueryEntry {
   matchMedia: typeof window.matchMedia;
@@ -66,4 +70,22 @@ export function useMediaQuery(query: string): boolean {
   );
 
   return useSyncExternalStore(subscribe, () => matches(query));
+}
+
+/** The reader layout of a window; a phone lying down wins over every other match. */
+export function readerLayoutOf(matches: {
+  phoneLandscape: boolean;
+  desktop: boolean;
+  wide: boolean;
+}): ReaderLayout {
+  if (matches.phoneLandscape) return 'phone-landscape';
+  if (matches.desktop) return 'desktop';
+  return matches.wide ? 'tablet' : 'phone';
+}
+
+export function useReaderLayout(): ReaderLayout {
+  const phoneLandscape = useMediaQuery(PHONE_LANDSCAPE_QUERY);
+  const desktop = useMediaQuery(READER_DESKTOP_QUERY);
+  const wide = useMediaQuery(DESKTOP_QUERY);
+  return readerLayoutOf({ phoneLandscape, desktop, wide });
 }

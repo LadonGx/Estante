@@ -1,6 +1,12 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DESKTOP_QUERY, SHEET_QUERY, useMediaQuery } from './use-media-query';
+import {
+  DESKTOP_QUERY,
+  readerLayoutOf,
+  SHEET_QUERY,
+  useMediaQuery,
+  useReaderLayout,
+} from './use-media-query';
 
 interface FakeMediaQueryList {
   matches: boolean;
@@ -45,6 +51,59 @@ function stubMatchMedia(initial: Record<string, boolean> = {}) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+/** Answers the queries as a browser window of this size would. */
+function stubWindow(width: number, height: number) {
+  const test = (feature: string): boolean => {
+    const size = /^\((min|max)-(width|height): (\d+)px\)$/.exec(feature);
+    if (size) {
+      const actual = size[2] === 'width' ? width : height;
+      return size[1] === 'min' ? actual >= Number(size[3]) : actual <= Number(size[3]);
+    }
+    if (feature === '(orientation: landscape)') return width > height;
+    throw new Error(`Unknown media feature: ${feature}`);
+  };
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: query.split(', ').some((part) => part.split(' and ').every(test)),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  );
+}
+
+describe('readerLayoutOf', () => {
+  it('lets the phone lying down win over every other match', () => {
+    expect(readerLayoutOf({ phoneLandscape: true, desktop: true, wide: true })).toBe(
+      'phone-landscape',
+    );
+    expect(readerLayoutOf({ phoneLandscape: false, desktop: true, wide: true })).toBe('desktop');
+    expect(readerLayoutOf({ phoneLandscape: false, desktop: false, wide: true })).toBe('tablet');
+    expect(readerLayoutOf({ phoneLandscape: false, desktop: false, wide: false })).toBe('phone');
+  });
+});
+
+describe('useReaderLayout', () => {
+  it.each([
+    [1440, 900, 'desktop'],
+    [1024, 500, 'desktop'],
+    [1023, 800, 'tablet'],
+    [768, 1024, 'tablet'],
+    [767, 900, 'phone'],
+    [844, 390, 'phone-landscape'],
+    [1400, 450, 'phone-landscape'],
+    [390, 844, 'phone'],
+    // The keyboard open on a phone standing makes the window small, not lying down.
+    [390, 400, 'phone'],
+  ])('at %i x %i is %s', (width, height, layout) => {
+    stubWindow(width, height);
+    const hook = renderHook(() => useReaderLayout());
+    expect(hook.result.current).toBe(layout);
+    hook.unmount();
+  });
 });
 
 describe('useMediaQuery', () => {
