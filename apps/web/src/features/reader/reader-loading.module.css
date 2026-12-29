@@ -53,6 +53,8 @@
 .backVisual {
   --edge-top: calc(16px + env(safe-area-inset-top, 0px));
   --edge-left: calc(16px + env(safe-area-inset-left, 0px));
+  --edge-right: calc(16px + env(safe-area-inset-right, 0px));
+  --row-width: calc(100% - var(--edge-left) - var(--edge-right));
 
   position: absolute;
   z-index: 1;
@@ -62,7 +64,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  max-width: 56%;
+  max-width: calc(var(--row-width) * 0.56);
   height: 44px;
   margin: 0;
   padding: 0 16px 0 12px;
@@ -89,8 +91,13 @@
 .backVisual[data-layout='phone'] {
   --edge-top: calc(12px + env(safe-area-inset-top, 0px));
   --edge-left: calc(12px + env(safe-area-inset-left, 0px));
-  max-width: calc(100% - 24px);
+  --edge-right: calc(12px + env(safe-area-inset-right, 0px));
+  max-width: var(--row-width);
   padding: 0 14px 0 10px;
+}
+
+.backVisual[data-layout='phone'][data-has-chapters='true'] {
+  max-width: calc(var(--row-width) * 0.54);
 }
 
 .backVisual[data-bar='top'] {
@@ -99,6 +106,10 @@
 
 .backVisual[data-bar='left'] {
   --edge-left: calc(var(--side-bar-offset, 32px) + env(safe-area-inset-left, 0px));
+}
+
+.backVisual[data-bar='right'] {
+  --edge-right: calc(var(--side-bar-offset, 32px) + env(safe-area-inset-right, 0px));
 }
 
 .backVisualIconOnly {

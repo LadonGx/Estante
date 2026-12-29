@@ -131,6 +131,7 @@ export function ReaderLoading({ session, show }: ReaderLoadingProps): ReactEleme
               style={VISUAL_BACK_VARS}
               data-layout={layout}
               data-bar={barPosition ?? undefined}
+              data-has-chapters={session.files.length > 1 ? 'true' : undefined}
               aria-label={isPhoneLandscape ? READER_ERROR_LABELS.backToWork : undefined}
             >
               <IconChevronLeft size={18} />
