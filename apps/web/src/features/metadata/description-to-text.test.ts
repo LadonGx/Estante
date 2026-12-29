@@ -26,6 +26,29 @@ describe('descriptionToText', () => {
     );
   });
 
+  it('starts and ends a line on block elements', () => {
+    expect(descriptionToText('<p>a</p><p>b</p>')).toBe('a\nb');
+    expect(descriptionToText('<div>a</div><div>b</div>')).toBe('a\nb');
+    expect(descriptionToText('<ul><li>a</li><li>b</li></ul>')).toBe('a\nb');
+    expect(descriptionToText('a<p>b</p>c')).toBe('a\nb\nc');
+  });
+
+  it('keeps at most one blank line between paragraphs', () => {
+    expect(descriptionToText('<p>a</p>\n\n<p>b</p>')).toBe('a\n\nb');
+  });
+
+  it('does not pile up lines for nested or empty blocks', () => {
+    expect(descriptionToText('<div><p>a</p><p></p></div>')).toBe('a');
+    expect(descriptionToText('<p>a</p><p></p><p>b</p>')).toBe('a\nb');
+    expect(descriptionToText('<div>a<div>b</div>c</div>')).toBe('a\nb\nc');
+    expect(descriptionToText('<p> </p><div></div><li></li>')).toBeNull();
+  });
+
+  it('does not add a blank line for a break at the end of a paragraph', () => {
+    expect(descriptionToText('<p>a<br></p>')).toBe('a');
+    expect(descriptionToText('<p>a<br>b</p>')).toBe('a\nb');
+  });
+
   it('removes the other tags and keeps their text', () => {
     expect(descriptionToText('<p>A <b>Valkíria</b> <i>de <u>Ferro</u></i></p>')).toBe(
       'A Valkíria de Ferro',
