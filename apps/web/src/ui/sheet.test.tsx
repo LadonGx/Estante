@@ -114,4 +114,117 @@ describe('Sheet', () => {
     expect(modal).toContainElement(toasts());
     expect(toasts()).not.toHaveAttribute('data-over-sheet');
   });
+
+  it('sets data-backdrop="light" only when backdrop="light"', () => {
+    const { rerender } = render(
+      <Sheet open onClose={() => {}} title="Obra inventada">
+        Corpo
+      </Sheet>,
+    );
+    expect(screen.getByRole('dialog')).not.toHaveAttribute('data-backdrop');
+
+    rerender(
+      <Sheet open onClose={() => {}} title="Obra inventada" backdrop="light">
+        Corpo
+      </Sheet>,
+    );
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-backdrop', 'light');
+  });
+
+  it('prevents vertical wheel and touch scrolling on the light backdrop only, allowing zoom, pinch, horizontal scroll, nested dialogs and toasts', () => {
+    // Default sheet: no scroll lock at all (other sheets of the app stay unchanged).
+    const { rerender } = render(
+      <ToastProvider>
+        <Sheet open onClose={() => {}} title="Obra inventada">
+          <p>Corpo</p>
+        </Sheet>
+      </ToastProvider>,
+    );
+    const defaultWheel = new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true });
+    document.documentElement.dispatchEvent(defaultWheel);
+    expect(defaultWheel.defaultPrevented).toBe(false);
+
+    // Light sheet: blocks vertical wheel and single-touch on the backdrop and non-scrollable area.
+    rerender(
+      <ToastProvider>
+        <Sheet open onClose={() => {}} title="Obra inventada" backdrop="light">
+          <div data-testid="sheet-content">Corpo</div>
+        </Sheet>
+      </ToastProvider>,
+    );
+    const dialog = screen.getByRole('dialog');
+
+    const wheelEvent = new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true });
+    dialog.dispatchEvent(wheelEvent);
+    expect(wheelEvent.defaultPrevented).toBe(true);
+
+    const docWheel = new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true });
+    document.documentElement.dispatchEvent(docWheel);
+    expect(docWheel.defaultPrevented).toBe(true);
+
+    // Ctrl + wheel (browser zoom) passes through.
+    const zoomWheel = new WheelEvent('wheel', {
+      deltaY: 120,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.documentElement.dispatchEvent(zoomWheel);
+    expect(zoomWheel.defaultPrevented).toBe(false);
+
+    // Horizontal wheel inside the sheet passes through.
+    const horizWheel = new WheelEvent('wheel', {
+      deltaX: 80,
+      deltaY: 10,
+      bubbles: true,
+      cancelable: true,
+    });
+    screen.getByTestId('sheet-content').dispatchEvent(horizWheel);
+    expect(horizWheel.defaultPrevented).toBe(false);
+
+    // Single-finger vertical touch on backdrop is blocked.
+    const touchStart = new Event('touchstart', { bubbles: true, cancelable: true });
+    Object.defineProperty(touchStart, 'touches', { value: [{ clientX: 50, clientY: 200 }] });
+    dialog.dispatchEvent(touchStart);
+
+    const touchMove = new Event('touchmove', { bubbles: true, cancelable: true });
+    Object.defineProperty(touchMove, 'touches', { value: [{ clientX: 50, clientY: 100 }] });
+    dialog.dispatchEvent(touchMove);
+    expect(touchMove.defaultPrevented).toBe(true);
+
+    // Multi-touch pinch passes through.
+    const pinchMove = new Event('touchmove', { bubbles: true, cancelable: true });
+    Object.defineProperty(pinchMove, 'touches', {
+      value: [
+        { clientX: 40, clientY: 100 },
+        { clientX: 140, clientY: 200 },
+      ],
+    });
+    dialog.dispatchEvent(pinchMove);
+    expect(pinchMove.defaultPrevented).toBe(false);
+
+    // Events inside a toast over the sheet pass through.
+    const toastRegion = screen.getByRole('region', { name: 'Notificações' });
+    const toastWheel = new WheelEvent('wheel', { deltaY: 60, bubbles: true, cancelable: true });
+    toastRegion.dispatchEvent(toastWheel);
+    expect(toastWheel.defaultPrevented).toBe(false);
+
+    // Events when another modal Dialog is on top of the sheet pass through.
+    rerender(
+      <ToastProvider>
+        <Sheet open onClose={() => {}} title="Obra inventada" backdrop="light">
+          <Dialog open onClose={() => {}} title="Confirmar">
+            <p>Topo</p>
+          </Dialog>
+        </Sheet>
+      </ToastProvider>,
+    );
+    const overDialogWheel = new WheelEvent('wheel', {
+      deltaY: 120,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.documentElement.dispatchEvent(overDialogWheel);
+    expect(overDialogWheel.defaultPrevented).toBe(false);
+  });
 });
