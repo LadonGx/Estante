@@ -28,6 +28,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -81,5 +82,66 @@ describe('putFileInWorker', () => {
     start();
 
     expect(FakeWorker.created).toHaveLength(2);
+  });
+
+  describe('with fake timers', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    it('keeps waiting at 29.9 s and rejects after 30 s without an answer', async () => {
+      const { writing, worker } = start();
+      let state = 'pending';
+      void writing.then(
+        () => {
+          state = 'resolved';
+        },
+        () => {
+          state = 'rejected';
+        },
+      );
+      const rejection = expect(writing).rejects.toThrow();
+
+      await vi.advanceTimersByTimeAsync(29_900);
+      expect(state).toBe('pending');
+      expect(worker.terminate).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(100);
+      await rejection;
+      expect(state).toBe('rejected');
+      expect(worker.terminate).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('resolves on an answer before the limit and clears the timer', async () => {
+      const { writing, worker } = start();
+      await vi.advanceTimersByTimeAsync(29_900);
+      worker.onmessage!({ data: { ok: true } });
+
+      await expect(writing).resolves.toBeUndefined();
+      expect(worker.terminate).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(worker.terminate).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores a late answer, error or message error after the limit', async () => {
+      const { writing, worker } = start();
+      const rejection = expect(writing).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(30_000);
+      await rejection;
+      expect(worker.terminate).toHaveBeenCalledTimes(1);
+
+      worker.onmessage!({ data: { ok: true } });
+      worker.onmessage!({ data: { ok: false, name: 'QuotaExceededError', message: 'full' } });
+      worker.onerror!();
+      worker.onmessageerror!();
+      await Promise.resolve();
+
+      expect(worker.terminate).toHaveBeenCalledTimes(1);
+      await expect(writing).rejects.toThrow();
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });
