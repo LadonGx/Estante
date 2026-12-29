@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 import type { ReactElement } from 'react';
 import { DEFAULT_READER_SETTINGS } from '@estante/shared';
-import { EPUB_LABELS, READER_LABELS } from '../../../../constants/labels';
+import { EPUB_LABELS } from '../../../../constants/labels';
 import type { ReaderSession, ReaderSettingsValues } from '../../../../data/repos';
-import { Button } from '../../../../ui';
 import { ReaderSettingsForm } from '../../settings-panel/reader-settings-form';
+import hostStyles from '../../settings-panel/settings-host.module.css';
 import { ReaderSheet } from '../../visual/hud/reader-sheet';
 
 export interface AppearanceSheetProps {
@@ -33,22 +33,15 @@ export function AppearanceSheet({
   );
 
   return (
-    <ReaderSheet
-      title={EPUB_LABELS.appearance}
-      isDesktop={isDesktop}
-      onClose={onClose}
-      footer={
-        <Button variant="primary" onClick={onClose}>
-          {READER_LABELS.done}
-        </Button>
-      }
-    >
-      <ReaderSettingsForm
-        workId={session.work.id}
-        kind={session.work.kind}
-        sections={['text']}
-        value={value}
-      />
+    <ReaderSheet title={EPUB_LABELS.appearance} isDesktop={isDesktop} onClose={onClose}>
+      <div className={hostStyles.readerSheet}>
+        <ReaderSettingsForm
+          workId={session.work.id}
+          sections={['text']}
+          value={value}
+          onDone={onClose}
+        />
+      </div>
     </ReaderSheet>
   );
 }

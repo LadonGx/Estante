@@ -6,25 +6,45 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import type { ReactElement } from 'react';
+import { useEffect, type ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_READER_SETTINGS, type WorkKind } from '@estante/shared';
-import { FEEDBACK_LABELS } from '../../../constants/labels';
-import { resetDbForTests } from '../../../data/db';
-import { readerSettingsRepo, workRepo } from '../../../data/repos';
+import { DEFAULT_APP_SETTINGS, DEFAULT_READER_SETTINGS } from '@estante/shared';
+import { FEEDBACK_LABELS, READER_OPTIONS_LABELS } from '../../../constants/labels';
+import { db, resetDbForTests } from '../../../data/db';
+import { appSettingsRepo, readerSettingsRepo, workRepo } from '../../../data/repos';
 import type { ReaderSettingsValues } from '../../../data/repos';
 import { workInput } from '../../../data/repos/test-fixtures';
-import { ToastProvider } from '../../../ui';
+import { ToastProvider, useToast, type ToastContextValue } from '../../../ui';
 import { ReaderSettingsForm, type ReaderSettingsSection } from './reader-settings-form';
+import { saveReaderSettings, type ReaderSettingsPatch } from './save-reader-settings';
+
+/** The toasts of the rendered provider, for writes made outside the form (the mode button). */
+let toast: ToastContextValue;
+function ToastProbe(): null {
+  const context = useToast();
+  useEffect(() => {
+    toast = context;
+  }, [context]);
+  return null;
+}
 
 /** The form tells a failed save through a toast. */
-const render = (ui: ReactElement) => renderBare(ui, { wrapper: ToastProvider });
+const render = (ui: ReactElement) =>
+  renderBare(ui, {
+    wrapper: ({ children }) => (
+      <ToastProvider>
+        <ToastProbe />
+        {children}
+      </ToastProvider>
+    ),
+  });
 
 interface FormProps {
   workId: string;
-  kind: WorkKind;
   sections: ReaderSettingsSection[];
   value: ReaderSettingsValues;
+  onDone: () => void;
+  hint?: boolean;
 }
 
 const DEFAULT_VALUES: ReaderSettingsValues = {
@@ -49,18 +69,26 @@ const CUSTOM_VALUES: ReaderSettingsValues = {
   },
 };
 
-function customText(): ReaderSettingsValues['text'] {
+function values(
+  visual: Partial<ReaderSettingsValues['visual']> = {},
+  text: Partial<ReaderSettingsValues['text']> = {},
+): ReaderSettingsValues {
   return {
-    ...DEFAULT_READER_SETTINGS.text,
-    theme: 'sepia',
-    font: 'sans',
-    fontSize: 140,
-    columnWidthCh: 60,
+    visual: { ...DEFAULT_VALUES.visual, ...visual },
+    text: { ...DEFAULT_VALUES.text, ...text },
   };
 }
 
-async function createWork(kind: WorkKind = 'manga'): Promise<string> {
-  const work = await workRepo.create(workInput({ kind }));
+function formProps(
+  workId: string,
+  sections: ReaderSettingsSection[],
+  value: ReaderSettingsValues = values(),
+): FormProps {
+  return { workId, sections, value, onDone: vi.fn() };
+}
+
+async function createWork(): Promise<string> {
+  const work = await workRepo.create(workInput({ kind: 'manga' }));
   return work.id;
 }
 
@@ -75,503 +103,520 @@ async function syncValue(result: ReturnType<typeof render>, props: FormProps): P
   result.rerender(<ReaderSettingsForm {...props} value={value} />);
 }
 
+/** A write made by another control of the screen, as the mode button does. */
+async function writeElsewhere(workId: string, patch: ReaderSettingsPatch): Promise<void> {
+  await act(async () => {
+    await saveReaderSettings(workId, () => patch, toast);
+  });
+}
+
+const radio = (name: string) => screen.getByRole('radio', { name });
+const button = (name: string) => screen.getByRole('button', { name });
+const expectChecked = (name: string, checked = true) =>
+  expect(radio(name)).toHaveAttribute('aria-checked', String(checked));
+const checkedIn = (group: string): string | null =>
+  within(screen.getByRole('radiogroup', { name: group }))
+    .queryAllByRole('radio', { checked: true })
+    .map((option) => option.getAttribute('aria-label') ?? option.textContent)
+    .join() || null;
+
 beforeEach(async () => {
   await resetDbForTests();
 });
 
 describe('ReaderSettingsForm', () => {
-  it('tells a failed save, keeps the saved value and saves it on "Tentar de novo"', async () => {
+  it('tells a failed save, goes back to what is stored and saves it on "Tentar de novo"', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const workId = await createWork('comic');
-    const save = vi
-      .spyOn(readerSettingsRepo, 'save')
+    const workId = await createWork();
+    const update = vi
+      .spyOn(readerSettingsRepo, 'updateFields')
       .mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'));
-    render(
-      <ReaderSettingsForm
-        workId={workId}
-        kind="comic"
-        sections={['visual']}
-        value={DEFAULT_VALUES}
-      />,
-    );
+    render(<ReaderSettingsForm {...formProps(workId, ['visual'])} />);
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Rolagem contínua' }));
+    fireEvent.click(radio('Rolagem'));
+    expectChecked('Rolagem');
 
     const retry = await screen.findByRole('button', { name: FEEDBACK_LABELS.retry });
     expect(screen.getByText(FEEDBACK_LABELS.noSpace)).toBeInTheDocument();
     // The control goes back right after the toast: not necessarily in the same tick.
-    await waitFor(() =>
-      expect(screen.getByRole('radio', { name: 'Rolagem contínua' })).toHaveAttribute(
-        'aria-checked',
-        'false',
-      ),
-    );
+    await waitFor(() => expectChecked('Rolagem', false));
     fireEvent.click(retry);
 
-    await waitForStored(workId, {
-      ...DEFAULT_VALUES,
-      visual: { ...DEFAULT_VALUES.visual, mode: 'longStrip' },
-    });
-    expect(save).toHaveBeenCalledTimes(2);
+    await waitForStored(workId, values({ mode: 'longStrip' }));
+    await waitFor(() => expectChecked('Rolagem'));
+    expect(update).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('button', { name: FEEDBACK_LABELS.retry })).not.toBeInTheDocument();
-    save.mockRestore();
+    update.mockRestore();
   });
 
-  it('shows the shared header hint and saves the full object from every visual control', async () => {
-    const workId = await createWork('comic');
-    const text = customText();
-    const initial: ReaderSettingsValues = {
-      visual: { ...DEFAULT_VALUES.visual },
-      text,
-    };
-    const props: FormProps = {
+  it('writes only the chosen field from every visual control', async () => {
+    const workId = await createWork();
+    await readerSettingsRepo.save(workId, values({ brightness: 70 }, { theme: 'sepia' }));
+    const props = formProps(workId, ['visual'], await readerSettingsRepo.getForWork(workId));
+    render(<ReaderSettingsForm {...props} />);
+
+    fireEvent.click(radio('Rolagem'));
+    fireEvent.click(radio('Para a esquerda'));
+    fireEvent.click(radio('OLED'));
+    fireEvent.click(radio('Largura'));
+    fireEvent.click(radio('Topo'));
+
+    await waitForStored(
       workId,
-      kind: 'comic',
-      sections: ['visual', 'text'],
-      value: initial,
-    };
-    const result = render(<ReaderSettingsForm {...props} />);
-
-    expect(screen.getByText('Salvo apenas para esta obra.')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('radio', { name: 'Rolagem contínua' }));
-    await waitForStored(workId, {
-      visual: { ...DEFAULT_VALUES.visual, mode: 'longStrip' },
-      text,
-    });
-    await syncValue(result, props);
-
-    fireEvent.click(screen.getByRole('radio', { name: 'Direita → esquerda' }));
-    await waitForStored(workId, {
-      visual: { ...DEFAULT_VALUES.visual, mode: 'longStrip', direction: 'rtl' },
-      text,
-    });
-    await syncValue(result, props);
-
-    fireEvent.click(screen.getByRole('radio', { name: 'Preto OLED' }));
-    await waitForStored(workId, {
-      visual: { ...DEFAULT_VALUES.visual, mode: 'longStrip', direction: 'rtl', background: 'oled' },
-      text,
-    });
-    await syncValue(result, props);
-
-    fireEvent.click(screen.getByRole('radio', { name: 'Ajustar à largura' }));
-    await waitForStored(workId, {
-      visual: {
-        ...DEFAULT_VALUES.visual,
-        mode: 'longStrip',
-        direction: 'rtl',
-        background: 'oled',
-        fit: 'width',
-      },
-      text,
-    });
+      values(
+        {
+          brightness: 70,
+          mode: 'longStrip',
+          direction: 'rtl',
+          background: 'oled',
+          fit: 'width',
+          progressBar: 'top',
+        },
+        { theme: 'sepia' },
+      ),
+    );
   });
 
-  it('saves the full object from every text control and keeps the visual section unchanged', async () => {
-    const workId = await createWork('book');
-    const visual: ReaderSettingsValues['visual'] = {
-      ...DEFAULT_VALUES.visual,
-      mode: 'longStrip',
-      direction: 'ltr',
-      background: 'oled',
-      fit: 'width',
-    };
-    const props: FormProps = {
-      workId,
-      kind: 'book',
-      sections: ['text'],
-      value: { visual, text: { ...DEFAULT_VALUES.text } },
-    };
+  it('writes only the chosen field from every text control', async () => {
+    const workId = await createWork();
+    const visual = { mode: 'longStrip', direction: 'ltr', background: 'oled' } as const;
+    await readerSettingsRepo.save(workId, values(visual));
+    const props = formProps(workId, ['text'], await readerSettingsRepo.getForWork(workId));
     const result = render(<ReaderSettingsForm {...props} />);
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Sépia' }));
-    await waitForStored(workId, {
-      visual,
-      text: { ...DEFAULT_VALUES.text, theme: 'sepia' },
-    });
+    fireEvent.click(radio('Sépia'));
+    await waitForStored(workId, values(visual, { theme: 'sepia' }));
     await syncValue(result, props);
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Sem serifa' }));
-    await waitForStored(workId, {
-      visual,
-      text: { ...DEFAULT_VALUES.text, theme: 'sepia', font: 'sans' },
-    });
+    fireEvent.click(radio('Sem serifa'));
+    await waitForStored(workId, values(visual, { theme: 'sepia', font: 'sans' }));
     await syncValue(result, props);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Aumentar tamanho da fonte' }));
-    await waitForStored(workId, {
-      visual,
-      text: { ...DEFAULT_VALUES.text, theme: 'sepia', font: 'sans', fontSize: 110 },
-    });
+    fireEvent.click(button('Aumentar tamanho da fonte'));
+    await waitForStored(workId, values(visual, { theme: 'sepia', font: 'sans', fontSize: 110 }));
     await syncValue(result, props);
     expect(screen.getByText('110')).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('slider', { name: 'Largura da coluna' }), {
       target: { value: '60' },
     });
-    await waitForStored(workId, {
-      visual,
-      text: {
-        ...DEFAULT_VALUES.text,
-        theme: 'sepia',
-        font: 'sans',
-        fontSize: 110,
-        columnWidthCh: 60,
-      },
-    });
+    await waitForStored(
+      workId,
+      values(visual, { theme: 'sepia', font: 'sans', fontSize: 110, columnWidthCh: 60 }),
+    );
     await syncValue(result, props);
     expect(screen.getByText('60 ch')).toBeInTheDocument();
   });
 
-  it('labels Padrão do tipo with the kind default and maps it to null both ways', async () => {
-    const workId = await createWork('manga');
-    const props: FormProps = {
-      workId,
-      kind: 'manga',
-      sections: ['visual'],
-      value: { ...DEFAULT_VALUES, visual: { ...DEFAULT_VALUES.visual } },
-    };
+  it('maps "Automática" to no direction of its own, both ways', async () => {
+    const workId = await createWork();
+    render(<ReaderSettingsForm {...formProps(workId, ['visual'])} />);
+    expectChecked('Automática');
+
+    fireEvent.click(radio('Para a direita'));
+    await waitForStored(workId, values({ direction: 'ltr' }));
+    expectChecked('Para a direita');
+
+    fireEvent.click(radio('Automática'));
+    await waitForStored(workId, DEFAULT_VALUES);
+    expectChecked('Automática');
+  });
+
+  it('keeps the long accessible names of the directions beside the short texts', async () => {
+    const workId = await createWork();
+    render(<ReaderSettingsForm {...formProps(workId, ['visual'])} />);
+
+    expect(within(radio('Para a esquerda')).getByText('Esquerda')).toBeInTheDocument();
+    expect(within(radio('Para a direita')).getByText('Direita')).toBeInTheDocument();
+  });
+
+  it('groups the visual options as in the image, and shows only the sections asked for', async () => {
+    const workId = await createWork();
+    const props = formProps(workId, ['visual']);
     const result = render(<ReaderSettingsForm {...props} />);
 
-    const kindDefault = screen.getByRole('radio', { name: 'Padrão do tipo (RTL)' });
-    expect(kindDefault).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
+      'Exibição',
+      'Controles',
+    ]);
+    expect(screen.getAllByRole('radiogroup').map((group) => accessibleName(group))).toEqual([
+      'Modo de leitura',
+      'Direção',
+      'Tamanho da imagem',
+      'Fundo',
+      'Barra de progresso',
+    ]);
+    expect(screen.getByText('Clique em um trecho para ir até a página.')).toBeInTheDocument();
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Direita → esquerda' }));
-    await waitForStored(workId, {
-      ...DEFAULT_VALUES,
-      visual: { ...DEFAULT_VALUES.visual, direction: 'rtl' },
-    });
-    await syncValue(result, props);
+    result.rerender(<ReaderSettingsForm {...props} sections={['text']} />);
 
-    expect(screen.getByRole('radio', { name: 'Direita → esquerda' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-
-    fireEvent.click(screen.getByRole('radio', { name: 'Padrão do tipo (RTL)' }));
-    await waitForStored(workId, DEFAULT_VALUES);
-    await syncValue(result, props);
-
-    expect(screen.getByRole('radio', { name: 'Padrão do tipo (RTL)' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    expect(await readerSettingsRepo.getForWork(workId)).toEqual(DEFAULT_VALUES);
-
-    result.rerender(<ReaderSettingsForm {...props} kind="book" />);
-    expect(screen.getByRole('radio', { name: 'Padrão do tipo (LTR)' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
+    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Texto']);
+    expect(screen.getAllByRole('radiogroup').map((group) => accessibleName(group))).toEqual([
+      'Tema',
+      'Fonte',
+    ]);
+    expect(screen.getByRole('slider', { name: 'Largura da coluna' })).toBeInTheDocument();
   });
 
-  it('renders only the sections passed by prop', async () => {
-    const workId = await createWork('manga');
-    const value = { ...CUSTOM_VALUES, visual: { ...CUSTOM_VALUES.visual } };
-    const visualProps: FormProps = { workId, kind: 'manga', sections: ['visual'], value };
-    const result = render(<ReaderSettingsForm {...visualProps} />);
+  it('offers no option of spec 18', async () => {
+    const workId = await createWork();
+    render(<ReaderSettingsForm {...formProps(workId, ['visual'])} />);
 
-    expect(screen.getByRole('heading', { name: 'Layout' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Exibição' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Texto' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('radiogroup', { name: 'Tema' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('radiogroup', { name: 'Fonte' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('slider', { name: 'Largura da coluna' })).not.toBeInTheDocument();
-
-    result.rerender(<ReaderSettingsForm {...visualProps} sections={['text']} />);
-
-    expect(screen.queryByRole('heading', { name: 'Layout' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Exibição' })).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('radiogroup', { name: 'Direção de leitura' }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByRole('radiogroup', { name: 'Fundo do leitor' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Texto' })).toBeInTheDocument();
-    expect(screen.getByRole('radiogroup', { name: 'Tema' })).toBeInTheDocument();
-    expect(screen.getByRole('radiogroup', { name: 'Fonte' })).toBeInTheDocument();
+    for (const name of ['Página dupla', 'Original']) {
+      expect(screen.queryByRole('radio', { name })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByText(/Zoom|Brilho|Escala de cinza|Esticar/)).not.toBeInTheDocument();
   });
 
-  it('Restaurar padrões stores the defaults with direction null for both sections', async () => {
-    const workId = await createWork('manga');
-    await readerSettingsRepo.save(workId, CUSTOM_VALUES);
-    const value = await readerSettingsRepo.getForWork(workId);
-    const props: FormProps = { workId, kind: 'manga', sections: ['visual', 'text'], value };
+  it('shows a stored double and original as today, and writes over them only when chosen', async () => {
+    const workId = await createWork();
+    await readerSettingsRepo.save(workId, values({ mode: 'double', fit: 'original' }));
+    const props = formProps(workId, ['visual'], await readerSettingsRepo.getForWork(workId));
     render(<ReaderSettingsForm {...props} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Restaurar padrões' }));
+    expectChecked('Página única');
+    expectChecked('Tela');
 
-    await waitForStored(workId, {
-      visual: { ...DEFAULT_READER_SETTINGS.visual },
-      text: { ...DEFAULT_READER_SETTINGS.text },
-    });
-    const stored = await readerSettingsRepo.getForWork(workId);
-    expect(stored).toEqual(DEFAULT_VALUES);
-    expect(stored.visual.direction).toBeNull();
+    fireEvent.click(radio('OLED'));
+    await waitForStored(workId, values({ mode: 'double', fit: 'original', background: 'oled' }));
+
+    fireEvent.click(radio('Página única'));
+    await waitForStored(workId, values({ mode: 'single', fit: 'original', background: 'oled' }));
+  });
+
+  it('puts the hint at the top: the new text with the visual options, the old one with text only', async () => {
+    const workId = await createWork();
+    const props = formProps(workId, ['visual', 'text']);
+    const result = render(<ReaderSettingsForm {...props} />);
+    expect(screen.getByText('Salvas só para esta obra.')).toBeInTheDocument();
+
+    result.rerender(<ReaderSettingsForm {...props} sections={['text']} />);
+    expect(screen.getByText('Salvo apenas para esta obra.')).toBeInTheDocument();
+
+    result.rerender(<ReaderSettingsForm {...props} hint={false} />);
+    expect(screen.queryByText(/para esta obra/)).not.toBeInTheDocument();
+  });
+
+  it.each([[['visual']], [['text']], [['visual', 'text']]] as ReaderSettingsSection[][][])(
+    'has one footer with "Restaurar padrões" and "Concluir" (%j)',
+    async (sections) => {
+      const workId = await createWork();
+      const props = formProps(workId, sections);
+      render(<ReaderSettingsForm {...props} />);
+
+      expect(screen.getAllByRole('button', { name: 'Restaurar padrões' })).toHaveLength(1);
+      expect(screen.getAllByRole('button', { name: 'Concluir' })).toHaveLength(1);
+      fireEvent.click(button('Concluir'));
+      expect(props.onDone).toHaveBeenCalledTimes(1);
+      // "Concluir" only closes: nothing is written.
+      expect(await readerSettingsRepo.getByWork(workId)).toBeUndefined();
+    },
+  );
+
+  it('Restaurar padrões stores the defaults with direction null for both sections', async () => {
+    const workId = await createWork();
+    await readerSettingsRepo.save(workId, CUSTOM_VALUES);
+    const props = formProps(
+      workId,
+      ['visual', 'text'],
+      await readerSettingsRepo.getForWork(workId),
+    );
+    render(<ReaderSettingsForm {...props} />);
+
+    fireEvent.click(button('Restaurar padrões'));
+
+    // On screen at once.
+    expectChecked('Página única');
+    expect(screen.getByText('100')).toBeInTheDocument();
+    await waitForStored(workId, DEFAULT_VALUES);
+    expect((await readerSettingsRepo.getForWork(workId)).visual.direction).toBeNull();
+    expect(await screen.findByText(READER_OPTIONS_LABELS.restored)).toBeInTheDocument();
   });
 
   it('Restaurar padrões only resets the shown section', async () => {
-    const workId = await createWork('book');
+    const workId = await createWork();
     await readerSettingsRepo.save(workId, CUSTOM_VALUES);
-    const visualOnlyProps: FormProps = {
-      workId,
-      kind: 'book',
-      sections: ['visual'],
-      value: await readerSettingsRepo.getForWork(workId),
-    };
-    const result = render(<ReaderSettingsForm {...visualOnlyProps} />);
+    const props = formProps(workId, ['visual'], await readerSettingsRepo.getForWork(workId));
+    const result = render(<ReaderSettingsForm {...props} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Restaurar padrões' }));
+    fireEvent.click(button('Restaurar padrões'));
     await waitForStored(workId, {
       visual: { ...DEFAULT_READER_SETTINGS.visual },
       text: CUSTOM_VALUES.text,
     });
-    // The live query brings the form's own save back before anything else changes.
-    await syncValue(result, visualOnlyProps);
+    // The live query brings the restore back before anything else changes.
+    await syncValue(result, props);
 
     await readerSettingsRepo.save(workId, CUSTOM_VALUES);
     const textOnlyValue = await readerSettingsRepo.getForWork(workId);
-    result.rerender(
-      <ReaderSettingsForm workId={workId} kind="book" sections={['text']} value={textOnlyValue} />,
-    );
+    result.rerender(<ReaderSettingsForm {...props} sections={['text']} value={textOnlyValue} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Restaurar padrões' }));
+    fireEvent.click(button('Restaurar padrões'));
     await waitForStored(workId, {
       visual: CUSTOM_VALUES.visual,
       text: { ...DEFAULT_READER_SETTINGS.text },
     });
   });
 
+  it('shows what "Desfazer" gives back', async () => {
+    const workId = await createWork();
+    await readerSettingsRepo.save(workId, CUSTOM_VALUES);
+    const props = formProps(workId, ['visual'], await readerSettingsRepo.getForWork(workId));
+    render(<ReaderSettingsForm {...props} />);
+
+    fireEvent.click(button('Restaurar padrões'));
+    fireEvent.click(await screen.findByRole('button', { name: FEEDBACK_LABELS.undo }));
+
+    await waitForStored(workId, CUSTOM_VALUES);
+    await waitFor(() => expectChecked('Rolagem'));
+    expectChecked('Largura');
+  });
+
   it('disables the font size stepper at the 50 and 300 bounds and steps by 10', async () => {
-    const workId = await createWork('book');
-    const props: FormProps = {
-      workId,
-      kind: 'book',
-      sections: ['text'],
-      value: {
-        visual: { ...DEFAULT_VALUES.visual },
-        text: { ...DEFAULT_VALUES.text, fontSize: 300 },
-      },
-    };
+    const workId = await createWork();
+    await readerSettingsRepo.save(workId, values({}, { fontSize: 300 }));
+    const props = formProps(workId, ['text'], await readerSettingsRepo.getForWork(workId));
     const result = render(<ReaderSettingsForm {...props} />);
 
-    const increase = screen.getByRole('button', { name: 'Aumentar tamanho da fonte' });
-    const decrease = screen.getByRole('button', { name: 'Diminuir tamanho da fonte' });
-    expect(increase).toBeDisabled();
-    expect(decrease).toBeEnabled();
+    expect(button('Aumentar tamanho da fonte')).toBeDisabled();
+    expect(button('Diminuir tamanho da fonte')).toBeEnabled();
     expect(screen.getByText('300')).toBeInTheDocument();
 
-    fireEvent.click(decrease);
-    await waitForStored(workId, {
-      visual: { ...DEFAULT_VALUES.visual },
-      text: { ...DEFAULT_VALUES.text, fontSize: 290 },
-    });
+    fireEvent.click(button('Diminuir tamanho da fonte'));
+    await waitForStored(workId, values({}, { fontSize: 290 }));
     await syncValue(result, props);
     expect(screen.getByText('290')).toBeInTheDocument();
 
-    result.rerender(
-      <ReaderSettingsForm
-        {...props}
-        value={{
-          visual: { ...DEFAULT_VALUES.visual },
-          text: { ...DEFAULT_VALUES.text, fontSize: 50 },
-        }}
-      />,
-    );
-    expect(screen.getByRole('button', { name: 'Diminuir tamanho da fonte' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Aumentar tamanho da fonte' })).toBeEnabled();
+    result.rerender(<ReaderSettingsForm {...props} value={values({}, { fontSize: 50 })} />);
+    expect(button('Diminuir tamanho da fonte')).toBeDisabled();
+    expect(button('Aumentar tamanho da fonte')).toBeEnabled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Aumentar tamanho da fonte' }));
-    await waitForStored(workId, {
-      visual: { ...DEFAULT_VALUES.visual },
-      text: { ...DEFAULT_VALUES.text, fontSize: 60 },
-    });
+    fireEvent.click(button('Aumentar tamanho da fonte'));
+    await waitForStored(workId, values({}, { fontSize: 60 }));
     await syncValue(result, props);
     expect(screen.getByText('60')).toBeInTheDocument();
   });
 
   it('applies two quick font size increases from the optimistic value', async () => {
-    const workId = await createWork('book');
-    const props: FormProps = {
-      workId,
-      kind: 'book',
-      sections: ['text'],
-      value: {
-        visual: { ...DEFAULT_VALUES.visual },
-        text: { ...DEFAULT_VALUES.text },
-      },
-    };
-    render(<ReaderSettingsForm {...props} />);
+    const workId = await createWork();
+    render(<ReaderSettingsForm {...formProps(workId, ['text'])} />);
 
-    const increase = screen.getByRole('button', { name: 'Aumentar tamanho da fonte' });
-    fireEvent.click(increase);
-    fireEvent.click(increase);
+    fireEvent.click(button('Aumentar tamanho da fonte'));
+    fireEvent.click(button('Aumentar tamanho da fonte'));
 
     expect(screen.getByText('120')).toBeInTheDocument();
-    await waitForStored(workId, {
-      visual: { ...DEFAULT_VALUES.visual },
-      text: { ...DEFAULT_VALUES.text, fontSize: 120 },
-    });
+    await waitForStored(workId, values({}, { fontSize: 120 }));
   });
 
   it('ignores a late value from an earlier save until its own save comes back', async () => {
-    const workId = await createWork('book');
-    const props: FormProps = {
-      workId,
-      kind: 'book',
-      sections: ['text'],
-      value: { visual: { ...DEFAULT_VALUES.visual }, text: { ...DEFAULT_VALUES.text } },
-    };
+    const workId = await createWork();
+    const props = formProps(workId, ['text']);
     const result = render(<ReaderSettingsForm {...props} />);
-    const increase = screen.getByRole('button', { name: 'Aumentar tamanho da fonte' });
 
-    fireEvent.click(increase);
-    fireEvent.click(increase);
+    fireEvent.click(button('Aumentar tamanho da fonte'));
+    fireEvent.click(button('Aumentar tamanho da fonte'));
     // The live query of the first save (110) arrives after the second click (120).
-    result.rerender(
-      <ReaderSettingsForm
-        {...props}
-        value={{
-          visual: { ...DEFAULT_VALUES.visual },
-          text: { ...DEFAULT_VALUES.text, fontSize: 110 },
-        }}
-      />,
-    );
+    result.rerender(<ReaderSettingsForm {...props} value={values({}, { fontSize: 110 })} />);
     expect(screen.getByText('120')).toBeInTheDocument();
 
-    fireEvent.click(increase);
+    fireEvent.click(button('Aumentar tamanho da fonte'));
     expect(screen.getByText('130')).toBeInTheDocument();
-    await waitForStored(workId, {
-      visual: { ...DEFAULT_VALUES.visual },
-      text: { ...DEFAULT_VALUES.text, fontSize: 130 },
-    });
+    await waitForStored(workId, values({}, { fontSize: 130 }));
 
-    // Once the stored value catches up, the form follows the caller again.
+    // Once the writes are over, the form follows the caller again.
+    await act(async () => {});
     await syncValue(result, props);
     expect(screen.getByText('130')).toBeInTheDocument();
-    result.rerender(
-      <ReaderSettingsForm
-        {...props}
-        value={{
-          visual: { ...DEFAULT_VALUES.visual },
-          text: { ...DEFAULT_VALUES.text, fontSize: 90 },
-        }}
-      />,
-    );
+    result.rerender(<ReaderSettingsForm {...props} value={values({}, { fontSize: 90 })} />);
     expect(screen.getByText('90')).toBeInTheDocument();
   });
 
   it('keeps the newer choice when an older save fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const workId = await createWork('book');
+    const workId = await createWork();
     let failFirst!: (error: Error) => void;
-    vi.spyOn(readerSettingsRepo, 'save').mockImplementationOnce(
+    const update = vi.spyOn(readerSettingsRepo, 'updateFields').mockImplementationOnce(
       () =>
         new Promise((_resolve, reject) => {
           failFirst = reject;
         }),
     );
-    render(
-      <ReaderSettingsForm workId={workId} kind="book" sections={['text']} value={DEFAULT_VALUES} />,
-    );
-    const increase = screen.getByRole('button', { name: 'Aumentar tamanho da fonte' });
+    render(<ReaderSettingsForm {...formProps(workId, ['text'])} />);
 
-    fireEvent.click(increase);
-    fireEvent.click(increase);
+    fireEvent.click(button('Aumentar tamanho da fonte'));
+    fireEvent.click(button('Aumentar tamanho da fonte'));
+    await waitFor(() => expect(update).toHaveBeenCalled());
     await act(async () => failFirst(new Error('disk')));
 
     expect(screen.getByText('120')).toBeInTheDocument();
     expect(screen.queryByText(FEEDBACK_LABELS.readerSettingsFailed)).not.toBeInTheDocument();
     // The next change builds on the newest choice, not on the stored value.
-    fireEvent.click(increase);
-    await waitForStored(workId, {
-      visual: { ...DEFAULT_VALUES.visual },
-      text: { ...DEFAULT_VALUES.text, fontSize: 130 },
-    });
+    fireEvent.click(button('Aumentar tamanho da fonte'));
+    await waitForStored(workId, values({}, { fontSize: 130 }));
   });
 
-  it('persists two different controls changed back-to-back', async () => {
-    const workId = await createWork('manga');
-    const text = customText();
-    const props: FormProps = {
-      workId,
-      kind: 'manga',
-      sections: ['visual', 'text'],
-      value: {
-        visual: { ...DEFAULT_VALUES.visual },
-        text,
-      },
-    };
+  it('keeps two different controls changed back-to-back, on screen and stored', async () => {
+    const workId = await createWork();
+    render(<ReaderSettingsForm {...formProps(workId, ['visual'])} />);
+
+    fireEvent.click(radio('Rolagem'));
+    fireEvent.click(radio('Largura'));
+    expectChecked('Rolagem');
+    expectChecked('Largura');
+
+    await waitForStored(workId, values({ mode: 'longStrip', fit: 'width' }));
+    await act(async () => {});
+    expectChecked('Rolagem');
+    expectChecked('Largura');
+  });
+
+  it('keeps its own change and shows another field written right after it elsewhere', async () => {
+    const workId = await createWork();
+    render(<ReaderSettingsForm {...formProps(workId, ['visual'])} />);
+
+    fireEvent.click(radio('Largura'));
+    await writeElsewhere(workId, { visual: { mode: 'longStrip' } });
+
+    expectChecked('Rolagem');
+    expectChecked('Largura');
+    expect(await readerSettingsRepo.getForWork(workId)).toEqual(
+      values({ mode: 'longStrip', fit: 'width' }),
+    );
+  });
+
+  it('shows the same field written elsewhere right after its own change', async () => {
+    const workId = await createWork();
+    render(<ReaderSettingsForm {...formProps(workId, ['visual'])} />);
+
+    fireEvent.click(radio('Rolagem'));
+    await writeElsewhere(workId, { visual: { mode: 'single' } });
+
+    expectChecked('Página única');
+    expect((await readerSettingsRepo.getForWork(workId)).visual.mode).toBe('single');
+  });
+
+  it('is right when the live query skips the value in the middle', async () => {
+    const workId = await createWork();
+    const props = formProps(workId, ['visual']);
+    const result = render(<ReaderSettingsForm {...props} />);
+
+    fireEvent.click(radio('Rolagem'));
+    await writeElsewhere(workId, { visual: { mode: 'single' } });
+    // Only the last value arrives: it was never "longStrip" for the caller.
+    await syncValue(result, props);
+
+    expectChecked('Página única');
+    expectChecked('Rolagem', false);
+  });
+
+  it('follows a value written by another tab after its own save', async () => {
+    const workId = await createWork();
+    const props = formProps(workId, ['visual']);
+    const result = render(<ReaderSettingsForm {...props} />);
+
+    fireEvent.click(radio('OLED'));
+    await waitForStored(workId, values({ background: 'oled' }));
+    await act(async () => {});
+    await readerSettingsRepo.save(workId, values({ background: 'white' }));
+    await syncValue(result, props);
+
+    expectChecked('Branco');
+  });
+
+  it('goes back to what is stored, not to the first value, when a later save fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const workId = await createWork();
+    render(<ReaderSettingsForm {...formProps(workId, ['visual'])} />);
+    fireEvent.click(radio('OLED'));
+    await waitForStored(workId, values({ background: 'oled' }));
+    await act(async () => {});
+
+    vi.spyOn(readerSettingsRepo, 'updateFields').mockRejectedValueOnce(new Error('disk'));
+    fireEvent.click(radio('Branco'));
+    await screen.findByText(FEEDBACK_LABELS.readerSettingsFailed);
+
+    await waitFor(() => expectChecked('OLED'));
+  });
+
+  it('drops the changes on the way when the work is another', async () => {
+    const first = await createWork();
+    const second = await createWork();
+    const props = formProps(first, ['visual']);
+    const result = render(<ReaderSettingsForm {...props} />);
+
+    fireEvent.click(radio('Rolagem'));
+    result.rerender(<ReaderSettingsForm {...props} workId={second} value={values()} />);
+    expectChecked('Página única');
+
+    await waitForStored(first, values({ mode: 'longStrip' }));
+    await act(async () => {});
+    expectChecked('Página única');
+    expect(await readerSettingsRepo.getByWork(second)).toBeUndefined();
+  });
+
+  it('selects nothing on the bar until the app settings are read', async () => {
+    const workId = await createWork();
+    render(<ReaderSettingsForm {...formProps(workId, ['visual'])} />);
+
+    expect(checkedIn('Barra de progresso')).toBeNull();
+    await waitFor(() => expect(checkedIn('Barra de progresso')).toBe('Base'));
+  });
+
+  it('shows the position of the app without a choice, and choosing it makes it a choice', async () => {
+    await appSettingsRepo.createIfMissing({ ...DEFAULT_APP_SETTINGS, progressBar: 'left' });
+    const workId = await createWork();
+    render(<ReaderSettingsForm {...formProps(workId, ['visual'])} />);
+    await waitFor(() => expect(checkedIn('Barra de progresso')).toBe('Esquerda'));
+
+    fireEvent.click(radio('Esquerda'));
+
+    await waitForStored(workId, values({ progressBar: 'left' }));
+    // Only the work changed.
+    expect((await appSettingsRepo.get())?.progressBar).toBe('left');
+    expect(await db.appSettings.count()).toBe(1);
+  });
+
+  it('names the position beside the title, and shows a choice of the work before the app', async () => {
+    const workId = await createWork();
+    const props = formProps(workId, ['visual'], values({ progressBar: 'hidden' }));
     render(<ReaderSettingsForm {...props} />);
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Rolagem contínua' }));
-    fireEvent.click(screen.getByRole('radio', { name: 'Ajustar à largura' }));
-
-    await waitForStored(workId, {
-      visual: { ...DEFAULT_VALUES.visual, mode: 'longStrip', fit: 'width' },
-      text,
-    });
+    expect(checkedIn('Barra de progresso')).toBe('Oculta');
+    expect(screen.getByText('Oculta')).toBeInTheDocument();
   });
 
   it('moves selection with arrow keys, Home and End in radio groups and saves each change', async () => {
-    const workId = await createWork('manga');
-    const props: FormProps = {
-      workId,
-      kind: 'manga',
-      sections: ['visual', 'text'],
-      value: { ...DEFAULT_VALUES, visual: { ...DEFAULT_VALUES.visual } },
-    };
-    const result = render(<ReaderSettingsForm {...props} />);
+    const workId = await createWork();
+    render(<ReaderSettingsForm {...formProps(workId, ['visual'])} />);
 
-    const directionGroup = screen.getByRole('radiogroup', { name: 'Direção de leitura' });
-    const [kindDefault, rtl, ltr] = within(directionGroup).getAllByRole('radio');
-    expect(kindDefault).toBeDefined();
-    expect(rtl).toBeDefined();
-    expect(ltr).toBeDefined();
+    radio('Automática').focus();
+    fireEvent.keyDown(radio('Automática'), { key: 'ArrowDown' });
+    expect(radio('Para a esquerda')).toHaveFocus();
+    await waitForStored(workId, values({ direction: 'rtl' }));
+    expectChecked('Para a esquerda');
 
-    kindDefault!.focus();
-    fireEvent.keyDown(kindDefault!, { key: 'ArrowDown' });
-    expect(rtl).toHaveFocus();
-    await waitForStored(workId, {
-      ...DEFAULT_VALUES,
-      visual: { ...DEFAULT_VALUES.visual, direction: 'rtl' },
-    });
-    await syncValue(result, props);
-    expect(screen.getByRole('radio', { name: 'Direita → esquerda' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
+    fireEvent.keyDown(radio('Para a esquerda'), { key: 'End' });
+    expect(radio('Para a direita')).toHaveFocus();
+    await waitForStored(workId, values({ direction: 'ltr' }));
 
-    const rtlRadio = screen.getByRole('radio', { name: 'Direita → esquerda' });
-    rtlRadio.focus();
-    fireEvent.keyDown(rtlRadio, { key: 'End' });
-    expect(screen.getByRole('radio', { name: 'Esquerda → direita' })).toHaveFocus();
-    await waitForStored(workId, {
-      ...DEFAULT_VALUES,
-      visual: { ...DEFAULT_VALUES.visual, direction: 'ltr' },
-    });
-    await syncValue(result, props);
-
-    const ltrRadio = screen.getByRole('radio', { name: 'Esquerda → direita' });
-    ltrRadio.focus();
-    fireEvent.keyDown(ltrRadio, { key: 'ArrowRight' });
-    expect(screen.getByRole('radio', { name: 'Padrão do tipo (RTL)' })).toHaveFocus();
+    fireEvent.keyDown(radio('Para a direita'), { key: 'ArrowRight' });
+    expect(radio('Automática')).toHaveFocus();
     await waitForStored(workId, DEFAULT_VALUES);
-    await syncValue(result, props);
 
-    const backgroundGroup = screen.getByRole('radiogroup', { name: 'Fundo do leitor' });
-    const [defaultBackground, oledBackground] = within(backgroundGroup).getAllByRole('radio');
-    expect(defaultBackground).toBeDefined();
-    expect(oledBackground).toBeDefined();
-    defaultBackground!.focus();
-    fireEvent.keyDown(defaultBackground!, { key: 'Home' });
-    expect(defaultBackground).toHaveFocus();
-
-    fireEvent.keyDown(defaultBackground!, { key: 'ArrowRight' });
-    expect(oledBackground).toHaveFocus();
-    await waitForStored(workId, {
-      ...DEFAULT_VALUES,
-      visual: { ...DEFAULT_VALUES.visual, background: 'oled' },
-    });
+    radio('Padrão').focus();
+    fireEvent.keyDown(radio('Padrão'), { key: 'Home' });
+    expect(radio('Padrão')).toHaveFocus();
+    fireEvent.keyDown(radio('Padrão'), { key: 'ArrowRight' });
+    expect(radio('OLED')).toHaveFocus();
+    await waitForStored(workId, values({ background: 'oled' }));
   });
 });
+
+/** The name of a group, from `aria-label` or from the element that labels it. */
+function accessibleName(element: HTMLElement): string | null | undefined {
+  const labelledBy = element.getAttribute('aria-labelledby');
+  return labelledBy
+    ? document.getElementById(labelledBy)?.textContent
+    : element.getAttribute('aria-label');
+}

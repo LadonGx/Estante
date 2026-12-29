@@ -3,8 +3,8 @@ import type { ReactElement } from 'react';
 import { DEFAULT_READER_SETTINGS } from '@estante/shared';
 import { READER_LABELS } from '../../../../constants/labels';
 import type { ReaderSession, ReaderSettingsValues } from '../../../../data/repos';
-import { Button } from '../../../../ui';
 import { ReaderSettingsForm } from '../../settings-panel/reader-settings-form';
+import hostStyles from '../../settings-panel/settings-host.module.css';
 import { ReaderSheet } from './reader-sheet';
 
 export interface SettingsSheetProps {
@@ -29,22 +29,15 @@ export function SettingsSheet({ session, isDesktop, onClose }: SettingsSheetProp
   );
 
   return (
-    <ReaderSheet
-      title={READER_LABELS.settings}
-      isDesktop={isDesktop}
-      onClose={onClose}
-      footer={
-        <Button variant="primary" onClick={onClose}>
-          {READER_LABELS.done}
-        </Button>
-      }
-    >
-      <ReaderSettingsForm
-        workId={session.work.id}
-        kind={session.work.kind}
-        sections={['visual']}
-        value={value}
-      />
+    <ReaderSheet title={READER_LABELS.settings} isDesktop={isDesktop} onClose={onClose}>
+      <div className={hostStyles.readerSheet}>
+        <ReaderSettingsForm
+          workId={session.work.id}
+          sections={['visual']}
+          value={value}
+          onDone={onClose}
+        />
+      </div>
     </ReaderSheet>
   );
 }

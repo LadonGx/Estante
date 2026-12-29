@@ -60,6 +60,22 @@ describe('ProgressBarPicker', () => {
     ]);
   });
 
+  it('selects nothing while the value is not known, and the first option takes the tab', () => {
+    render(<ProgressBarPicker label={PROGRESS_BAR_LABELS.title} value={null} onChange={vi.fn()} />);
+
+    const radios = screen.getAllByRole('radio');
+    expect(radios.map((radio) => radio.getAttribute('aria-checked'))).toEqual(
+      ORDER.map(() => 'false'),
+    );
+    expect(radios.map((radio) => radio.getAttribute('tabindex'))).toEqual([
+      '0',
+      '-1',
+      '-1',
+      '-1',
+      '-1',
+    ]);
+  });
+
   it('takes its accessible name and description from labelledBy and describedBy', () => {
     render(
       <div>

@@ -13,6 +13,7 @@ import {
   DEFAULT_READER_SETTINGS,
 } from '@estante/shared';
 import { ROUTES } from '../../app/routes';
+import { SHEET_QUERY } from '../../app/use-media-query';
 import {
   FEEDBACK_LABELS,
   FILE_LIST_LABELS,
@@ -35,6 +36,7 @@ import {
   workRepo,
 } from '../../data/repos';
 import { ToastProvider } from '../../ui';
+import hostStyles from '../reader/settings-panel/settings-host.module.css';
 import type { FileListProps } from './file-list';
 import { SynopsisCard } from './synopsis-card';
 import { WorkDetailsCard } from './work-details-card';
@@ -579,10 +581,10 @@ describe('WorkPage (/obra/:workId)', () => {
         ).toBe('ltr');
       });
 
-      // Choosing "Padrão do tipo" in settings stores null again and resolves back to RTL.
+      // Choosing "Automática" in settings stores null again and resolves back to RTL.
       fireEvent.click(screen.getByRole('button', { name: 'Configurações de leitura' }));
       const settingsDialog = screen.getByRole('dialog', { name: 'Configurações' });
-      fireEvent.click(within(settingsDialog).getByRole('radio', { name: 'Padrão do tipo (RTL)' }));
+      fireEvent.click(within(settingsDialog).getByRole('radio', { name: 'Automática' }));
 
       await waitFor(async () => {
         const afterReset = await loadWorkDetails(work.id);
@@ -625,7 +627,9 @@ describe('WorkPage (/obra/:workId)', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Configurações de leitura' }));
       let dialog = screen.getByRole('dialog', { name: 'Configurações' });
-      expect(within(dialog).getByText('Layout')).toBeInTheDocument();
+      expect(
+        within(dialog).getByRole('radiogroup', { name: 'Modo de leitura' }),
+      ).toBeInTheDocument();
       expect(within(dialog).queryByText('Texto')).not.toBeInTheDocument();
       fireEvent.click(within(dialog).getByRole('button', { name: 'Concluir' }));
 
@@ -637,8 +641,52 @@ describe('WorkPage (/obra/:workId)', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Configurações de leitura' }));
       dialog = screen.getByRole('dialog', { name: 'Configurações' });
       expect(within(dialog).getByText('Texto')).toBeInTheDocument();
-      expect(within(dialog).queryByText('Layout')).not.toBeInTheDocument();
+      expect(
+        within(dialog).queryByRole('radiogroup', { name: 'Modo de leitura' }),
+      ).not.toBeInTheDocument();
     });
+
+    it.each<[string, FileFormat[]]>([
+      ['visual only', ['cbz']],
+      ['text only', ['epub']],
+      ['both', ['cbz', 'epub']],
+    ])(
+      'has one "Concluir" and one "Restaurar padrões" in the dialog and the sheet (%s)',
+      async (_name, formats) => {
+        const { work } = await seedWork({
+          title: 'Obra com Ajustes',
+          files: formats.map((format, index) => ({ label: `Cap. ${index + 1}`, format })),
+        });
+        await renderApp(`/obra/${work.id}`);
+        await screen.findByRole('heading', { level: 1, name: 'Obra com Ajustes' });
+        const trigger = screen.getByRole('button', { name: 'Configurações de leitura' });
+
+        // 1440 px wide: dialog. 390 px: sheet. The form asks which one when it opens.
+        for (const host of [hostStyles.dialog, hostStyles.sheet]) {
+          vi.stubGlobal(
+            'matchMedia',
+            vi.fn((query: string) => ({
+              matches: query === SHEET_QUERY && host === hostStyles.sheet,
+              media: query,
+              addEventListener: vi.fn(),
+              removeEventListener: vi.fn(),
+            })),
+          );
+          trigger.focus();
+          fireEvent.click(trigger);
+          const dialog = screen.getByRole('dialog', { name: 'Configurações' });
+          expect(dialog.querySelector(`.${host}`)).not.toBeNull();
+          expect(within(dialog).getAllByRole('button', { name: 'Concluir' })).toHaveLength(1);
+          expect(within(dialog).getAllByRole('button', { name: 'Restaurar padrões' })).toHaveLength(
+            1,
+          );
+
+          fireEvent.click(within(dialog).getByRole('button', { name: 'Concluir' }));
+          expect(screen.queryByRole('dialog', { name: 'Configurações' })).not.toBeInTheDocument();
+          expect(trigger).toHaveFocus();
+        }
+      },
+    );
   });
 
   describe('not-found state', () => {

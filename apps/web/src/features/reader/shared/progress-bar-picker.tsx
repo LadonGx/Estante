@@ -9,7 +9,8 @@ export interface ProgressBarPickerProps {
   labelledBy?: string;
   label?: string;
   describedBy?: string;
-  value: ProgressBarPosition;
+  /** `null` while the position is not known yet: nothing is selected. */
+  value: ProgressBarPosition | null;
   disabled?: boolean;
   /** Called on every choice, also when it is the value already shown. */
   onChange(position: ProgressBarPosition): void;
@@ -60,7 +61,7 @@ export function ProgressBarPicker({
   className,
 }: ProgressBarPickerProps): ReactElement {
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const selectedIndex = POSITIONS.indexOf(value);
+  const selectedIndex = POSITIONS.findIndex((position) => position === value);
 
   function choose(index: number): void {
     const position = POSITIONS[index];

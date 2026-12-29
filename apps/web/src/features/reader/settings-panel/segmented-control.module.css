@@ -53,6 +53,42 @@
   color: var(--text);
 }
 
+.pill {
+  display: flex;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background-color: color-mix(in srgb, var(--text) 6%, var(--elevated));
+}
+
+.pill .option {
+  flex: 1 1 0;
+  min-height: 36px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  font-size: 0.8125rem;
+}
+
+.pill .selected {
+  border-color: transparent;
+  background-color: var(--fill);
+  color: white;
+}
+
+.short {
+  display: none;
+}
+
+/* The nearest container is the reader options: under a 400px panel they are under 360px. */
+@container (max-width: 359px) {
+  .long {
+    display: none;
+  }
+
+  .short {
+    display: inline;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .option {
     transition:
