@@ -17,6 +17,7 @@ import {
   FEEDBACK_LABELS,
   FILE_LIST_LABELS,
   LOADING_LABELS,
+  METADATA_LABELS,
   WORK_LABELS,
 } from '../../constants/labels';
 import { mockViewport, renderApp } from '../../app/test-utils';
@@ -25,6 +26,7 @@ import { resetDbForTests } from '../../data/db';
 import { setFileStore } from '../../data/file-store';
 import { MemoryFileStore } from '../../data/file-store/memory-file-store';
 import {
+  appSettingsRepo,
   loadWorkDetails,
   progressRepo,
   readerSettingsRepo,
@@ -93,6 +95,11 @@ interface SeedWorkInput {
   authors?: string[];
   description?: string | null;
   genres?: string[];
+  themes?: string[];
+  altTitles?: string[];
+  status?: Work['status'];
+  externalIds?: Work['externalIds'];
+  metadataSource?: Work['metadataSource'];
   year?: number | null;
   files?: SeedFileSpec[];
 }
@@ -104,6 +111,11 @@ async function seedWork({
   authors = [],
   description = null,
   genres = [],
+  themes = [],
+  altTitles = [],
+  status = null,
+  externalIds = { anilist: null, mal: null },
+  metadataSource = null,
   year = null,
   files: fileSpecs,
 }: SeedWorkInput): Promise<{ work: Work; files: WorkFile[] }> {
@@ -126,6 +138,11 @@ async function seedWork({
     hiddenFromHistoryAt: null,
     source: { type: 'local' },
     ...defaultWorkFields(),
+    themes,
+    altTitles,
+    status,
+    externalIds,
+    metadataSource,
   });
 
   const createdFiles: WorkFile[] = [];
@@ -322,12 +339,10 @@ describe('WorkPage (/obra/:workId)', () => {
       expect(screen.getByRole('status')).toHaveTextContent(LOADING_LABELS.work);
       expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
       expect(screen.queryByText(WORK_LABELS.notFound)).not.toBeInTheDocument();
-      // Static section headings render immediately in the accessibility tree (not aria-hidden);
+      // Static section heading ("Na sua estante") renders immediately in the accessibility tree;
       // the data-dependent files heading stays a skeleton block instead of guessing a label.
-      const synopsisHeading = screen.getByRole('heading', { level: 2, name: WORK_LABELS.synopsis });
-      expect(synopsisHeading).toBeInTheDocument();
       expect(
-        screen.getByRole('heading', { level: 2, name: WORK_LABELS.details }),
+        screen.getByRole('heading', { level: 2, name: WORK_LABELS.onYourShelf }),
       ).toBeInTheDocument();
       expect(
         screen.queryByRole('heading', { level: 2, name: FILE_LIST_LABELS.files }),
@@ -335,11 +350,11 @@ describe('WorkPage (/obra/:workId)', () => {
       expect(
         screen.queryByRole('heading', { level: 2, name: FILE_LIST_LABELS.chapters }),
       ).not.toBeInTheDocument();
-      // Synopsis skeleton reserves 4 clamped lines plus the "Mostrar mais" toggle slot.
-      const synopsisCard = synopsisHeading.closest('section');
-      expect(synopsisCard).not.toBeNull();
-      expect(synopsisCard!.querySelectorAll('[aria-hidden="true"] > span > span')).toHaveLength(4);
-      expect(synopsisCard!.children).toHaveLength(3);
+      // Synopsis skeleton reserves 3 clamped lines plus the "Mostrar mais" toggle slot.
+      const synopsisSection = document.querySelector('section[aria-hidden="true"]');
+      expect(synopsisSection).not.toBeNull();
+      expect(synopsisSection!.querySelectorAll(':scope > div > span > span')).toHaveLength(3);
+      expect(synopsisSection!.children).toHaveLength(2);
 
       currentDetails = loaded;
       act(() => {
@@ -379,7 +394,7 @@ describe('WorkPage (/obra/:workId)', () => {
       expect(cta).toHaveAttribute('href', `/ler/${files[0]?.id}`);
     });
 
-    it('shows "Continuar · <label>" for a single file in progress', async () => {
+    it('shows "Continuar <label>" for a single file in progress', async () => {
       const { work, files } = await seedWork({
         title: 'Crônicas da Neblina',
         files: [{ label: 'Cap. 1' }, { label: 'Cap. 2' }],
@@ -393,7 +408,7 @@ describe('WorkPage (/obra/:workId)', () => {
 
       await renderApp(`/obra/${work.id}`);
 
-      const cta = await screen.findByRole('link', { name: 'Continuar · Cap. 2' });
+      const cta = await screen.findByRole('link', { name: 'Continuar Cap. 2' });
       expect(cta).toHaveAttribute('href', `/ler/${files[1]?.id}`);
     });
 
@@ -422,7 +437,7 @@ describe('WorkPage (/obra/:workId)', () => {
 
       await renderApp(`/obra/${work.id}`);
 
-      const cta = await screen.findByRole('link', { name: 'Continuar · Cap. 1' });
+      const cta = await screen.findByRole('link', { name: 'Continuar Cap. 1' });
       expect(cta).toHaveAttribute('href', `/ler/${files[0]?.id}`);
     });
 
@@ -435,7 +450,7 @@ describe('WorkPage (/obra/:workId)', () => {
 
       await renderApp(`/obra/${work.id}`);
 
-      const cta = await screen.findByRole('link', { name: 'Continuar · Cap. 3' });
+      const cta = await screen.findByRole('link', { name: 'Continuar Cap. 3' });
       expect(cta).toHaveAttribute('href', `/ler/${files[2]?.id}`);
     });
 
@@ -881,13 +896,13 @@ describe('WorkPage (/obra/:workId)', () => {
       });
 
       await renderApp(`/obra/${work.id}`);
-      await screen.findByRole('link', { name: 'Continuar · Cap. 1' });
+      await screen.findByRole('link', { name: 'Continuar Cap. 1' });
 
       await act(async () => {
         await latestFileListProps!.onMarkRead([files[0]!.id]);
       });
       expect(await screen.findByText(FEEDBACK_LABELS.filesMarkedRead(1))).toBeInTheDocument();
-      expect(await screen.findByRole('link', { name: 'Continuar · Cap. 2' })).toBeInTheDocument();
+      expect(await screen.findByRole('link', { name: 'Continuar Cap. 2' })).toBeInTheDocument();
 
       // Undo restores the exact previous page (pageIndex: 9).
       fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.undo }));
@@ -896,7 +911,7 @@ describe('WorkPage (/obra/:workId)', () => {
         expect(restored?.completed).toBe(false);
         expect(restored?.locator).toEqual({ type: 'cbz', pageIndex: 9, total: 24 });
       });
-      expect(await screen.findByRole('link', { name: 'Continuar · Cap. 1' })).toBeInTheDocument();
+      expect(await screen.findByRole('link', { name: 'Continuar Cap. 1' })).toBeInTheDocument();
 
       // Bulk mark read + mark unread
       await act(async () => {
@@ -1158,46 +1173,369 @@ describe('WorkDetailsCard', () => {
     },
   ];
 
-  it('renders singular Autor, genres, file count, formatted total size and never shows file extensions', () => {
-    render(<WorkDetailsCard work={baseWork} files={baseFiles} />);
+  it('renders translated genres, themes, trackers, shelf info, credit and swap button', () => {
+    const onOpenMetadata = vi.fn();
+    render(
+      <WorkDetailsCard
+        work={{
+          ...baseWork,
+          description: 'Uma sinopse.',
+          genres: ['Fantasy', 'Mystery'],
+          themes: ['Travel', 'Cartografia'],
+          externalIds: { anilist: 12345, mal: 67890 },
+          metadataSource: {
+            provider: 'anilist',
+            language: 'pt-BR',
+            fetchedAt: '2026-01-01T00:00:00.000Z',
+          },
+          createdAt: '2026-12-14T12:00:00.000Z',
+        }}
+        files={baseFiles}
+        progress={[
+          {
+            id: 'p1',
+            ownerId: null,
+            workId: baseWork.id,
+            workFileId: baseFiles[0]!.id,
+            locator: null,
+            fraction: 1,
+            completed: true,
+            lastReadAt: '2026-12-14T12:00:00.000Z',
+            createdAt: '2026-12-14T12:00:00.000Z',
+            updatedAt: '2026-12-14T12:00:00.000Z',
+            deletedAt: null,
+          },
+        ]}
+        onOpenMetadata={onOpenMetadata}
+      />,
+    );
 
-    expect(screen.getByText('Tipo')).toBeInTheDocument();
-    expect(screen.getByText('Mangá')).toBeInTheDocument();
-    expect(screen.getByText('Autor')).toBeInTheDocument();
-    expect(screen.getByText('Lucas Andrade')).toBeInTheDocument();
-    expect(screen.getByText('Ano')).toBeInTheDocument();
-    expect(screen.getByText('2025')).toBeInTheDocument();
-    expect(screen.getByText('Gêneros')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Gêneros' })).toBeInTheDocument();
     expect(screen.getByText('Fantasia')).toBeInTheDocument();
     expect(screen.getByText('Mistério')).toBeInTheDocument();
-    expect(screen.getByText('Arquivos')).toBeInTheDocument();
-    expect(screen.getByText('2')).toBeInTheDocument();
-    expect(screen.getByText('Tamanho total')).toBeInTheDocument();
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Temas' })).toBeInTheDocument();
+    expect(screen.getByText('Viagem')).toBeInTheDocument();
+    expect(screen.getByText('Cartografia')).toBeInTheDocument();
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Trackers' })).toBeInTheDocument();
+    const anilistLink = screen.getByRole('link', { name: 'AniList (abre em nova aba)' });
+    expect(anilistLink).toHaveAttribute('href', 'https://anilist.co/manga/12345');
+    expect(anilistLink).toHaveAttribute('target', '_blank');
+    expect(anilistLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    const malLink = screen.getByRole('link', { name: 'MyAnimeList (abre em nova aba)' });
+    expect(malLink).toHaveAttribute('href', 'https://myanimelist.net/manga/67890');
+    expect(malLink).toHaveAttribute('target', '_blank');
+    expect(malLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    expect(screen.queryByText('AL')).not.toBeInTheDocument();
+    expect(screen.queryByText('MAL')).not.toBeInTheDocument();
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Na sua estante' })).toBeInTheDocument();
+    expect(screen.getByText('1 de 2 capítulos')).toBeInTheDocument();
     expect(screen.getByText('12,4 MB')).toBeInTheDocument();
+    expect(screen.getByText('14/12/2026')).toBeInTheDocument();
+    expect(screen.getByText('Dados do AniList')).toBeInTheDocument();
     expect(screen.queryByText(/\.cbz/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Trocar metadados' }));
+    expect(onOpenMetadata).toHaveBeenCalledTimes(1);
   });
 
-  it('uses plural Autores for multiple authors and omits empty optional rows', () => {
+  it('hides every empty optional block independently', () => {
     const { rerender } = render(
       <WorkDetailsCard
-        work={{ ...baseWork, authors: ['Lucas Andrade', 'Marina Costa'] }}
+        work={{
+          ...baseWork,
+          description: null,
+          genres: [],
+          themes: [],
+          externalIds: { anilist: null, mal: null },
+          metadataSource: null,
+        }}
         files={baseFiles}
+        onOpenMetadata={vi.fn()}
       />,
     );
 
-    expect(screen.getByText('Autores')).toBeInTheDocument();
-    expect(screen.getByText('Lucas Andrade, Marina Costa')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Gêneros' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Temas' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Trackers' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Dados do AniList')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Trocar metadados' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Na sua estante' })).toBeInTheDocument();
 
+    // Only MAL tracker, no AniList: Trackers block appears with only MyAnimeList.
     rerender(
       <WorkDetailsCard
-        work={{ ...baseWork, authors: [], year: null, genres: [] }}
+        work={{
+          ...baseWork,
+          description: 'Sinopse presente.',
+          kind: 'book',
+          genres: ['Fantasy'],
+          themes: [],
+          externalIds: { anilist: null, mal: 42 },
+          metadataSource: null,
+        }}
+        files={baseFiles}
+        onOpenMetadata={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Gêneros' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Temas' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Trackers' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /AniList/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'MyAnimeList (abre em nova aba)' })).toHaveAttribute(
+      'href',
+      'https://myanimelist.net/manga/42',
+    );
+    expect(screen.queryByRole('button', { name: 'Trocar metadados' })).not.toBeInTheDocument();
+  });
+
+  it('updates genre and theme labels immediately when metadataLanguage changes without calling fetch', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    render(
+      <WorkDetailsCard
+        work={{
+          ...baseWork,
+          genres: ['Fantasy', 'Sci-Fi'],
+          themes: ['Travel', 'Time Travel'],
+        }}
         files={baseFiles}
       />,
     );
 
-    expect(screen.queryByText('Autor')).not.toBeInTheDocument();
-    expect(screen.queryByText('Autores')).not.toBeInTheDocument();
-    expect(screen.queryByText('Ano')).not.toBeInTheDocument();
-    expect(screen.queryByText('Gêneros')).not.toBeInTheDocument();
+    expect(await screen.findByText('Fantasia')).toBeInTheDocument();
+    expect(screen.getByText('Ficção científica')).toBeInTheDocument();
+    expect(screen.getByText('Viagem')).toBeInTheDocument();
+    expect(screen.getByText('Viagem no tempo')).toBeInTheDocument();
+
+    await act(async () => {
+      await appSettingsRepo.update({ metadataLanguage: 'en' });
+    });
+
+    expect(await screen.findByText('Fantasy')).toBeInTheDocument();
+    expect(screen.getByText('Sci-Fi')).toBeInTheDocument();
+    expect(screen.getByText('Travel')).toBeInTheDocument();
+    expect(screen.getByText('Time Travel')).toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('WorkPage kinds, notices, metadata dialog and network discipline', () => {
+  it('shows notice per kind: manga has Buscar metadados only, comic adds Preencher à mão, book and document show none', async () => {
+    const { work: manga } = await seedWork({ title: 'Horizonte de Cobre', kind: 'manga' });
+    const { work: comic } = await seedWork({ title: 'Valkíria de Ferro', kind: 'comic' });
+    const { work: book } = await seedWork({
+      title: 'Cartas do Mar Interior',
+      kind: 'book',
+      files: [{ label: 'Livro 1', format: 'epub' }],
+    });
+    const { work: doc } = await seedWork({
+      title: 'Caderno de Campo',
+      kind: 'document',
+      files: [{ label: 'Documento 1', format: 'pdf' }],
+    });
+
+    const router = await renderApp(`/obra/${manga.id}`);
+    await screen.findByRole('heading', { level: 1, name: 'Horizonte de Cobre' });
+    expect(screen.getByText(WORK_LABELS.noSynopsisTitle)).toBeInTheDocument();
+    expect(screen.getByText(WORK_LABELS.noSynopsisHint)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: WORK_LABELS.searchMetadata })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: WORK_LABELS.fillByHand })).not.toBeInTheDocument();
+
+    await act(async () => {
+      await router.navigate(`/obra/${comic.id}`);
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Valkíria de Ferro' });
+    expect(screen.getByText(WORK_LABELS.noSynopsisTitle)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: WORK_LABELS.searchMetadata })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: WORK_LABELS.fillByHand }));
+    expect(screen.getByRole('dialog', { name: 'Editar obra' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+
+    await act(async () => {
+      await router.navigate(`/obra/${book.id}`);
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Cartas do Mar Interior' });
+    expect(screen.getByText('Livro')).toBeInTheDocument();
+    expect(screen.queryByText(WORK_LABELS.noSynopsisTitle)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: WORK_LABELS.searchMetadata }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mais opções' }));
+    expect(
+      screen.queryByRole('menuitem', { name: WORK_LABELS.searchMetadata }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('menuitem', { name: WORK_LABELS.swapMetadata }),
+    ).not.toBeInTheDocument();
+
+    await act(async () => {
+      await router.navigate(`/obra/${doc.id}`);
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Caderno de Campo' });
+    expect(screen.getByText('Documento')).toBeInTheDocument();
+    expect(screen.queryByText('PDF')).not.toBeInTheDocument();
+    expect(screen.queryByText(WORK_LABELS.noSynopsisTitle)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: WORK_LABELS.readerSettings }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows offline info toast without opening MetadataDialog when navigator.onLine is false', async () => {
+    const { work } = await seedWork({
+      title: 'Crônicas da Neblina',
+      kind: 'manga',
+      description: 'Sinopse já salva.',
+    });
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+
+    await renderApp(`/obra/${work.id}`);
+    await screen.findByRole('heading', { level: 1, name: 'Crônicas da Neblina' });
+
+    fireEvent.click(screen.getByRole('button', { name: WORK_LABELS.swapMetadata }));
+    expect(await screen.findByText(METADATA_LABELS.offline)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: METADATA_LABELS.title })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mais opções' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: WORK_LABELS.swapMetadata }));
+    expect(screen.queryByRole('dialog', { name: METADATA_LABELS.title })).not.toBeInTheDocument();
+  });
+
+  it('opens MetadataDialog when online, closes it when switching works, and never calls fetch on open', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ data: { Page: { media: [] } } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const { work: first } = await seedWork({
+      title: 'Crônicas da Neblina',
+      kind: 'manga',
+    });
+    const { work: second } = await seedWork({
+      title: 'Horizonte de Cobre',
+      kind: 'manga',
+    });
+
+    const router = await renderApp(`/obra/${first.id}`);
+    await screen.findByRole('heading', { level: 1, name: 'Crônicas da Neblina' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: WORK_LABELS.searchMetadata }));
+    expect(screen.getByRole('dialog', { name: METADATA_LABELS.title })).toBeInTheDocument();
+    const callsAfterDialogOpen = fetchSpy.mock.calls.length;
+
+    await act(async () => {
+      await router.navigate(`/obra/${second.id}`);
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Horizonte de Cobre' });
+    expect(screen.queryByRole('dialog', { name: METADATA_LABELS.title })).not.toBeInTheDocument();
+    // Opening the second work makes no network request.
+    expect(fetchSpy).toHaveBeenCalledTimes(callsAfterDialogOpen);
+  });
+
+  it('moves the focus to the synopsis when it replaces the notice that opened the dialog', async () => {
+    const { work } = await seedWork({ title: 'Valkíria de Ferro', kind: 'comic' });
+    await renderApp(`/obra/${work.id}`);
+    const button = await screen.findByRole('button', { name: WORK_LABELS.fillByHand });
+    button.focus();
+    fireEvent.click(button);
+
+    fireEvent.change(screen.getByLabelText('Sinopse'), { target: { value: 'Texto novo.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: WORK_LABELS.synopsis })).toHaveFocus(),
+    );
+  });
+
+  it('opens Detalhes do arquivo from the hero menu', async () => {
+    const { work } = await seedWork({
+      title: 'Crônicas da Neblina',
+      files: [{ label: 'Cap. 1' }, { label: 'Cap. 2' }],
+    });
+
+    await renderApp(`/obra/${work.id}`);
+    await screen.findByRole('heading', { level: 1, name: 'Crônicas da Neblina' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mais opções' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: WORK_LABELS.fileDetails }));
+
+    const dialog = screen.getByRole('dialog', { name: WORK_LABELS.fileDetails });
+    expect(within(dialog).getByRole('tab', { name: 'Cap. 1' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('tab', { name: 'Cap. 2' })).toBeInTheDocument();
+  });
+
+  it('defaults data-work-page to scrolled (opaque) when IntersectionObserver is unavailable', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    const { work } = await seedWork({ title: 'Crônicas da Neblina' });
+
+    await renderApp(`/obra/${work.id}`);
+    await screen.findByRole('heading', { level: 1, name: 'Crônicas da Neblina' });
+
+    const page = document.querySelector('article[data-work-page]');
+    expect(page).not.toBeNull();
+    expect(page).toHaveAttribute('data-work-page', 'scrolled');
+  });
+
+  it('updates data-work-page from IntersectionObserver without re-rendering and disconnects on unmount', async () => {
+    let observerCallback: IntersectionObserverCallback | null = null;
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+
+    class FakeIntersectionObserver {
+      constructor(callback: IntersectionObserverCallback) {
+        observerCallback = callback;
+      }
+      observe = observe;
+      unobserve = vi.fn();
+      disconnect = disconnect;
+      takeRecords = vi.fn(() => []);
+      root = null;
+      rootMargin = '';
+      thresholds = [0];
+    }
+
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+
+    const { work } = await seedWork({ title: 'Horizonte de Cobre' });
+    const router = await renderApp(`/obra/${work.id}`);
+    await screen.findByRole('heading', { level: 1, name: 'Horizonte de Cobre' });
+
+    const page = document.querySelector('article[data-work-page]');
+    expect(page).toHaveAttribute('data-work-page', 'top');
+    expect(observe).toHaveBeenCalledTimes(1);
+
+    const emit = (isIntersecting: boolean): void => {
+      observerCallback?.(
+        [{ isIntersecting } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    };
+
+    emit(false);
+    expect(page).toHaveAttribute('data-work-page', 'scrolled');
+
+    // A React re-render while scrolled (e.g. opening/closing edit) must not reset back to top.
+    fireEvent.click(screen.getByRole('button', { name: 'Mais opções' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Editar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(page).toHaveAttribute('data-work-page', 'scrolled');
+
+    emit(true);
+    expect(page).toHaveAttribute('data-work-page', 'top');
+
+    await act(async () => {
+      await router.navigate('/');
+    });
+    expect(disconnect).toHaveBeenCalledTimes(1);
   });
 });

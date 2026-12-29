@@ -1,0 +1,4 @@
+{
+  "data": null,
+  "errors": [{ "message": "Invented failure of the search.", "status": 500 }]
+}

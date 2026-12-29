@@ -6,12 +6,14 @@ import { DESKTOP_QUERY } from '../../app/use-media-query';
 import {
   FEEDBACK_LABELS,
   NAV_LABELS,
+  SETTINGS_LANGUAGE_LABELS,
   SETTINGS_LABELS,
   SETTINGS_SECTION_LABELS,
   SETTINGS_THEME_LABELS,
 } from '../../constants/labels';
 import { resetDbForTests } from '../../data/db';
 import { appSettingsRepo, resetAppSettingsCacheForTests } from '../../data/repos/app-settings-repo';
+import { SETTINGS_TOAST_KEYS } from './settings-feedback';
 
 beforeEach(async () => {
   window.localStorage.clear();
@@ -68,12 +70,119 @@ describe('SettingsPage', () => {
 
     expect(screen.queryByRole('heading', { level: 2, name: 'Leitor' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 2, name: 'Biblioteca' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'Compacta' })).not.toBeInTheDocument();
+
+    const language = screen.getByRole('combobox', { name: SETTINGS_LABELS.language });
+    expect(language).toHaveValue('pt-BR');
+    expect(
+      screen.getByRole('option', { name: SETTINGS_LANGUAGE_LABELS['pt-BR'] }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: SETTINGS_LANGUAGE_LABELS.en })).toBeInTheDocument();
 
     expect(screen.getByRole('radio', { name: SETTINGS_THEME_LABELS.matte })).toBeChecked();
     expect(screen.getByRole('radio', { name: SETTINGS_THEME_LABELS.oled })).not.toBeChecked();
     expect(screen.getByRole('radio', { name: SETTINGS_THEME_LABELS.light })).not.toBeChecked();
+  });
+
+  it('names each setting by its title and links the help as its description', async () => {
+    await renderApp('/configuracoes');
+
+    const language = screen.getByRole('combobox', { name: SETTINGS_LABELS.language });
+    await waitFor(() => expect(language).toBeEnabled());
+    expect(language).toHaveAccessibleName(SETTINGS_LABELS.language);
+    expect(language).toHaveAccessibleDescription(SETTINGS_LABELS.languageHint);
+
+    const organizeSwitch = screen.getByRole('switch', {
+      name: SETTINGS_LABELS.organizeByFileName,
+    });
+    expect(organizeSwitch).toHaveAccessibleName(SETTINGS_LABELS.organizeByFileName);
+    expect(organizeSwitch).toHaveAccessibleDescription(SETTINGS_LABELS.organizeByFileNameHint);
+
+    const continueSwitch = screen.getByRole('switch', {
+      name: SETTINGS_SECTION_LABELS.showContinueReading,
+    });
+    expect(continueSwitch).toHaveAccessibleName(SETTINGS_SECTION_LABELS.showContinueReading);
+    expect(continueSwitch).toHaveAccessibleDescription(SETTINGS_LABELS.showContinueReadingHint);
+
+    const sidebarSwitch = screen.getByRole('switch', { name: SETTINGS_LABELS.sidebarToggle });
+    expect(sidebarSwitch).toHaveAccessibleName(SETTINGS_LABELS.sidebarToggle);
+    expect(sidebarSwitch).toHaveAccessibleDescription(SETTINGS_LABELS.sidebarHint);
+  });
+
+  it('keeps toggling a switch when its row text is clicked', async () => {
+    await renderApp('/configuracoes');
+
+    const organizeSwitch = screen.getByRole('switch', {
+      name: SETTINGS_LABELS.organizeByFileName,
+    });
+    await waitFor(() => expect(organizeSwitch).toBeEnabled());
+    expect(organizeSwitch).toBeChecked();
+
+    fireEvent.click(screen.getByText(SETTINGS_LABELS.organizeByFileNameHint));
+    await waitFor(() => expect(organizeSwitch).not.toBeChecked());
+    await waitFor(async () =>
+      expect((await appSettingsRepo.get())?.organizeByFileName).toBe(false),
+    );
+
+    fireEvent.click(screen.getByText(SETTINGS_LABELS.organizeByFileName));
+    await waitFor(() => expect(organizeSwitch).toBeChecked());
+    await waitFor(async () => expect((await appSettingsRepo.get())?.organizeByFileName).toBe(true));
+  });
+
+  it('saves the metadata language and keeps it after a reload', async () => {
+    await renderApp('/configuracoes');
+    expect(await appSettingsRepo.get()).toBeUndefined();
+
+    const select = screen.getByRole('combobox', { name: SETTINGS_LABELS.language });
+    await waitFor(() => expect(select).toBeEnabled());
+    expect(select).toHaveValue('pt-BR');
+
+    fireEvent.change(select, { target: { value: 'en' } });
+    await waitFor(async () => expect((await appSettingsRepo.get())?.metadataLanguage).toBe('en'));
+    await waitFor(() => expect(select).toHaveValue('en'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    cleanup();
+    resetAppSettingsCacheForTests();
+    await renderApp('/configuracoes');
+    const reloaded = screen.getByRole('combobox', { name: SETTINGS_LABELS.language });
+    await waitFor(() => expect(reloaded).toBeEnabled());
+    expect(reloaded).toHaveValue('en');
+  });
+
+  it('keeps the saved language, shows a retryable error toast and saves on retry', async () => {
+    expect(SETTINGS_TOAST_KEYS.metadataLanguage).toBe('settings:metadata-language');
+    await appSettingsRepo.createIfMissing({
+      ...DEFAULT_APP_SETTINGS,
+      theme: 'matte',
+      sidebar: false,
+      gridDensity: 'comfortable',
+      showContinueReading: true,
+      librarySort: 'title',
+    });
+    await renderApp('/configuracoes');
+
+    const select = screen.getByRole('combobox', { name: SETTINGS_LABELS.language });
+    await waitFor(() => expect(select).toBeEnabled());
+    expect(select).toHaveValue('pt-BR');
+
+    const spy = vi
+      .spyOn(appSettingsRepo, 'update')
+      .mockRejectedValueOnce(new Error('language fail'));
+    fireEvent.change(select, { target: { value: 'en' } });
+
+    expect(await screen.findByText(FEEDBACK_LABELS.metadataLanguageFailed)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(select).toHaveValue('pt-BR');
+    expect((await appSettingsRepo.get())?.metadataLanguage).toBe('pt-BR');
+
+    spy.mockRestore();
+    fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+    await waitFor(async () => expect((await appSettingsRepo.get())?.metadataLanguage).toBe('en'));
+    await waitFor(() => expect(select).toHaveValue('en'));
+    await waitFor(() =>
+      expect(screen.queryByText(FEEDBACK_LABELS.metadataLanguageFailed)).not.toBeInTheDocument(),
+    );
   });
 
   it('choosing OLED updates data-theme, Dexie and the localStorage mirror', async () => {

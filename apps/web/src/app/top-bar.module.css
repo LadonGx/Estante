@@ -6,8 +6,16 @@
   align-items: center;
   height: var(--topbar-height);
   padding: 0 24px;
-  background-color: var(--bg);
+  background-color: var(--bar-background, var(--bg));
+  -webkit-backdrop-filter: var(--bar-backdrop-filter, none);
+  backdrop-filter: var(--bar-backdrop-filter, none);
   border-bottom: 1px solid var(--border);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bar {
+    transition: background-color 140ms ease;
+  }
 }
 
 .inner {

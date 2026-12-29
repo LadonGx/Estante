@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SHEET_QUERY } from '../../app/use-media-query';
 import { EDIT_WORK_LABELS, FEEDBACK_LABELS } from '../../constants/labels';
 import { resetDbForTests } from '../../data/db';
 import { workRepo } from '../../data/repos';
@@ -27,6 +28,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   HTMLDialogElement.prototype.showModal = originalShowModal;
   HTMLDialogElement.prototype.close = originalClose;
@@ -151,5 +153,113 @@ describe('EditWorkDialog', () => {
     expect(screen.queryByText(FEEDBACK_LABELS.editWorkFailed)).not.toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
     expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens as a sheet under SHEET_QUERY and keeps form, typed text and focus when the media query flips while open', async () => {
+    const work = await workRepo.create(workInput({ title: 'Crônicas da Neblina', kind: 'manga' }));
+    let matchesSheet = false;
+    const listeners = new Set<() => void>();
+
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === SHEET_QUERY ? matchesSheet : false,
+      media: query,
+      addEventListener: (_event: string, listener: () => void) => {
+        listeners.add(listener);
+      },
+      removeEventListener: (_event: string, listener: () => void) => {
+        listeners.delete(listener);
+      },
+    }));
+
+    const onClose = vi.fn();
+    const { rerender } = renderWithToast(<EditWorkDialog open work={work} onClose={onClose} />);
+
+    const dialogBefore = screen.getByRole('dialog', { name: EDIT_WORK_LABELS.title });
+    expect(dialogBefore.className).toMatch(/dialog/);
+    expect(dialogBefore.className).not.toMatch(/sheet/);
+
+    const titleInput = screen.getByLabelText(EDIT_WORK_LABELS.titleField);
+    titleInput.focus();
+    fireEvent.change(titleInput, { target: { value: 'Título em edição' } });
+    expect(titleInput).toHaveFocus();
+
+    // Virtual keyboard opens and flips SHEET_QUERY to true while Editar is open.
+    matchesSheet = true;
+    act(() => {
+      for (const listener of listeners) listener();
+    });
+    rerender(
+      <ToastProvider>
+        <EditWorkDialog open work={{ ...work }} onClose={onClose} />
+      </ToastProvider>,
+    );
+
+    const dialogAfter = screen.getByRole('dialog', { name: EDIT_WORK_LABELS.title });
+    expect(dialogAfter).toBe(dialogBefore);
+    expect(dialogAfter.className).not.toMatch(/sheet/);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(EDIT_WORK_LABELS.titleField)).toHaveValue('Título em edição');
+    expect(screen.getByLabelText(EDIT_WORK_LABELS.titleField)).toHaveFocus();
+
+    // Close and re-open while SHEET_QUERY is true: now opens as a sheet and stays a sheet if it flips back.
+    rerender(
+      <ToastProvider>
+        <EditWorkDialog open={false} work={work} onClose={onClose} />
+      </ToastProvider>,
+    );
+    rerender(
+      <ToastProvider>
+        <EditWorkDialog open work={work} onClose={onClose} />
+      </ToastProvider>,
+    );
+
+    const sheetBefore = screen.getByRole('dialog', { name: EDIT_WORK_LABELS.title });
+    expect(sheetBefore.className).toMatch(/sheet/);
+    const sheetInput = screen.getByLabelText(EDIT_WORK_LABELS.titleField);
+    sheetInput.focus();
+    fireEvent.change(sheetInput, { target: { value: 'Texto no sheet' } });
+
+    matchesSheet = false;
+    act(() => {
+      for (const listener of listeners) listener();
+    });
+    rerender(
+      <ToastProvider>
+        <EditWorkDialog open work={{ ...work }} onClose={onClose} />
+      </ToastProvider>,
+    );
+
+    expect(screen.getByRole('dialog', { name: EDIT_WORK_LABELS.title })).toBe(sheetBefore);
+    expect(screen.getByLabelText(EDIT_WORK_LABELS.titleField)).toHaveValue('Texto no sheet');
+    expect(screen.getByLabelText(EDIT_WORK_LABELS.titleField)).toHaveFocus();
+  });
+
+  it('writes only the fields changed by the user so concurrent updates to other fields survive', async () => {
+    const work = await workRepo.create(
+      workInput({ title: 'Valkíria de Ferro', kind: 'manga', description: null }),
+    );
+    const updateSpy = vi.spyOn(workRepo, 'update');
+    const onClose = vi.fn();
+
+    renderWithToast(<EditWorkDialog open work={work} onClose={onClose} />);
+
+    // Meanwhile, metadata fills the description in storage while the user only renames the work.
+    await workRepo.update(work.id, { description: 'Sinopse aplicada enquanto editava.' });
+    updateSpy.mockClear();
+
+    fireEvent.change(screen.getByLabelText(EDIT_WORK_LABELS.titleField), {
+      target: { value: 'Valkíria de Ferro — Edição Especial' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: EDIT_WORK_LABELS.save }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(updateSpy).toHaveBeenCalledWith(work.id, {
+      title: 'Valkíria de Ferro — Edição Especial',
+    });
+
+    const stored = await workRepo.get(work.id);
+    expect(stored?.title).toBe('Valkíria de Ferro — Edição Especial');
+    expect(stored?.description).toBe('Sinopse aplicada enquanto editava.');
   });
 });

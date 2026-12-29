@@ -38,7 +38,7 @@ export const SMOKE_FIXTURES: readonly SmokeFixture[] = [
 const CBZ_FIRST_PAGE_ALT = 'Página 1 de 3';
 const EPUB_SAMPLE_TEXT = 'Era uma manhã de outono quando Helena abriu a janela';
 const PDF_FIRST_PAGE_LABEL = 'Página 1 de 2';
-const OPEN_READER_CTA = /^(Começar a ler|Continuar · |Ler novamente)/;
+const OPEN_READER_CTA = /^(Começar a ler|Continuar |Ler novamente)/;
 
 /** Imports the given fixture files through `/importar` and waits until every item finishes. */
 export async function importFixtures(

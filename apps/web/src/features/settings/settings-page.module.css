@@ -81,6 +81,49 @@
   line-height: 1.4;
 }
 
+.languageRow {
+  align-items: center;
+}
+
+.selectWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.select {
+  appearance: none;
+  min-height: 44px;
+  padding: 0 40px 0 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background-color: var(--elevated);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.select:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.select:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.selectChevron {
+  position: absolute;
+  right: 14px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
 .themeRow {
   margin: 0;
   padding: 14px 20px 16px;
@@ -279,6 +322,12 @@
 }
 
 @media (max-width: 599px) {
+  .languageRow {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
   .options {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

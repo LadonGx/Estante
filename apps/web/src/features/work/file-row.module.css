@@ -2,26 +2,49 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 52px;
-  padding: 10px 8px 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  min-height: 58px;
+  padding: 6px 6px 6px 18px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
   background-color: var(--surface);
+}
+
+:global([data-theme='oled']) .row {
+  border-color: var(--border);
+}
+
+:global([data-theme='light']) .row {
+  box-shadow:
+    0 1px 3px color-mix(in srgb, var(--text) 6%, transparent),
+    0 1px 2px color-mix(in srgb, var(--text) 4%, transparent);
 }
 
 .row:hover {
   background-color: color-mix(in srgb, var(--surface) 80%, var(--elevated));
 }
 
-/* Completed: the row recedes — no surface fill and muted, dimmed text. */
+/* Completed: text recedes to --dim while keeping the clean row card shape. */
 .completed {
-  border-color: transparent;
-  background-color: transparent;
+  background-color: color-mix(in srgb, var(--surface) 72%, var(--bg));
 }
 
 .completed:hover {
-  border-color: var(--border);
-  background-color: color-mix(in srgb, var(--surface) 55%, transparent);
+  background-color: var(--surface);
+}
+
+/* Current file: highlighted with --accent-soft, without border in any theme. */
+.current,
+:global([data-theme='oled']) .current {
+  border-color: transparent;
+  background-color: var(--accent-soft);
+}
+
+:global([data-theme='light']) .current {
+  box-shadow: none;
+}
+
+.current:hover {
+  background-color: color-mix(in srgb, var(--accent-soft) 86%, var(--elevated));
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -34,9 +57,9 @@
 
 .checkbox {
   flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 0 2px 0 0;
+  width: 20px;
+  height: 20px;
+  margin: 0 4px 0 0;
   accent-color: var(--fill);
   cursor: pointer;
 }
@@ -48,7 +71,8 @@
   justify-content: space-between;
   gap: 12px;
   min-width: 0;
-  min-height: 32px;
+  min-height: 44px;
+  padding: 4px 0;
   border-radius: var(--radius-sm);
   color: inherit;
   text-decoration: none;
@@ -56,8 +80,10 @@
 
 .text {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+  row-gap: 2px;
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -67,20 +93,18 @@
   font-family: var(--font-ui);
   font-size: 0.9375rem;
   font-weight: 600;
-  line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+  font-variant-numeric: tabular-nums;
 }
 
 .subtitle {
   color: var(--muted);
   font-family: var(--font-ui);
-  font-size: 0.8125rem;
-  line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+  min-width: 0;
 }
 
 .completed .label,
@@ -100,24 +124,23 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--muted);
-  opacity: 0.85;
+  color: var(--dim);
 }
 
-.unreadDot {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  margin-right: 6px;
-  border-radius: 50%;
-  background-color: var(--accent);
+.unreadText {
+  color: var(--accent-text);
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 
 .progressBlock {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 5px;
+  gap: 6px;
   width: 112px;
   max-width: 100%;
 }
@@ -126,7 +149,7 @@
   color: var(--text);
   font-family: var(--font-ui);
   font-size: 0.75rem;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -145,25 +168,25 @@
   flex: none;
 }
 
-.menuSlot button[aria-haspopup='menu'] {
-  min-width: 36px;
-  min-height: 36px;
+.menuSlot button[aria-haspopup] {
+  min-width: 44px;
+  min-height: 44px;
   padding: 6px;
   color: var(--muted);
 }
 
-.menuSlot button[aria-haspopup='menu']:hover,
-.menuSlot button[aria-haspopup='menu'][aria-expanded='true'] {
+.menuSlot button[aria-haspopup]:hover,
+.menuSlot button[aria-haspopup][aria-expanded='true'] {
   color: var(--text);
 }
 
 @media (max-width: 479px) {
   .row {
     gap: 4px;
-    padding: 10px 4px 10px 12px;
+    padding: 6px 4px 6px 14px;
   }
 
   .progressBlock {
-    width: 88px;
+    width: 96px;
   }
 }

@@ -268,6 +268,14 @@ describe('ImportPage (/importar)', () => {
           outcome: 'duplicate',
         },
         {
+          id: '10',
+          fileName: 'farol_02.cbz',
+          displayName: 'Farol de Cinza, Cap. 2',
+          state: 'done',
+          workId: 'work-5',
+          outcome: 'new-with-synopsis',
+        },
+        {
           id: '5',
           fileName: 'horizonte_03.cbz',
           displayName: 'Horizonte de Cobre, Cap. 3',
@@ -300,12 +308,13 @@ describe('ImportPage (/importar)', () => {
 
     await renderApp('/importar');
 
-    // 3 done items (joined + new + restored) out of 8 total; duplicate is not counted as ready.
-    expect(screen.getByText('3 de 8 prontos')).toBeInTheDocument();
+    // 4 done items (joined + new + restored + new-with-synopsis) out of 9 total; duplicate is
+    // not counted as ready.
+    expect(screen.getByText('4 de 9 prontos')).toBeInTheDocument();
     const libraryLink = screen.getByRole('link', { name: IMPORT_LABELS.goToLibrary });
     expect(libraryLink).toHaveAttribute('href', '/');
 
-    // Joined, new, restored, duplicate items show their outcome text and Ver obra link.
+    // Every outcome has its text and Ver obra link.
     expect(screen.getByText('Crônicas da Neblina, Cap. 5')).toBeInTheDocument();
     expect(screen.getByText(IMPORT_LABELS.outcomes.joined)).toBeInTheDocument();
     expect(
@@ -313,6 +322,7 @@ describe('ImportPage (/importar)', () => {
     ).toHaveAttribute('href', '/obra/work-1');
 
     expect(screen.getByText(IMPORT_LABELS.outcomes.new)).toBeInTheDocument();
+    expect(screen.getByText(IMPORT_LABELS.outcomes['new-with-synopsis'])).toBeInTheDocument();
     expect(screen.getByText(IMPORT_LABELS.outcomes.restored)).toBeInTheDocument();
     expect(screen.getByText(IMPORT_LABELS.outcomes.duplicate)).toBeInTheDocument();
     expect(

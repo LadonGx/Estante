@@ -1,0 +1,132 @@
+{
+  "data": {
+    "Page": {
+      "media": [
+        {
+          "id": 900001,
+          "idMal": 800001,
+          "title": {
+            "romaji": "Kiri no Nendaiki",
+            "english": "Crônicas da Neblina",
+            "native": "霧の年代記"
+          },
+          "staff": {
+            "edges": [
+              { "role": "Story (chs 1-92)", "node": { "name": { "full": "Ayla Prado" } } },
+              { "role": "Art", "node": { "name": { "full": " Bento Kuroi " } } },
+              { "role": "Original Story", "node": { "name": { "full": "Caio Lumen" } } },
+              { "role": "Story & Art (vol 3)", "node": { "name": { "full": "Ayla Prado" } } },
+              { "role": "Original Creator", "node": { "name": { "full": "Dora Vale" } } },
+              { "role": "Assistant", "node": { "name": { "full": "Enzo Sato" } } },
+              { "role": "Translator (English)", "node": { "name": { "full": "Flora Dias" } } },
+              { "role": "Lettering", "node": { "name": { "full": "Gil Moraes" } } },
+              { "role": "Art Assistant", "node": { "name": { "full": "Hugo Reis" } } },
+              { "role": "Editing", "node": { "name": { "full": "Iris Nunes" } } }
+            ]
+          },
+          "startDate": { "year": 2014 },
+          "status": "RELEASING",
+          "genres": ["Adventure", "Fantasy"],
+          "tags": [
+            {
+              "name": "Travel",
+              "rank": 71,
+              "isAdult": false,
+              "isGeneralSpoiler": false,
+              "isMediaSpoiler": false
+            },
+            {
+              "name": "Magic",
+              "rank": 93,
+              "isAdult": false,
+              "isGeneralSpoiler": false,
+              "isMediaSpoiler": false
+            },
+            {
+              "name": "Nudity",
+              "rank": 95,
+              "isAdult": true,
+              "isGeneralSpoiler": false,
+              "isMediaSpoiler": false
+            },
+            {
+              "name": "Time Loop",
+              "rank": 90,
+              "isAdult": false,
+              "isGeneralSpoiler": true,
+              "isMediaSpoiler": false
+            },
+            {
+              "name": "Tragedy",
+              "rank": 88,
+              "isAdult": false,
+              "isGeneralSpoiler": false,
+              "isMediaSpoiler": true
+            },
+            {
+              "name": "Weak Theme",
+              "rank": 59,
+              "isAdult": false,
+              "isGeneralSpoiler": false,
+              "isMediaSpoiler": false
+            },
+            {
+              "name": "Swordplay",
+              "rank": 60,
+              "isAdult": false,
+              "isGeneralSpoiler": false,
+              "isMediaSpoiler": false
+            },
+            {
+              "name": "Found Family",
+              "rank": 82,
+              "isAdult": false,
+              "isGeneralSpoiler": false,
+              "isMediaSpoiler": false
+            },
+            {
+              "name": "Ships",
+              "rank": 80,
+              "isAdult": false,
+              "isGeneralSpoiler": false,
+              "isMediaSpoiler": false
+            },
+            {
+              "name": "Cartography",
+              "rank": 75,
+              "isAdult": false,
+              "isGeneralSpoiler": false,
+              "isMediaSpoiler": false
+            },
+            {
+              "name": "Weather",
+              "rank": 65,
+              "isAdult": false,
+              "isGeneralSpoiler": false,
+              "isMediaSpoiler": false
+            }
+          ],
+          "description": "A town where the <i>fog</i> never lifts.<br><br>\n(Source: invented &amp; saved)",
+          "coverImage": {
+            "extraLarge": "https://s4.anilist.co/file/invented/large/neblina.jpg",
+            "large": "https://s4.anilist.co/file/invented/medium/neblina.jpg"
+          },
+          "siteUrl": "https://anilist.co/manga/900001"
+        },
+        {
+          "id": 900002,
+          "idMal": null,
+          "title": { "romaji": "Tetsu no Valkyrie", "english": null, "native": null },
+          "staff": { "edges": [] },
+          "startDate": { "year": null },
+          "status": "NOT_YET_RELEASED",
+          "genres": [],
+          "tags": [],
+          "description": null,
+          "coverImage": { "extraLarge": null, "large": null },
+          "siteUrl": "https://anilist.co/manga/900002"
+        }
+      ]
+    }
+  }
+}

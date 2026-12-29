@@ -7,8 +7,16 @@
   gap: 8px;
   height: var(--mobileheader-height);
   padding: 0 12px 0 16px;
-  background-color: var(--bg);
+  background-color: var(--bar-background, var(--bg));
+  -webkit-backdrop-filter: var(--bar-backdrop-filter, none);
+  backdrop-filter: var(--bar-backdrop-filter, none);
   border-bottom: 1px solid var(--border);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .header {
+    transition: background-color 140ms ease;
+  }
 }
 
 .actions {

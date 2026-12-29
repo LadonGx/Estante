@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultWorkFields, type Work, type WorkFile } from '@estante/shared';
@@ -9,7 +9,7 @@ import { WorkHero } from './work-hero';
 
 const ISO = '2026-03-10T14:00:00.000Z';
 
-function makeWork(coverOverrides: Partial<Pick<Work, 'coverKey' | 'customCoverKey'>>): Work {
+function makeWork(overrides: Partial<Work> = {}): Work {
   return {
     id: 'work-1',
     ownerId: null,
@@ -26,7 +26,7 @@ function makeWork(coverOverrides: Partial<Pick<Work, 'coverKey' | 'customCoverKe
     hiddenFromHistoryAt: null,
     source: { type: 'local' },
     ...defaultWorkFields(),
-    ...coverOverrides,
+    ...overrides,
     createdAt: ISO,
     updatedAt: ISO,
     deletedAt: null,
@@ -74,6 +74,7 @@ describe('WorkHero cover', () => {
   });
 
   afterEach(() => {
+    cleanup();
     resetCoverUrlCacheForTests();
     setFileStore(null);
     URL.createObjectURL = originalCreateObjectURL;
@@ -131,5 +132,62 @@ describe('WorkHero cover', () => {
         'blob:file-cover',
       ]);
     });
+  });
+
+  it('renders pills, authors without role, deduplicated alt titles without the main title, Categorias and menu items', () => {
+    const onOpenFileDetails = vi.fn();
+    const onOpenMetadata = vi.fn();
+    render(
+      <MemoryRouter>
+        <WorkHero
+          work={makeWork({
+            title: 'Crônicas da Neblina',
+            kind: 'manga',
+            year: 2025,
+            status: 'hiatus',
+            authors: ['Lucas Andrade'],
+            altTitles: [
+              'Crônicas da Neblina',
+              'Kiri no Nendaiki',
+              'Chronicles of the Mist',
+              'kiri no nendaiki',
+            ],
+          })}
+          files={[FILE]}
+          progress={[]}
+          hasReaderSettings={true}
+          busy={false}
+          onOpenSettings={vi.fn()}
+          onOpenCategories={vi.fn()}
+          onOpenEdit={vi.fn()}
+          onOpenFileDetails={onOpenFileDetails}
+          onOpenMetadata={onOpenMetadata}
+          onRequestDelete={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Mangá')).toBeInTheDocument();
+    expect(screen.getByText('2025')).toBeInTheDocument();
+    expect(screen.getByText('Em hiato')).toBeInTheDocument();
+    expect(screen.getByText('Lucas Andrade')).toBeInTheDocument();
+    expect(screen.queryByText(/História e arte/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Kiri no Nendaiki / Chronicles of the Mist')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Categorias' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mais opções' }));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Editar',
+      'Detalhes do arquivo',
+      'Buscar metadados',
+      'Excluir obra',
+    ]);
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Detalhes do arquivo' }));
+    expect(onOpenFileDetails).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mais opções' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Buscar metadados' }));
+    expect(onOpenMetadata).toHaveBeenCalledTimes(1);
   });
 });

@@ -199,7 +199,9 @@ describe('StorageSection', () => {
 
     expect(await screen.findByText(SETTINGS_SECTION_LABELS.persisted)).toBeInTheDocument();
     expect(screen.getByText(SETTINGS_LABELS.protectFiles)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: SETTINGS_LABELS.protect })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: SETTINGS_LABELS.protectFiles }),
+    ).not.toBeInTheDocument();
     expect(persist).not.toHaveBeenCalled();
   });
 
@@ -219,10 +221,15 @@ describe('StorageSection', () => {
 
     expect(await screen.findByText(SETTINGS_LABELS.protectFilesHint)).toBeInTheDocument();
     expect(screen.getByText(SETTINGS_LABELS.protectFiles)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: SETTINGS_LABELS.protect }));
+    const protect = screen.getByRole('button', { name: SETTINGS_LABELS.protectFiles });
+    expect(protect).toHaveAccessibleName(SETTINGS_LABELS.protectFiles);
+    expect(protect).toHaveAccessibleDescription(SETTINGS_LABELS.protectFilesHint);
+    fireEvent.click(protect);
 
     expect(await screen.findByText(SETTINGS_SECTION_LABELS.persisted)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: SETTINGS_LABELS.protect })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: SETTINGS_LABELS.protectFiles }),
+    ).not.toBeInTheDocument();
     expect(persist).toHaveBeenCalledTimes(1);
     expect(usage).toHaveBeenCalledTimes(2);
   });
@@ -234,11 +241,15 @@ describe('StorageSection', () => {
 
     renderStorage(store, storage);
 
-    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_LABELS.protect }));
+    const protect = await screen.findByRole('button', { name: SETTINGS_LABELS.protectFiles });
+    fireEvent.click(protect);
 
     expect(await screen.findByText(SETTINGS_SECTION_LABELS.persistRefused)).toBeInTheDocument();
     expect(screen.getByText(SETTINGS_LABELS.protectFilesHint)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: SETTINGS_LABELS.protect })).toBeInTheDocument();
+    expect(protect).toHaveAccessibleName(SETTINGS_LABELS.protectFiles);
+    expect(protect).toHaveAccessibleDescription(
+      `${SETTINGS_LABELS.protectFilesHint} ${SETTINGS_SECTION_LABELS.persistRefused}`,
+    );
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByText(FEEDBACK_LABELS.persistFailed)).not.toBeInTheDocument();
   });
@@ -252,7 +263,7 @@ describe('StorageSection', () => {
     });
 
     renderStorage(store, storage);
-    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_LABELS.protect }));
+    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_LABELS.protectFiles }));
     expect(await screen.findByText(SETTINGS_SECTION_LABELS.persistRefused)).toBeInTheDocument();
 
     // The user installs the app (or allows it in the site settings) and comes back to the tab.
@@ -275,7 +286,7 @@ describe('StorageSection', () => {
     const storage = storageDouble({ persisted: async () => false, persist });
 
     renderStorage(store, storage);
-    const button = await screen.findByRole('button', { name: SETTINGS_LABELS.protect });
+    const button = await screen.findByRole('button', { name: SETTINGS_LABELS.protectFiles });
     fireEvent.click(button);
     await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'true'));
     expect(button).not.toBeDisabled();
@@ -284,7 +295,7 @@ describe('StorageSection', () => {
 
     resolvePersist(false);
     expect(await screen.findByText(SETTINGS_SECTION_LABELS.persistRefused)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: SETTINGS_LABELS.protect })).not.toHaveAttribute(
+    expect(screen.getByRole('button', { name: SETTINGS_LABELS.protectFiles })).not.toHaveAttribute(
       'aria-busy',
       'true',
     );
@@ -303,7 +314,7 @@ describe('StorageSection', () => {
     const storage = storageDouble({ persisted: async () => persisted, persist });
 
     renderStorage(store, storage);
-    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_LABELS.protect }));
+    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_LABELS.protectFiles }));
 
     expect(await screen.findByText(FEEDBACK_LABELS.persistFailed)).toBeInTheDocument();
     expect(screen.getByRole('alert')).toBeInTheDocument();
@@ -330,7 +341,7 @@ describe('StorageSection', () => {
         </ToastProvider>
       </MemoryRouter>,
     );
-    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_LABELS.protect }));
+    fireEvent.click(await screen.findByRole('button', { name: SETTINGS_LABELS.protectFiles }));
     expect(await screen.findByText(FEEDBACK_LABELS.persistFailed)).toBeInTheDocument();
 
     rerender(
@@ -368,7 +379,9 @@ describe('StorageSection', () => {
     expect(screen.queryByText(SETTINGS_SECTION_LABELS.persisted)).not.toBeInTheDocument();
     expect(screen.queryByText(SETTINGS_SECTION_LABELS.notPersisted)).not.toBeInTheDocument();
     expect(screen.queryByText(SETTINGS_LABELS.protectFiles)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: SETTINGS_LABELS.protect })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: SETTINGS_LABELS.protectFiles }),
+    ).not.toBeInTheDocument();
   });
 
   it('says the browser may delete the files when persist() is missing', async () => {
@@ -377,6 +390,8 @@ describe('StorageSection', () => {
     renderStorage(store, storageDouble({ persisted: async () => false }));
 
     expect(await screen.findByText(SETTINGS_SECTION_LABELS.notPersisted)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: SETTINGS_LABELS.protect })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: SETTINGS_LABELS.protectFiles }),
+    ).not.toBeInTheDocument();
   });
 });

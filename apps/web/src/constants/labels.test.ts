@@ -6,12 +6,18 @@ import {
   KIND_LABELS,
   KIND_SINGULAR_LABELS,
   LIBRARY_LABELS,
+  METADATA_LABELS,
   NEW_LABELS,
   POSITION_LABELS,
   REMOVE_WORK_LABELS,
   RESERVED_TAB_NAMES,
+  SETTINGS_LANGUAGE_LABELS,
+  SETTINGS_SECTION_LABELS,
   TECH_LABELS,
+  TRACKER_NAMES,
+  WORK_LABELS,
   WORK_MENU_LABELS,
+  WORK_STATUS_LABELS,
   FILE_LIST_LABELS,
   IMPORT_TOAST_LABELS,
   LOADING_LABELS,
@@ -19,6 +25,8 @@ import {
   REIMPORT_LABELS,
   IMPORT_LABELS,
   SETTINGS_LABELS,
+  genreLabel,
+  themeLabel,
 } from './labels';
 
 describe('spec 15 labels', () => {
@@ -158,5 +166,189 @@ describe('spec 14 labels', () => {
     expect(POSITION_LABELS.page(14, 24)).toBe('Pág. 14 de 24');
     expect(POSITION_LABELS.percent(42)).toBe('42% lido');
     expect(TECH_LABELS.converted('CBR', 'CBZ')).toBe('CBR, convertido para CBZ');
+  });
+});
+
+describe('feature 16 labels', () => {
+  it('names every work status', () => {
+    expect(WORK_STATUS_LABELS).toEqual({
+      ongoing: 'Em lançamento',
+      completed: 'Finalizado',
+      hiatus: 'Em hiato',
+      cancelled: 'Cancelado',
+    });
+  });
+
+  it('has the labels of the work page', () => {
+    expect(WORK_LABELS.back).toBe('Biblioteca');
+    expect(WORK_LABELS.continueShort).toBe('Continuar');
+    expect(WORK_LABELS.fileDetails).toBe('Detalhes do arquivo');
+    expect(WORK_LABELS.searchMetadata).toBe('Buscar metadados');
+    expect(WORK_LABELS.swapMetadata).toBe('Trocar metadados');
+    expect(WORK_LABELS.noSynopsisTitle).toBe('Esta obra ainda não tem sinopse');
+    expect(WORK_LABELS.noSynopsisHint).toBe(
+      'Busque pelo título no AniList e escolha a obra certa antes de confirmar.',
+    );
+    expect(WORK_LABELS.fillByHand).toBe('Preencher à mão');
+    expect(WORK_LABELS.altTitles).toBe('Outros títulos');
+    expect(WORK_LABELS.themes).toBe('Temas');
+    expect(WORK_LABELS.trackers).toBe('Trackers');
+    expect(WORK_LABELS.opensInNewTab).toBe('(abre em nova aba)');
+    expect(WORK_LABELS.onYourShelf).toBe('Na sua estante');
+    expect(WORK_LABELS.readCount).toBe('Lidos');
+    expect(WORK_LABELS.readOf(3, '5 capítulos')).toBe('3 de 5 capítulos');
+    expect(WORK_LABELS.size).toBe('Tamanho');
+    expect(WORK_LABELS.addedAt).toBe('Adicionada em');
+    expect(WORK_LABELS.metadataCredit).toBe('Dados do AniList');
+    expect(TRACKER_NAMES).toEqual({ anilist: 'AniList', mal: 'MyAnimeList' });
+  });
+
+  it('has the labels of the file list and the metadata dialog', () => {
+    expect(FILE_LIST_LABELS.file).toBe('Arquivo');
+    expect(FILE_LIST_LABELS.tabs).toBe('Capítulos e volumes');
+    expect(FILE_LIST_LABELS.searchChapter).toBe('Capítulo nº');
+    expect(FILE_LIST_LABELS.searchVolume).toBe('Volume nº');
+    expect(FILE_LIST_LABELS.noNumber('12')).toBe('Nada com o número 12');
+
+    expect(METADATA_LABELS).toMatchObject({
+      title: 'Qual destas é a sua obra?',
+      searchField: 'Título da obra',
+      search: 'Buscar',
+      results: 'Obras encontradas',
+      searching: 'Buscando no AniList',
+      comicNotice: 'O AniList quase não tem HQs ocidentais.',
+      englishSynopsis: 'Sinopse em inglês',
+      noSynopsis: 'Sem sinopse',
+      swapCover: 'Trocar também a capa pela da fonte',
+      apply: 'Usar estes dados',
+      cancel: 'Cancelar',
+      emptyTitle: 'Nenhuma obra com esse título',
+      emptyHint: 'Tente o nome original ou um título mais curto. Você também pode preencher à mão.',
+      searchAgain: 'Buscar de novo',
+      fillByHand: 'Preencher à mão',
+      failedTitle: 'A busca não respondeu',
+      failedHint: 'Confira a conexão e tente de novo. Nada mudou na sua obra.',
+      retry: 'Tentar de novo',
+      rateLimitOver: 'Já dá para buscar de novo.',
+      offline: 'Sem internet',
+      applied: 'Dados aplicados',
+      appliedWithoutCover: 'Dados aplicados. A capa não pôde ser trocada.',
+    });
+    expect(METADATA_LABELS.rateLimited(40)).toBe('Muitas buscas seguidas. Tente de novo em 40 s');
+    expect(FEEDBACK_LABELS.applyMetadataFailed).toBe('Não deu para aplicar os dados');
+  });
+
+  it('names the new work differently when the file brought a synopsis', () => {
+    expect(IMPORT_LABELS.outcomes.new).toBe('Obra nova, ainda sem sinopse');
+    expect(IMPORT_LABELS.outcomes['new-with-synopsis']).toBe('Obra nova');
+  });
+
+  it('has the language setting texts', () => {
+    expect(SETTINGS_SECTION_LABELS.metadata).toBe('Idioma e metadados');
+    expect(SETTINGS_LABELS.language).toBe('Idioma');
+    expect(SETTINGS_LABELS.languageHint).toBe(
+      'Vale para gêneros, temas e sinopses buscados na internet. O que não houver neste idioma vem em inglês.',
+    );
+    expect(SETTINGS_LANGUAGE_LABELS).toEqual({
+      'pt-BR': 'Português (Brasil)',
+      en: 'Inglês',
+    });
+    expect(FEEDBACK_LABELS.metadataLanguageFailed).toBe('Não deu para salvar o idioma');
+  });
+});
+
+describe('genreLabel and themeLabel', () => {
+  it('returns the stored text in English, even with outer spaces', () => {
+    expect(genreLabel('Action', 'en')).toBe('Action');
+    expect(genreLabel('  Slice of Life  ', 'en')).toBe('  Slice of Life  ');
+    expect(themeLabel('School', 'en')).toBe('School');
+    expect(themeLabel('  time skip  ', 'en')).toBe('  time skip  ');
+  });
+
+  it.each([
+    ['Action', 'Ação'],
+    ['Adventure', 'Aventura'],
+    ['Comedy', 'Comédia'],
+    ['Drama', 'Drama'],
+    ['Ecchi', 'Ecchi'],
+    ['Fantasy', 'Fantasia'],
+    ['Horror', 'Terror'],
+    ['Mahou Shoujo', 'Mahou Shoujo'],
+    ['Mecha', 'Mecha'],
+    ['Music', 'Música'],
+    ['Mystery', 'Mistério'],
+    ['Psychological', 'Psicológico'],
+    ['Romance', 'Romance'],
+    ['Sci-Fi', 'Ficção científica'],
+    ['Slice of Life', 'Cotidiano'],
+    ['Sports', 'Esportes'],
+    ['Supernatural', 'Sobrenatural'],
+    ['Thriller', 'Suspense'],
+  ])('translates the AniList genre %s', (stored, expected) => {
+    expect(genreLabel(stored, 'pt-BR')).toBe(expected);
+  });
+
+  it.each([
+    ['Crime', 'Crime'],
+    ['Superhero', 'Super-herói'],
+    ['Science Fiction', 'Ficção científica'],
+    ['Historical', 'Histórico'],
+    ['War', 'Guerra'],
+    ['Western', 'Faroeste'],
+    ['Humor', 'Humor'],
+    ['Biography', 'Biografia'],
+    ['Children', 'Infantil'],
+    ['Educational', 'Educativo'],
+  ])('translates the ComicInfo genre %s', (stored, expected) => {
+    expect(genreLabel(stored, 'pt-BR')).toBe(expected);
+  });
+
+  it.each([
+    ['School', 'Escola'],
+    ['Magic', 'Magia'],
+    ['Military', 'Militar'],
+    ['Historical', 'Histórico'],
+    ['Time Skip', 'Salto temporal'],
+    ['Shounen', 'Shounen'],
+    ['Seinen', 'Seinen'],
+    ['Shoujo', 'Shoujo'],
+    ['Josei', 'Josei'],
+    ['Female Protagonist', 'Protagonista feminina'],
+    ['Male Protagonist', 'Protagonista masculino'],
+    ['Primarily Teen Cast', 'Elenco predominantemente adolescente'],
+    ['Tragedy', 'Tragédia'],
+    ['Revenge', 'Vingança'],
+    ['Survival', 'Sobrevivência'],
+    ['Travel', 'Viagem'],
+    ['Swordplay', 'Combate com espadas'],
+    ['Demons', 'Demônios'],
+    ['Dragons', 'Dragões'],
+    ['Post-Apocalyptic', 'Pós-apocalíptico'],
+    ['Coming of Age', 'Amadurecimento'],
+    ['Isekai', 'Isekai'],
+    ['Philosophy', 'Filosofia'],
+  ])('translates the theme %s', (stored, expected) => {
+    expect(themeLabel(stored, 'pt-BR')).toBe(expected);
+  });
+
+  it('keeps an unknown genre or theme as stored', () => {
+    expect(genreLabel('Made Up', 'pt-BR')).toBe('Made Up');
+    expect(themeLabel('Made Up', 'pt-BR')).toBe('Made Up');
+    expect(genreLabel('  Made Up  ', 'pt-BR')).toBe('  Made Up  ');
+    expect(themeLabel('  Made Up  ', 'pt-BR')).toBe('  Made Up  ');
+  });
+
+  it('ignores case and outer spaces when looking up', () => {
+    expect(genreLabel('  aCtIoN  ', 'pt-BR')).toBe('Ação');
+    expect(genreLabel('SLICE OF LIFE', 'pt-BR')).toBe('Cotidiano');
+    expect(themeLabel('  sChOoL ', 'pt-BR')).toBe('Escola');
+    expect(themeLabel(' TIME   SKIP ', 'pt-BR')).toBe(' TIME   SKIP ');
+  });
+
+  it('does not mistake properties of Object.prototype for genres or themes', () => {
+    expect(genreLabel('constructor', 'pt-BR')).toBe('constructor');
+    expect(genreLabel('toString', 'pt-BR')).toBe('toString');
+    expect(themeLabel('constructor', 'pt-BR')).toBe('constructor');
+    expect(themeLabel('__proto__', 'pt-BR')).toBe('__proto__');
   });
 });

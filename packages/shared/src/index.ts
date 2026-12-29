@@ -1,3 +1,5 @@
+// The one Zod of the workspace: the web app validates outside answers with it (spec 16).
+export { z } from 'zod';
 export { newId } from './ids';
 export { baseRecordSchema, type BaseRecord } from './schemas/base-record';
 export {

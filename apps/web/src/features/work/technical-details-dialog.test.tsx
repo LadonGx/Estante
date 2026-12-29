@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkFile } from '@estante/shared';
 import { SHEET_QUERY } from '../../app/use-media-query';
@@ -156,6 +156,25 @@ describe('TechnicalDetailsDialog', () => {
     rerender(<TechnicalDetailsDialog files={files} {...props} />);
 
     expect(screen.getByRole('tab', { name: 'Cap. 2' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('stays a dialog when the keyboard makes the window short', () => {
+    let short = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() {
+        return short && query === SHEET_QUERY;
+      },
+      addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+    }));
+    render(<TechnicalDetailsDialog files={[makeFile()]} onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'Detalhes do arquivo' });
+
+    short = true;
+    act(() => listeners.forEach((listener) => listener()));
+
+    expect(screen.getByRole('dialog', { name: 'Detalhes do arquivo' })).toBe(dialog);
   });
 
   it('opens as a sheet where the design asks for one', () => {

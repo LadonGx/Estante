@@ -202,4 +202,22 @@ describe('WorkPage flows through the real file list', () => {
     expect(notFoundSeen).toBe(false);
     expect(spy).toHaveBeenCalledTimes(2);
   });
+
+  it('makes no fetch calls when opening a work, scrolling and typing in the chapter search', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const { work } = await seedWork('Crônicas da Neblina', ['Cap. 1', 'Cap. 2', 'Cap. 3']);
+    await renderApp(`/obra/${work.id}`);
+    await screen.findByRole('heading', { level: 1, name: 'Crônicas da Neblina' });
+
+    fireEvent.scroll(window, { target: { scrollY: 300 } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Capítulo nº' }), {
+      target: { value: '2' },
+    });
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    vi.unstubAllGlobals();
+  });
 });

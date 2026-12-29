@@ -1,20 +1,84 @@
+/*
+ * Translucent bar over the blurred work cover only while the page is at the top. As soon as
+ * scrolled content can reach the bar, switch to a nearly opaque bar so logo, links and icons keep
+ * AA contrast over any cover. Browsers without `:has()` keep the opaque `--bg` fallback.
+ */
+:global(:root:has([data-work-page='top'])) {
+  --bar-background: color-mix(in srgb, var(--bg) 56%, transparent);
+  --bar-backdrop-filter: blur(18px);
+}
+
+:global([data-theme='light']:has([data-work-page='top'])) {
+  --bar-background: color-mix(in srgb, var(--bg) 62%, transparent);
+}
+
+:global(:root:has([data-work-page='scrolled'])) {
+  --bar-background: color-mix(in srgb, var(--bg) 95%, transparent);
+  --bar-backdrop-filter: blur(18px);
+}
+
+.barSentinel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 8px;
+  pointer-events: none;
+}
+
 .page {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 16px;
+}
+
+.topRow {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: -8px;
+}
+
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 8px 0 0;
+  border-radius: var(--radius-sm);
+  color: color-mix(in srgb, var(--text) 42%, var(--muted));
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-decoration: none;
+}
+
+:global([data-theme='light']) .backLink {
+  color: color-mix(in srgb, var(--text) 52%, var(--muted));
+}
+
+.backLink:hover {
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .backLink {
+    transition: color 140ms ease;
+  }
 }
 
 .columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
+  gap: 32px;
   align-items: start;
 }
 
 .mainColumn {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 28px;
   min-width: 0;
 }
 
@@ -31,6 +95,7 @@
 
 @media (min-width: 1024px) {
   .columns {
-    grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 48px;
   }
 }

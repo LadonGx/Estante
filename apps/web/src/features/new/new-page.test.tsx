@@ -24,7 +24,7 @@ import {
   type NewFilesSnapshot,
 } from '../../data/repos';
 import { workFileInput, workInput } from '../../data/repos/test-fixtures';
-import { ToastProvider } from '../../ui';
+import { IconStar, ToastProvider } from '../../ui';
 import { NewPage } from './new-page';
 
 const realHooks = vi.hoisted(() => ({
@@ -443,6 +443,17 @@ describe('NewPage (/novos)', () => {
       expect(router.state.location.pathname).toBe('/importar');
     });
     expect(await screen.findByRole('heading', { level: 1, name: 'Importar' })).toBeInTheDocument();
+  });
+
+  it('uses the navigation star in the empty state', async () => {
+    await renderApp(ROUTES.new);
+
+    const title = await screen.findByText('Nenhum arquivo importado ainda');
+    const icon = title.parentElement?.querySelector('svg');
+    expect(icon).not.toBeNull();
+
+    const { container } = render(<IconStar size={28} />);
+    expect(icon?.outerHTML).toBe(container.querySelector('svg')?.outerHTML);
   });
 
   it('lists files by importedAt desc with stable same-second ties, day groups and label rules', async () => {

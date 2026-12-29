@@ -17,6 +17,7 @@ export {
   IconCheck,
   IconChevronDown,
   IconClose,
+  IconGlobe,
   IconHistory,
   IconImage,
   IconImport,
@@ -24,10 +25,12 @@ export {
   IconLibrary,
   IconLock,
   IconSearch,
+  IconSelect,
   IconSettings,
   IconSparkle,
   IconSpinner,
   IconStar,
+  IconWifiOff,
 } from './icons';
 export type { IconProps } from './icons';
 

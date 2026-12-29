@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 import {
@@ -9,12 +9,29 @@ import {
   type WorkFile,
 } from '@estante/shared';
 import { readerPath } from '../../app/routes';
-import { KIND_SINGULAR_LABELS, WORK_LABELS } from '../../constants/labels';
-import { IconButton, Menu, Pill } from '../../ui';
+import { KIND_SINGULAR_LABELS, WORK_LABELS, WORK_STATUS_LABELS } from '../../constants/labels';
+import {
+  IconButton,
+  IconClose,
+  IconGlobe,
+  IconInfo,
+  IconSearch,
+  Menu,
+  Pill,
+  type MenuItem,
+  type PillTone,
+} from '../../ui';
 import { useCoverUrl } from '../covers/use-cover-url';
 import { WorkCover } from '../covers/work-cover';
-import { IconBookmark, IconMoreVertical, IconPlay, IconReread, IconSliders } from './work-icons';
 import { useMenuTriggerFocus } from './use-menu-trigger-focus';
+import {
+  IconBookmark,
+  IconEdit,
+  IconMoreVertical,
+  IconPlay,
+  IconReread,
+  IconSliders,
+} from './work-icons';
 import styles from './work-hero.module.css';
 
 export interface WorkHeroProps {
@@ -26,11 +43,33 @@ export interface WorkHeroProps {
   onOpenSettings: () => void;
   onOpenCategories: () => void;
   onOpenEdit: () => void;
+  onOpenFileDetails?: () => void;
+  onOpenMetadata?: () => void;
   onRequestDelete: () => void;
 }
 
-function truncatePx(value: number): number {
-  return Math.floor(Math.max(0, value) * 100) / 100;
+const STATUS_TONES: Record<NonNullable<Work['status']>, PillTone> = {
+  ongoing: 'success',
+  hiatus: 'warning',
+  cancelled: 'danger',
+  completed: 'neutral',
+};
+
+function getDisplayAltTitles(work: Work): string[] {
+  const mainTitle = work.title.trim().toLocaleLowerCase();
+  const seen = new Set<string>([mainTitle]);
+  const result: string[] = [];
+
+  for (const raw of work.altTitles) {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) continue;
+    const key = trimmed.toLocaleLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+
+  return result;
 }
 
 export function WorkHero({
@@ -42,60 +81,15 @@ export function WorkHero({
   onOpenSettings,
   onOpenCategories,
   onOpenEdit,
+  onOpenFileDetails,
+  onOpenMetadata,
   onRequestDelete,
 }: WorkHeroProps): ReactElement {
   const { slotRef: menuSlotRef, withTriggerFocus } = useMenuTriggerFocus();
-  const heroRef = useRef<HTMLElement>(null);
   const coverKey = displayCoverKey(work);
   const bannerUrl = useCoverUrl(coverKey);
   const [failedBannerUrl, setFailedBannerUrl] = useState<string | null>(null);
   const showBannerImage = bannerUrl !== null && failedBannerUrl !== bannerUrl;
-
-  useLayoutEffect(() => {
-    const hero = heroRef.current;
-    if (!hero) return;
-    const main = hero.closest('main');
-    if (!main) return;
-
-    const updateBleed = (): void => {
-      const mainRect = main.getBoundingClientRect();
-      const heroRect = hero.getBoundingClientRect();
-      if (mainRect.width === 0 || heroRect.width === 0) return;
-
-      const mainStyle = window.getComputedStyle(main);
-      const paddingLeft = Number.parseFloat(mainStyle.paddingLeft) || 0;
-      const paddingRight = Number.parseFloat(mainStyle.paddingRight) || 0;
-      // In sidebar mode, main reserves --sidebar-width on the left in addition to --page-gap.
-      const sidebarOffset = Math.max(0, paddingLeft - paddingRight);
-
-      const leftBleed = truncatePx(heroRect.left - (mainRect.left + sidebarOffset));
-      const rightBleed = truncatePx(mainRect.right - heroRect.right);
-
-      // When the content column fills main's inner width (<= 1280px), pure CSS --page-gap suffices.
-      if (Math.abs(leftBleed - paddingRight) < 0.5 && Math.abs(rightBleed - paddingRight) < 0.5) {
-        hero.style.removeProperty('--hero-bleed-left');
-        hero.style.removeProperty('--hero-bleed-right');
-        return;
-      }
-
-      hero.style.setProperty('--hero-bleed-left', `${leftBleed}px`);
-      hero.style.setProperty('--hero-bleed-right', `${rightBleed}px`);
-    };
-
-    updateBleed();
-
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateBleed) : null;
-    observer?.observe(main);
-    observer?.observe(hero);
-    window.addEventListener('resize', updateBleed);
-
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', updateBleed);
-      hero.style.removeProperty('--hero-bleed-left');
-      hero.style.removeProperty('--hero-bleed-right');
-    };
-  }, []);
 
   const progressByFileId = useMemo(
     () => new Map(progress.map((entry) => [entry.workFileId, entry])),
@@ -105,18 +99,50 @@ export function WorkHero({
     () => resolveCurrentWorkFile(files, progressByFileId),
     [files, progressByFileId],
   );
+  const altTitles = useMemo(() => getDisplayAltTitles(work), [work]);
 
-  const ctaLabel =
-    current === null
-      ? null
-      : current.mode === 'start'
-        ? WORK_LABELS.start
-        : current.mode === 'reread'
-          ? WORK_LABELS.reread
-          : WORK_LABELS.continue(current.file.label);
+  const hasSynopsis = (work.description?.trim().length ?? 0) > 0;
+  const canSearchMetadata =
+    (work.kind === 'manga' || work.kind === 'comic') && onOpenMetadata !== undefined;
+
+  const menuItems: MenuItem[] = [
+    {
+      id: 'edit',
+      label: WORK_LABELS.edit,
+      icon: <IconEdit size={18} />,
+      onSelect: withTriggerFocus(onOpenEdit),
+    },
+  ];
+
+  if (onOpenFileDetails !== undefined) {
+    menuItems.push({
+      id: 'file-details',
+      label: WORK_LABELS.fileDetails,
+      icon: <IconInfo size={18} />,
+      onSelect: withTriggerFocus(onOpenFileDetails),
+    });
+  }
+
+  if (canSearchMetadata) {
+    menuItems.push({
+      id: 'metadata',
+      label: hasSynopsis ? WORK_LABELS.swapMetadata : WORK_LABELS.searchMetadata,
+      icon: <IconSearch size={18} />,
+      onSelect: withTriggerFocus(onOpenMetadata),
+    });
+  }
+
+  menuItems.push({
+    id: 'delete',
+    label: WORK_LABELS.deleteWork,
+    icon: <IconClose size={18} />,
+    onSelect: withTriggerFocus(onRequestDelete),
+    danger: true,
+    separatorBefore: true,
+  });
 
   return (
-    <header ref={heroRef} className={styles.hero}>
+    <header className={styles.hero}>
       <div className={styles.banner} aria-hidden="true">
         {showBannerImage ? (
           <img
@@ -139,8 +165,19 @@ export function WorkHero({
 
         <div className={styles.meta}>
           <div className={styles.badges}>
-            <Pill tone="accent">{KIND_SINGULAR_LABELS[work.kind]}</Pill>
-            {work.year !== null ? <Pill tone="neutral">{work.year}</Pill> : null}
+            <Pill tone="neutral" className={styles.metaPill}>
+              {KIND_SINGULAR_LABELS[work.kind]}
+            </Pill>
+            {work.year !== null ? (
+              <Pill tone="neutral" className={styles.metaPill}>
+                {work.year}
+              </Pill>
+            ) : null}
+            {work.status !== null ? (
+              <Pill tone={STATUS_TONES[work.status]} className={styles.statusPill}>
+                {WORK_STATUS_LABELS[work.status]}
+              </Pill>
+            ) : null}
           </div>
 
           <h1 className={styles.title}>{work.title}</h1>
@@ -149,51 +186,74 @@ export function WorkHero({
             <p className={styles.authors}>{work.authors.join(', ')}</p>
           ) : null}
 
-          <div className={styles.actions}>
-            {current !== null && ctaLabel !== null ? (
-              <Link to={readerPath(current.file.id)} className={styles.cta}>
-                {current.mode === 'reread' ? <IconReread size={16} /> : <IconPlay size={16} />}
-                <span>{ctaLabel}</span>
-              </Link>
-            ) : null}
+          {altTitles.length > 0 ? (
+            <p className={styles.altTitles}>
+              <IconGlobe size={15} className={styles.altTitlesIcon} />
+              <span className="visually-hidden">{WORK_LABELS.altTitles}: </span>
+              <span className={styles.altTitlesText}>{altTitles.join(' / ')}</span>
+            </p>
+          ) : null}
+        </div>
 
-            <div className={styles.iconActions}>
-              {hasReaderSettings ? (
-                <IconButton
-                  label={WORK_LABELS.readerSettings}
-                  className={styles.actionButton}
-                  onClick={onOpenSettings}
-                  disabled={busy}
-                >
-                  <IconSliders size={18} />
-                </IconButton>
-              ) : null}
+        <div className={styles.actions}>
+          {current !== null ? (
+            <Link
+              to={readerPath(current.file.id)}
+              className={
+                current.mode === 'continue' ? `${styles.cta} ${styles.ctaContinue}` : styles.cta
+              }
+            >
+              {current.mode === 'continue' ? (
+                <>
+                  <span className={styles.ctaMain}>
+                    <IconPlay size={16} />
+                    <span>{WORK_LABELS.continueShort}</span>
+                  </span>{' '}
+                  <span className={styles.ctaFile}>{current.file.label}</span>
+                </>
+              ) : (
+                <>
+                  {current.mode === 'reread' ? <IconReread size={16} /> : <IconPlay size={16} />}
+                  <span>{current.mode === 'start' ? WORK_LABELS.start : WORK_LABELS.reread}</span>
+                </>
+              )}
+            </Link>
+          ) : null}
 
+          <div className={styles.secondaryActions}>
+            <button
+              type="button"
+              className={styles.categoriesButton}
+              onClick={onOpenCategories}
+              disabled={busy}
+            >
+              <IconBookmark size={16} />
+              <span>{WORK_LABELS.categories}</span>
+            </button>
+
+            {hasReaderSettings ? (
               <IconButton
-                label={WORK_LABELS.categories}
+                label={WORK_LABELS.readerSettings}
                 className={styles.actionButton}
-                onClick={onOpenCategories}
+                onClick={onOpenSettings}
                 disabled={busy}
               >
-                <IconBookmark size={18} />
+                <IconSliders size={18} />
               </IconButton>
+            ) : null}
 
-              <div ref={menuSlotRef} className={styles.menuSlot}>
-                <Menu
-                  label={WORK_LABELS.more}
-                  align="end"
-                  triggerIcon={<IconMoreVertical size={18} />}
-                  items={[
-                    { id: 'edit', label: WORK_LABELS.edit, onSelect: withTriggerFocus(onOpenEdit) },
-                    {
-                      id: 'delete',
-                      label: WORK_LABELS.deleteWork,
-                      onSelect: withTriggerFocus(onRequestDelete),
-                      danger: true,
-                    },
-                  ]}
-                />
-              </div>
+            <div ref={menuSlotRef} className={styles.menuSlot}>
+              <Menu
+                label={WORK_LABELS.more}
+                align="end"
+                triggerIcon={<IconMoreVertical size={18} />}
+                items={menuItems}
+                sheet={{
+                  title: work.title,
+                  subtitle: work.authors.join(', ') || undefined,
+                  media: <WorkCover coverKey={coverKey} title={work.title} size="sm" />,
+                }}
+              />
             </div>
           </div>
         </div>

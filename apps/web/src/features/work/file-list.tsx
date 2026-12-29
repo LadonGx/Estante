@@ -1,9 +1,23 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { ReactElement } from 'react';
-import type { Progress, Work, WorkFile } from '@estante/shared';
+import type { KeyboardEvent, ReactElement } from 'react';
+import {
+  resolveCurrentWorkFile,
+  sortWorkFiles,
+  type Progress,
+  type Work,
+  type WorkFile,
+} from '@estante/shared';
+import { DESKTOP_QUERY, useMediaQuery } from '../../app/use-media-query';
 import { FILE_LIST_LABELS } from '../../constants/labels';
-import { Button, EmptyState, IconButton } from '../../ui';
-import { SegmentedControl, type SegmentedOption } from '../reader/settings-panel/segmented-control';
+import {
+  Button,
+  EmptyState,
+  IconButton,
+  IconSearch,
+  IconSelect,
+  Tabs,
+  type TabItem,
+} from '../../ui';
 import { ConfirmDeleteDialog } from './confirm-delete-dialog';
 import { FileRow } from './file-row';
 import { MoveToWorkDialog } from './move-to-work-dialog';
@@ -27,10 +41,18 @@ export interface FileListProps {
 }
 
 type FileFilter = 'all' | 'unread';
+type FileTab = 'chapters' | 'volumes';
 
-const FILTER_OPTIONS: SegmentedOption<FileFilter>[] = [
+const PHONE_SEARCH_THRESHOLD = 20;
+
+const FILTER_OPTIONS: readonly { value: FileFilter; label: string }[] = [
   { value: 'all', label: FILE_LIST_LABELS.filterAll },
   { value: 'unread', label: FILE_LIST_LABELS.filterUnread },
+];
+
+const TAB_ITEMS: TabItem[] = [
+  { id: 'chapters', label: FILE_LIST_LABELS.chapters },
+  { id: 'volumes', label: FILE_LIST_LABELS.volumes },
 ];
 
 type FileListDialog =
@@ -39,9 +61,14 @@ type FileListDialog =
   | { type: 'delete'; fileIds: string[]; title: string; message: string }
   | null;
 
+export function isLooseVolume(file: Pick<WorkFile, 'volume' | 'number'>): boolean {
+  return file.volume !== null && file.number === null;
+}
+
 /**
- * Heading rule (spec 06): more than half of the active files with `number !== null` ->
- * `Capítulos`; else more than half with `volume !== null` -> `Volumes`; else `Arquivos`.
+ * Heading rule (spec 06 / 16): single file -> `Arquivo`; more than half of the active files with
+ * `number !== null` -> `Capítulos`; else more than half with `volume !== null` -> `Volumes`; else
+ * `Arquivos`.
  */
 export function getFileListHeading(files: readonly WorkFile[]): string {
   const total = files.length;
@@ -56,10 +83,30 @@ export function getFileListHeading(files: readonly WorkFile[]): string {
   return FILE_LIST_LABELS.files;
 }
 
+function normalizeNumberQuery(raw: string): string {
+  return raw
+    .trim()
+    .replace(',', '.')
+    .replace(/^0+(?=\d)/, '');
+}
+
+function matchesNumberQuery(value: number | null, normalizedQuery: string): boolean {
+  if (normalizedQuery.length === 0) return true;
+  if (value === null) return false;
+  return String(value).startsWith(normalizedQuery);
+}
+
+function initialTabFor(
+  sortedFiles: readonly WorkFile[],
+  progressByFileId: ReadonlyMap<string, Progress>,
+): FileTab {
+  const current = resolveCurrentWorkFile(sortedFiles, progressByFileId);
+  return current !== null && isLooseVolume(current.file) ? 'volumes' : 'chapters';
+}
+
 /**
- * Presentational file list of the work details screen: heading, filter, sort, rows, selection
- * mode and its dialogs. Every write goes through the callbacks owned by the page; this component
- * never touches `progressRepo` or `workRepo` (the move dialog only reads `workRepo.list()`).
+ * Presentational file list of the work details screen: tabs/heading, filter, search by number,
+ * sort, rows, selection mode and its dialogs. Every write goes through callbacks owned by the page.
  */
 export function FileList({
   files,
@@ -74,7 +121,40 @@ export function FileList({
   onDelete,
 }: FileListProps): ReactElement {
   const headingId = useId();
+  const tabsIdPrefix = useId();
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
+  const isPhone = !isDesktop;
+
+  const sortedFiles = useMemo(() => sortWorkFiles(files), [files]);
+  const progressByFileId = useMemo(
+    () => new Map(progress.map((row) => [row.workFileId, row])),
+    [progress],
+  );
+  const currentWorkFile = useMemo(
+    () => resolveCurrentWorkFile(sortedFiles, progressByFileId),
+    [sortedFiles, progressByFileId],
+  );
+  const currentFileId =
+    currentWorkFile !== null && currentWorkFile.mode === 'continue'
+      ? currentWorkFile.file.id
+      : null;
+
+  const isSingleFile = sortedFiles.length === 1;
+  const hasTabs = useMemo(
+    () =>
+      sortedFiles.length > 1 &&
+      sortedFiles.some(isLooseVolume) &&
+      sortedFiles.some((file) => file.number !== null),
+    [sortedFiles],
+  );
+
+  const [activeTab, setActiveTab] = useState<FileTab>(() =>
+    initialTabFor(sortedFiles, progressByFileId),
+  );
+  const [prevWorkId, setPrevWorkId] = useState(currentWorkId);
+  const [prevHasTabs, setPrevHasTabs] = useState(hasTabs);
   const [filter, setFilter] = useState<FileFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [sortDescending, setSortDescending] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -84,12 +164,34 @@ export function FileList({
   const inFlightRef = useRef(false);
   const selectionModeRef = useRef(selectionMode);
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const filterOptionRefs = useRef<(HTMLButtonElement | null)[]>([]);
   // Entering or leaving selection mode unmounts the focused button: move focus to its replacement.
   const moveFocusOnModeChangeRef = useRef(false);
+
+  if (currentWorkId !== prevWorkId || hasTabs !== prevHasTabs) {
+    setPrevWorkId(currentWorkId);
+    setPrevHasTabs(hasTabs);
+    if (hasTabs) {
+      setActiveTab(initialTabFor(sortedFiles, progressByFileId));
+    }
+    if (currentWorkId !== prevWorkId) {
+      setFilter('all');
+      setSearchQuery('');
+      setSortDescending(false);
+      setSelectionMode(false);
+      setSelectedIds(new Set());
+      setDialog(null);
+    }
+  }
 
   if (resetKey !== prevResetKey) {
     setPrevResetKey(resetKey);
     setDialog(null);
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  }
+
+  if (isSingleFile && selectionMode) {
     setSelectionMode(false);
     setSelectedIds(new Set());
   }
@@ -109,34 +211,60 @@ export function FileList({
 
   const isBusy = busy || pending;
 
-  const progressByFileId = useMemo(
-    () => new Map(progress.map((row) => [row.workFileId, row])),
-    [progress],
+  const heading = useMemo(
+    () => (isSingleFile ? FILE_LIST_LABELS.file : getFileListHeading(sortedFiles)),
+    [isSingleFile, sortedFiles],
   );
 
-  const heading = useMemo(() => getFileListHeading(files), [files]);
+  const searchByVolume = hasTabs ? activeTab === 'volumes' : heading === FILE_LIST_LABELS.volumes;
+  const showSearchField =
+    !isSingleFile && (!isPhone || sortedFiles.length > PHONE_SEARCH_THRESHOLD);
+  const effectiveSearchQuery = showSearchField ? searchQuery : '';
+  const trimmedSearch = effectiveSearchQuery.trim();
+  const normalizedSearch = normalizeNumberQuery(effectiveSearchQuery);
 
-  // Default ascending is the order the files came in (`sortWorkFiles`); descending is its reverse.
+  const tabFiles = useMemo(() => {
+    if (!hasTabs) return sortedFiles;
+    return activeTab === 'volumes'
+      ? sortedFiles.filter(isLooseVolume)
+      : sortedFiles.filter((file) => !isLooseVolume(file));
+  }, [hasTabs, activeTab, sortedFiles]);
+
+  // Default ascending is `sortWorkFiles`, filtered; descending is its reverse.
   const orderedFiles = useMemo(
-    () => (sortDescending ? [...files].reverse() : files),
-    [files, sortDescending],
+    () => (sortDescending ? [...tabFiles].reverse() : tabFiles),
+    [tabFiles, sortDescending],
   );
 
-  const visibleFiles = useMemo(
-    () =>
-      filter === 'unread'
-        ? orderedFiles.filter((file) => progressByFileId.get(file.id)?.completed !== true)
-        : orderedFiles,
-    [orderedFiles, filter, progressByFileId],
-  );
+  const visibleFiles = useMemo(() => {
+    if (isSingleFile) return sortedFiles;
+    let list = orderedFiles;
+    if (filter === 'unread') {
+      list = list.filter((file) => progressByFileId.get(file.id)?.completed !== true);
+    }
+    if (normalizedSearch.length > 0) {
+      list = list.filter((file) =>
+        matchesNumberQuery(searchByVolume ? file.volume : file.number, normalizedSearch),
+      );
+    }
+    return list;
+  }, [
+    isSingleFile,
+    sortedFiles,
+    orderedFiles,
+    filter,
+    progressByFileId,
+    normalizedSearch,
+    searchByVolume,
+  ]);
 
   // Only selected ids that still exist and are visible count for the bar and bulk actions.
   const selectedFileIds = useMemo(() => {
     const visibleIds = new Set(visibleFiles.map((file) => file.id));
-    return files
+    return sortedFiles
       .filter((file) => visibleIds.has(file.id) && selectedIds.has(file.id))
       .map((file) => file.id);
-  }, [files, visibleFiles, selectedIds]);
+  }, [sortedFiles, visibleFiles, selectedIds]);
 
   const closeDialog = useCallback((): void => {
     if (inFlightRef.current) return;
@@ -169,13 +297,24 @@ export function FileList({
     }
   }, []);
 
+  function handleTabChange(nextId: string): void {
+    const nextTab: FileTab = nextId === 'volumes' ? 'volumes' : 'chapters';
+    if (nextTab === activeTab) return;
+    setActiveTab(nextTab);
+    setSearchQuery('');
+    setSelectedIds(new Set());
+    if (selectionMode) {
+      setSelectionMode(false);
+    }
+  }
+
   function handleFilterChange(nextFilter: FileFilter): void {
     if (nextFilter === filter) return;
     setFilter(nextFilter);
     if (nextFilter === 'unread') {
       setSelectedIds((previous) => {
         const unreadIds = new Set(
-          files
+          sortedFiles
             .filter((file) => progressByFileId.get(file.id)?.completed !== true)
             .map((file) => file.id),
         );
@@ -183,6 +322,25 @@ export function FileList({
         return next.size === previous.size ? previous : next;
       });
     }
+  }
+
+  function handleFilterKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number): void {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (index + 1) % FILTER_OPTIONS.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex = (index - 1 + FILTER_OPTIONS.length) % FILTER_OPTIONS.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = FILTER_OPTIONS.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextOption = FILTER_OPTIONS[nextIndex];
+    if (!nextOption) return;
+    handleFilterChange(nextOption.value);
+    filterOptionRefs.current[nextIndex]?.focus();
   }
 
   function enterSelectionMode(): void {
@@ -237,7 +395,8 @@ export function FileList({
   }
 
   function handleSplit(fileIds: string[]): void {
-    if (fileIds.length === 0 || fileIds.length >= files.length || isBusy) return;
+    // Compare against ALL files of the work, not only the current tab.
+    if (fileIds.length === 0 || fileIds.length >= sortedFiles.length || isBusy) return;
     void runAction(() => onSplit(fileIds));
   }
 
@@ -293,72 +452,131 @@ export function FileList({
     void runAction(() => onDelete(fileIds));
   }
 
-  const showAllReadMessage = filter === 'unread' && visibleFiles.length === 0;
+  const showNoNumberMessage =
+    !isSingleFile && trimmedSearch.length > 0 && visibleFiles.length === 0;
+  const showAllReadMessage =
+    !isSingleFile && trimmedSearch.length === 0 && filter === 'unread' && visibleFiles.length === 0;
 
-  return (
-    <section className={styles.section} aria-labelledby={headingId}>
-      <div className={styles.toolbar}>
-        <div className={styles.toolbarLeft}>
-          <h2 id={headingId} className={styles.heading}>
-            {heading}
-          </h2>
-          <SegmentedControl
-            label={FILE_LIST_LABELS.filter}
-            options={FILTER_OPTIONS}
-            value={filter}
-            onChange={handleFilterChange}
-            size="sm"
-          />
-        </div>
+  const searchPlaceholder = searchByVolume
+    ? FILE_LIST_LABELS.searchVolume
+    : FILE_LIST_LABELS.searchChapter;
 
-        <div ref={toolbarRef} className={styles.toolbarRight}>
-          <IconButton
-            label={
-              sortDescending ? FILE_LIST_LABELS.sortDescending : FILE_LIST_LABELS.sortAscending
-            }
-            className={styles.sortButton}
-            aria-pressed={sortDescending}
-            onClick={() => setSortDescending((previous) => !previous)}
+  const panelBody = (
+    <>
+      {!isSingleFile ? (
+        <div className={styles.toolbar}>
+          <div
+            className={styles.filterGroup}
+            role="radiogroup"
+            aria-label={FILE_LIST_LABELS.filter}
           >
-            <IconSort size={18} />
-          </IconButton>
+            {FILTER_OPTIONS.map((option, index) => {
+              const checked = option.value === filter;
+              return (
+                <button
+                  key={option.value}
+                  ref={(element) => {
+                    filterOptionRefs.current[index] = element;
+                  }}
+                  type="button"
+                  role="radio"
+                  aria-checked={checked}
+                  tabIndex={checked ? 0 : -1}
+                  className={
+                    checked
+                      ? `${styles.filterOption} ${styles.filterOptionSelected}`
+                      : styles.filterOption
+                  }
+                  onClick={() => handleFilterChange(option.value)}
+                  onKeyDown={(event) => handleFilterKeyDown(event, index)}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
 
-          {selectionMode ? (
-            <>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={selectAllVisible}
-                disabled={isBusy || visibleFiles.length === 0}
-              >
-                {FILE_LIST_LABELS.selectAll}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                data-selection-focus="cancel"
-                onClick={leaveSelectionMode}
+          <div ref={toolbarRef} className={styles.toolbarRight}>
+            {showSearchField ? (
+              <div className={styles.searchWrap}>
+                <IconSearch size={16} className={styles.searchIcon} />
+                <input
+                  type="search"
+                  inputMode="decimal"
+                  className={styles.searchInput}
+                  value={searchQuery}
+                  placeholder={searchPlaceholder}
+                  aria-label={searchPlaceholder}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                />
+              </div>
+            ) : null}
+
+            <IconButton
+              label={
+                sortDescending ? FILE_LIST_LABELS.sortDescending : FILE_LIST_LABELS.sortAscending
+              }
+              className={styles.iconActionButton}
+              aria-pressed={sortDescending}
+              onClick={() => setSortDescending((previous) => !previous)}
+            >
+              <IconSort size={18} />
+            </IconButton>
+
+            {selectionMode ? (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={styles.modeButton}
+                  onClick={selectAllVisible}
+                  disabled={isBusy || visibleFiles.length === 0}
+                >
+                  {FILE_LIST_LABELS.selectAll}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={styles.modeButton}
+                  data-selection-focus="cancel"
+                  onClick={leaveSelectionMode}
+                  disabled={isBusy}
+                >
+                  {FILE_LIST_LABELS.cancel}
+                </Button>
+              </>
+            ) : isPhone ? (
+              <IconButton
+                label={FILE_LIST_LABELS.select}
+                className={styles.iconActionButton}
+                data-selection-focus="select"
+                onClick={enterSelectionMode}
                 disabled={isBusy}
               >
-                {FILE_LIST_LABELS.cancel}
+                <IconSelect size={18} />
+              </IconButton>
+            ) : (
+              <Button
+                variant="secondary"
+                size="sm"
+                className={styles.selectButton}
+                data-selection-focus="select"
+                onClick={enterSelectionMode}
+                disabled={isBusy}
+              >
+                {FILE_LIST_LABELS.select}
               </Button>
-            </>
-          ) : (
-            <Button
-              variant="secondary"
-              size="sm"
-              className={styles.selectButton}
-              data-selection-focus="select"
-              onClick={enterSelectionMode}
-              disabled={isBusy}
-            >
-              {FILE_LIST_LABELS.select}
-            </Button>
-          )}
+            )}
+          </div>
         </div>
-      </div>
+      ) : null}
 
-      {showAllReadMessage ? (
+      {showNoNumberMessage ? (
+        <EmptyState
+          icon={<IconSearch size={28} />}
+          title={FILE_LIST_LABELS.noNumber(trimmedSearch)}
+        />
+      ) : showAllReadMessage ? (
         <EmptyState icon={<IconCheck size={28} />} title={FILE_LIST_LABELS.allRead} />
       ) : (
         <ul className={styles.list}>
@@ -367,10 +585,11 @@ export function FileList({
               key={file.id}
               file={file}
               progress={progressByFileId.get(file.id) ?? null}
-              selectionMode={selectionMode}
+              isCurrent={currentFileId === file.id}
+              selectionMode={!isSingleFile && selectionMode}
               selected={selectedIds.has(file.id)}
               busy={isBusy}
-              showSplit={files.length >= 2}
+              showSplit={sortedFiles.length >= 2}
               onToggleSelected={toggleSelected}
               onMarkRead={handleSingleMarkRead}
               onMarkUnread={handleSingleMarkUnread}
@@ -382,11 +601,49 @@ export function FileList({
           ))}
         </ul>
       )}
+    </>
+  );
 
-      {selectionMode ? (
+  return (
+    <section
+      className={styles.section}
+      aria-labelledby={hasTabs ? undefined : headingId}
+      aria-label={hasTabs ? FILE_LIST_LABELS.tabs : undefined}
+    >
+      <div className={styles.header}>
+        {hasTabs ? (
+          <Tabs
+            items={TAB_ITEMS}
+            value={activeTab}
+            onChange={handleTabChange}
+            aria-label={FILE_LIST_LABELS.tabs}
+            idPrefix={tabsIdPrefix}
+            variant="headings"
+          />
+        ) : (
+          <h2 id={headingId} className={styles.heading}>
+            {heading}
+          </h2>
+        )}
+      </div>
+
+      {hasTabs ? (
+        <div
+          role="tabpanel"
+          id={`${tabsIdPrefix}-panel-${activeTab}`}
+          aria-labelledby={`${tabsIdPrefix}-tab-${activeTab}`}
+          className={styles.panel}
+        >
+          {panelBody}
+        </div>
+      ) : (
+        <div className={styles.panel}>{panelBody}</div>
+      )}
+
+      {!isSingleFile && selectionMode ? (
         <SelectionBar
           selectedCount={selectedFileIds.length}
-          totalCount={files.length}
+          totalCount={sortedFiles.length}
           busy={isBusy}
           onMove={handleBulkMove}
           onSplit={handleBulkSplit}

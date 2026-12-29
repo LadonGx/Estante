@@ -2,10 +2,10 @@ import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 import type { Progress, WorkFile } from '@estante/shared';
 import { readerPath } from '../../app/routes';
-import { FILE_LIST_LABELS } from '../../constants/labels';
-import { Menu, ProgressBar, type MenuItem } from '../../ui';
-import { IconCheck, IconMoreVertical } from './work-icons';
+import { FILE_LIST_LABELS, POSITION_LABELS } from '../../constants/labels';
+import { IconClose, IconInfo, Menu, ProgressBar, type MenuItem } from '../../ui';
 import { useMenuTriggerFocus } from './use-menu-trigger-focus';
+import { IconCheck, IconMoreVertical } from './work-icons';
 import styles from './file-row.module.css';
 
 export type FileRowVisualState =
@@ -14,11 +14,11 @@ export type FileRowVisualState =
   | { kind: 'not-started' };
 
 /**
- * Three visual states of a file row (spec 06):
- * - completed: the row recedes, check icon with accessible name `Lido`;
+ * Three visual states of a file row (spec 16):
+ * - completed: text in `--dim`, check icon with accessible name `Lido`;
  * - in progress (active progress row with a locator or `0 < fraction < 1`, not completed):
- *   `Pág. X / Y` (cbz 1-based, pdf) or `NN%` plus a progress bar;
- * - not started: accent dot with accessible name `Não lido`.
+ *   `Pág. X de Y` (cbz 1-based, pdf) or `NN%` plus a progress bar;
+ * - not started: visible text `Não lido`.
  */
 export function getFileRowVisualState(progress: Progress | null): FileRowVisualState {
   if (progress === null) {
@@ -37,14 +37,14 @@ export function getFileRowVisualState(progress: Progress | null): FileRowVisualS
   if (locator?.type === 'cbz') {
     return {
       kind: 'in-progress',
-      label: FILE_LIST_LABELS.page(locator.pageIndex + 1, locator.total),
+      label: POSITION_LABELS.page(locator.pageIndex + 1, locator.total),
       fraction: progress.fraction,
     };
   }
   if (locator?.type === 'pdf') {
     return {
       kind: 'in-progress',
-      label: FILE_LIST_LABELS.page(locator.pageNumber, locator.total),
+      label: POSITION_LABELS.page(locator.pageNumber, locator.total),
       fraction: progress.fraction,
     };
   }
@@ -59,6 +59,7 @@ export function getFileRowVisualState(progress: Progress | null): FileRowVisualS
 export interface FileRowProps {
   file: WorkFile;
   progress: Progress | null;
+  isCurrent?: boolean;
   selectionMode: boolean;
   selected: boolean;
   busy: boolean;
@@ -75,6 +76,7 @@ export interface FileRowProps {
 export function FileRow({
   file,
   progress,
+  isCurrent = false,
   selectionMode,
   selected,
   busy,
@@ -97,6 +99,7 @@ export function FileRow({
     {
       id: 'toggle-read',
       label: completed ? FILE_LIST_LABELS.markUnread : FILE_LIST_LABELS.markRead,
+      icon: <IconCheck size={18} />,
       onSelect: withTriggerFocus(() => {
         if (busy) return;
         if (completed) {
@@ -109,6 +112,7 @@ export function FileRow({
     {
       id: 'technical-details',
       label: FILE_LIST_LABELS.technicalDetails,
+      icon: <IconInfo size={18} />,
       onSelect: withTriggerFocus(() => onOpenDetails(file)),
     },
     {
@@ -135,7 +139,9 @@ export function FileRow({
   menuItems.push({
     id: 'delete',
     label: FILE_LIST_LABELS.deleteFile,
+    icon: <IconClose size={18} />,
     danger: true,
+    separatorBefore: true,
     onSelect: withTriggerFocus(() => {
       if (busy) return;
       onOpenDelete(file);
@@ -162,11 +168,19 @@ export function FileRow({
       );
     }
 
-    return <span className={styles.unreadDot} role="img" aria-label={FILE_LIST_LABELS.unread} />;
+    return <span className={styles.unreadText}>{FILE_LIST_LABELS.unread}</span>;
   }
 
+  const rowClasses = [
+    styles.row,
+    completed ? styles.completed : undefined,
+    isCurrent ? styles.current : undefined,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
   return (
-    <li className={completed ? `${styles.row} ${styles.completed}` : styles.row}>
+    <li className={rowClasses}>
       {selectionMode ? (
         <input
           type="checkbox"
@@ -177,7 +191,11 @@ export function FileRow({
         />
       ) : null}
 
-      <Link to={readerPath(file.id)} className={styles.link}>
+      <Link
+        to={readerPath(file.id)}
+        className={styles.link}
+        aria-current={isCurrent ? 'true' : undefined}
+      >
         <span className={styles.text}>
           <span className={styles.label}>{file.label}</span>
           {showTitle ? <span className={styles.subtitle}>{metadataTitle}</span> : null}
@@ -191,6 +209,10 @@ export function FileRow({
           align="end"
           triggerIcon={<IconMoreVertical size={18} />}
           items={menuItems}
+          sheet={{
+            title: file.label,
+            subtitle: showTitle ? metadataTitle : undefined,
+          }}
         />
       </div>
     </li>

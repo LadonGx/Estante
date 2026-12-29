@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { toSortTitle, type Progress, type WorkFile } from '@estante/shared';
+import { DESKTOP_QUERY } from '../../app/use-media-query';
+import { mockViewport } from '../../app/test-utils';
 import { resetDbForTests } from '../../data/db';
 import { workRepo } from '../../data/repos';
 import { workInput } from '../../data/repos/test-fixtures';
@@ -13,6 +15,7 @@ const originalShowModal = HTMLDialogElement.prototype.showModal;
 const originalClose = HTMLDialogElement.prototype.close;
 
 beforeEach(() => {
+  mockViewport(true);
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
     this.setAttribute('open', '');
   };
@@ -23,6 +26,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   HTMLDialogElement.prototype.showModal = originalShowModal;
   HTMLDialogElement.prototype.close = originalClose;
@@ -230,7 +234,7 @@ describe('FileList rows', () => {
     expect(within(completedRow).getByRole('link')).toHaveAttribute('href', '/ler/f1');
 
     const pdfRow = getRow('Doc');
-    expect(within(pdfRow).getByText('Pág. 5 / 10')).toBeInTheDocument();
+    expect(within(pdfRow).getByText('Pág. 5 de 10')).toBeInTheDocument();
     expect(within(pdfRow).getByRole('progressbar', { name: 'Progresso de Doc' })).toHaveAttribute(
       'aria-valuenow',
       '50',
@@ -243,14 +247,14 @@ describe('FileList rows', () => {
     ).toHaveAttribute('aria-valuenow', '43');
 
     const cbzRow = getRow('Cap. 4');
-    expect(within(cbzRow).getByText('Pág. 14 / 32')).toBeInTheDocument();
+    expect(within(cbzRow).getByText('Pág. 14 de 32')).toBeInTheDocument();
     expect(
       within(cbzRow).getByRole('progressbar', { name: 'Progresso de Cap. 4' }),
     ).toHaveAttribute('aria-valuenow', '44');
 
     const unreadRow = getRow('Sem progresso');
-    expect(within(unreadRow).getByRole('img', { name: 'Não lido' })).toBeInTheDocument();
-    expect(screen.queryByText('Não lido')).not.toBeInTheDocument();
+    expect(within(unreadRow).getByText('Não lido')).toBeInTheDocument();
+    expect(within(unreadRow).queryByRole('img', { name: 'Não lido' })).not.toBeInTheDocument();
     expect(within(unreadRow).queryByRole('progressbar')).not.toBeInTheDocument();
     expect(completedRow.className).not.toBe(unreadRow.className);
 
@@ -269,11 +273,11 @@ describe('FileList rows', () => {
     renderFileList(createProps({ files }));
 
     expect(within(getRow('Cap. 1')).getByText('A Origem')).toBeInTheDocument();
-    expect(within(getRow('Cap. 1')).getByRole('link')).toHaveTextContent('Cap. 1A Origem');
+    expect(within(getRow('Cap. 1')).getByRole('link')).toHaveTextContent('Cap. 1A OrigemNão lido');
     expect(within(getRow('Cap. 2')).getAllByText('Cap. 2')).toHaveLength(1);
-    expect(getRow('Cap. 2')).toHaveTextContent(/^Cap\. 2$/);
-    expect(getRow('Cap. 3')).toHaveTextContent(/^Cap\. 3$/);
-    expect(getRow('Cap. 4')).toHaveTextContent(/^Cap\. 4$/);
+    expect(getRow('Cap. 2')).toHaveTextContent(/^Cap\. 2Não lido$/);
+    expect(getRow('Cap. 3')).toHaveTextContent(/^Cap\. 3Não lido$/);
+    expect(getRow('Cap. 4')).toHaveTextContent(/^Cap\. 4Não lido$/);
   });
 
   it('links rows to the reader route', () => {
@@ -538,8 +542,14 @@ describe('FileList filter and sort', () => {
     cleanup();
     renderFileList(
       createProps({
-        files: [makeFile({ id: 'f4', label: 'Cap. 4' })],
-        progress: [makeProgress('f4', { completed: true, fraction: 1 })],
+        files: [
+          makeFile({ id: 'f4', label: 'Cap. 4', number: 4 }),
+          makeFile({ id: 'f5', label: 'Cap. 5', number: 5 }),
+        ],
+        progress: [
+          makeProgress('f4', { completed: true, fraction: 1 }),
+          makeProgress('f5', { completed: true, fraction: 1 }),
+        ],
       }),
     );
     fireEvent.click(screen.getByRole('radio', { name: 'Não lidos' }));
@@ -585,7 +595,11 @@ describe('FileList filter and sort', () => {
     ];
 
     renderFileList(createProps({ files }));
-    expect(getRows().map((row) => row.textContent)).toEqual(['Cap. 1', 'Cap. 2', 'Cap. 3']);
+    expect(getRows().map((row) => within(row).getByText(/^Cap\. \d$/).textContent)).toEqual([
+      'Cap. 1',
+      'Cap. 2',
+      'Cap. 3',
+    ]);
 
     const ascending = screen.getByRole('button', { name: 'Ordem crescente' });
     expect(ascending).toHaveAttribute('aria-pressed', 'false');
@@ -593,14 +607,22 @@ describe('FileList filter and sort', () => {
 
     const descending = screen.getByRole('button', { name: 'Ordem decrescente' });
     expect(descending).toHaveAttribute('aria-pressed', 'true');
-    expect(getRows().map((row) => row.textContent)).toEqual(['Cap. 3', 'Cap. 2', 'Cap. 1']);
+    expect(getRows().map((row) => within(row).getByText(/^Cap\. \d$/).textContent)).toEqual([
+      'Cap. 3',
+      'Cap. 2',
+      'Cap. 1',
+    ]);
 
     fireEvent.click(descending);
     expect(screen.getByRole('button', { name: 'Ordem crescente' })).toHaveAttribute(
       'aria-pressed',
       'false',
     );
-    expect(getRows().map((row) => row.textContent)).toEqual(['Cap. 1', 'Cap. 2', 'Cap. 3']);
+    expect(getRows().map((row) => within(row).getByText(/^Cap\. \d$/).textContent)).toEqual([
+      'Cap. 1',
+      'Cap. 2',
+      'Cap. 3',
+    ]);
   });
 });
 
@@ -656,15 +678,19 @@ describe('FileList selection mode', () => {
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 
-  it('disables Separar in the bar when the work has a single selected file', () => {
-    renderFileList(createProps({ files: [makeFile({ id: 'f1', label: 'Cap. 1' })] }));
+  it('shows only the Arquivo heading and row with its menu when the work has a single file', () => {
+    renderFileList(createProps({ files: [makeFile({ id: 'f1', label: 'Cap. 1', number: 1 })] }));
 
-    enterSelectionMode();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar Cap. 1' }));
-
-    expect(selectionBar()).toHaveTextContent('1 selecionado');
-    expect(barButton('Separar')).toBeDisabled();
-    expect(barButton('Mover para obra…')).toBeEnabled();
+    expect(screen.getByRole('heading', { level: 2, name: 'Arquivo' })).toBeInTheDocument();
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Filtrar arquivos' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ordem crescente' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Selecionar' })).not.toBeInTheDocument();
+    expect(getRows()).toHaveLength(1);
+    expect(
+      within(getRow('Cap. 1')).getByRole('button', { name: 'Mais opções de Cap. 1' }),
+    ).toBeInTheDocument();
   });
 
   it('leaves selection mode from the toolbar Cancelar', () => {
@@ -890,5 +916,212 @@ describe('FileList selection mode', () => {
     );
     expect(screen.queryByTestId('selection-bar')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Selecionar' })).toBeEnabled();
+  });
+});
+
+describe('FileList tabs, search, current row and phone rules', () => {
+  it('shows tabs only for mixed loose volumes and numbered chapters, putting Vol. · Cap. and unnumbered in Capítulos', () => {
+    const files = [
+      makeFile({ id: 'v1', label: 'Vol. 1', volume: 1, number: null, sortIndex: 1 }),
+      makeFile({ id: 'c1', label: 'Cap. 1', volume: 1, number: 1, sortIndex: 1 }),
+      makeFile({ id: 'vc10', label: 'Vol. 2 · Cap. 10', volume: 2, number: 10, sortIndex: 10 }),
+      makeFile({ id: 'extra', label: 'Extra', volume: null, number: null, sortIndex: 11 }),
+      makeFile({ id: 'v2', label: 'Vol. 2', volume: 2, number: null, sortIndex: 2 }),
+    ];
+
+    renderFileList(createProps({ files }));
+
+    const tablist = screen.getByRole('tablist', { name: 'Capítulos e volumes' });
+    const chaptersTab = within(tablist).getByRole('tab', { name: 'Capítulos' });
+    const volumesTab = within(tablist).getByRole('tab', { name: 'Volumes' });
+    expect(chaptersTab).toHaveAttribute('aria-selected', 'true');
+    expect(volumesTab).toHaveAttribute('aria-selected', 'false');
+
+    const panel = screen.getByRole('tabpanel', { name: 'Capítulos' });
+    expect(within(panel).getByText('Cap. 1')).toBeInTheDocument();
+    expect(within(panel).getByText('Vol. 2 · Cap. 10')).toBeInTheDocument();
+    expect(within(panel).getByText('Extra')).toBeInTheDocument();
+    expect(within(panel).queryByText('Vol. 1')).not.toBeInTheDocument();
+    expect(within(panel).queryByText('Vol. 2')).not.toBeInTheDocument();
+
+    fireEvent.click(volumesTab);
+    expect(volumesTab).toHaveAttribute('aria-selected', 'true');
+    const volumesPanel = screen.getByRole('tabpanel', { name: 'Volumes' });
+    expect(
+      within(volumesPanel)
+        .getAllByRole('listitem')
+        .map((row) => within(row).getByText(/^Vol\. \d$/).textContent),
+    ).toEqual(['Vol. 1', 'Vol. 2']);
+    expect(within(volumesPanel).queryByText('Vol. 2 · Cap. 10')).not.toBeInTheDocument();
+  });
+
+  it('omits tabs for only Vol. · Cap., only loose volumes, only chapters, or volumes + unnumbered', () => {
+    const cases: { files: WorkFile[]; heading: string }[] = [
+      {
+        files: [
+          makeFile({ id: 'a', label: 'Vol. 1 · Cap. 1', volume: 1, number: 1, sortIndex: 1 }),
+          makeFile({ id: 'b', label: 'Vol. 2 · Cap. 10', volume: 2, number: 10, sortIndex: 10 }),
+        ],
+        heading: 'Capítulos',
+      },
+      {
+        files: [
+          makeFile({ id: 'a', label: 'Vol. 1', volume: 1, number: null, sortIndex: 1 }),
+          makeFile({ id: 'b', label: 'Vol. 2', volume: 2, number: null, sortIndex: 2 }),
+        ],
+        heading: 'Volumes',
+      },
+      {
+        files: [
+          makeFile({ id: 'a', label: 'Cap. 1', volume: null, number: 1, sortIndex: 1 }),
+          makeFile({ id: 'b', label: 'Cap. 2', volume: null, number: 2, sortIndex: 2 }),
+        ],
+        heading: 'Capítulos',
+      },
+      {
+        files: [
+          makeFile({ id: 'a', label: 'Vol. 1', volume: 1, number: null, sortIndex: 1 }),
+          makeFile({ id: 'b', label: 'Extra', volume: null, number: null, sortIndex: 2 }),
+        ],
+        heading: 'Arquivos',
+      },
+    ];
+
+    for (const testCase of cases) {
+      cleanup();
+      renderFileList(createProps({ files: testCase.files }));
+      expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: testCase.heading })).toBeInTheDocument();
+    }
+  });
+
+  it('opens on the tab of the current file and marks the current row link with aria-current="true"', () => {
+    const files = [
+      makeFile({ id: 'c1', label: 'Cap. 1', number: 1, volume: null, sortIndex: 1 }),
+      makeFile({ id: 'v1', label: 'Vol. 1', number: null, volume: 1, sortIndex: 1 }),
+      makeFile({ id: 'v2', label: 'Vol. 2', number: null, volume: 2, sortIndex: 2 }),
+    ];
+    const progress = [
+      makeProgress('v2', {
+        locator: { type: 'cbz', pageIndex: 13, total: 24 },
+        fraction: 14 / 24,
+        lastReadAt: '2026-04-01T10:00:00.000Z',
+      }),
+    ];
+
+    renderFileList(createProps({ files, progress }));
+
+    expect(screen.getByRole('tab', { name: 'Volumes' })).toHaveAttribute('aria-selected', 'true');
+    const currentRow = getRow('Vol. 2');
+    expect(within(currentRow).getByRole('link')).toHaveAttribute('aria-current', 'true');
+    expect(within(currentRow).getByText('Pág. 14 de 24')).toBeInTheDocument();
+    expect(within(getRow('Vol. 1')).getByRole('link')).not.toHaveAttribute('aria-current');
+  });
+
+  it('clears selection and search when changing tabs and compares Separar against all files of the work', () => {
+    const files = [
+      makeFile({ id: 'c1', label: 'Cap. 1', number: 1, volume: 1, sortIndex: 1 }),
+      makeFile({ id: 'c2', label: 'Cap. 2', number: 2, volume: 1, sortIndex: 2 }),
+      makeFile({ id: 'v1', label: 'Vol. 1', number: null, volume: 1, sortIndex: 1 }),
+      makeFile({ id: 'v2', label: 'Vol. 2', number: null, volume: 2, sortIndex: 2 }),
+    ];
+
+    renderFileList(createProps({ files }));
+
+    const search = screen.getByRole('searchbox', { name: 'Capítulo nº' });
+    fireEvent.change(search, { target: { value: '1' } });
+    expect(getRows()).toHaveLength(1);
+
+    enterSelectionMode();
+    selectFiles(['Cap. 1']);
+    expect(selectionBar()).toHaveTextContent('1 selecionado');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Volumes' }));
+    expect(screen.queryByTestId('selection-bar')).not.toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Volume nº' })).toHaveValue('');
+    expect(getRows()).toHaveLength(2);
+
+    // Selecting every file in the Volumes tab (2 of 4 total) still enables Separar.
+    enterSelectionMode();
+    fireEvent.click(screen.getByRole('button', { name: 'Selecionar todos' }));
+    expect(selectionBar()).toHaveTextContent('2 selecionados');
+    expect(barButton('Separar')).toBeEnabled();
+  });
+
+  it('searches by decimal prefix on chapter or volume number, supporting both dot and comma, and shows noNumber on miss', () => {
+    const files = [
+      makeFile({ id: 'c1', label: 'Cap. 1', number: 1, volume: 1, sortIndex: 1 }),
+      makeFile({ id: 'c2', label: 'Cap. 2', number: 2, volume: 1, sortIndex: 2 }),
+      makeFile({ id: 'c10', label: 'Cap. 10', number: 10, volume: 1, sortIndex: 10 }),
+      makeFile({ id: 'c105', label: 'Cap. 10.5', number: 10.5, volume: 1, sortIndex: 10.5 }),
+      makeFile({ id: 'c12', label: 'Cap. 12', number: 12, volume: 2, sortIndex: 12 }),
+      makeFile({ id: 'v1', label: 'Vol. 1', volume: 1, number: null, sortIndex: 1 }),
+      makeFile({ id: 'v12', label: 'Vol. 12', volume: 12, number: null, sortIndex: 12 }),
+    ];
+
+    renderFileList(createProps({ files }));
+
+    const chapterSearch = screen.getByRole('searchbox', { name: 'Capítulo nº' });
+    expect(chapterSearch).toHaveAttribute('inputmode', 'decimal');
+
+    fireEvent.change(chapterSearch, { target: { value: '1' } });
+    expect(getRows()).toHaveLength(4);
+    expect(screen.queryByText('Cap. 2')).not.toBeInTheDocument();
+
+    fireEvent.change(chapterSearch, { target: { value: '10' } });
+    expect(getRows()).toHaveLength(2);
+    expect(screen.getByText('Cap. 10')).toBeInTheDocument();
+    expect(screen.getByText('Cap. 10.5')).toBeInTheDocument();
+
+    fireEvent.change(chapterSearch, { target: { value: '10.5' } });
+    expect(getRows()).toHaveLength(1);
+    expect(screen.getByText('Cap. 10.5')).toBeInTheDocument();
+
+    fireEvent.change(chapterSearch, { target: { value: '10,5' } });
+    expect(getRows()).toHaveLength(1);
+    expect(screen.getByText('Cap. 10.5')).toBeInTheDocument();
+
+    fireEvent.change(chapterSearch, { target: { value: '99' } });
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+    expect(screen.getByText('Nada com o número 99')).toBeInTheDocument();
+
+    // Switch to Volumes tab and search by volume number.
+    fireEvent.click(screen.getByRole('tab', { name: 'Volumes' }));
+    const volumeSearch = screen.getByRole('searchbox', { name: 'Volume nº' });
+    fireEvent.change(volumeSearch, { target: { value: '12' } });
+    expect(getRows()).toHaveLength(1);
+    expect(screen.getByText('Vol. 12')).toBeInTheDocument();
+  });
+
+  it('on phone hides search up to 20 files, shows it above 20, and renders Selecionar as an icon button', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query !== DESKTOP_QUERY,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+
+    const twentyFiles = Array.from({ length: 20 }, (_, index) =>
+      makeFile({
+        id: `p-${index + 1}`,
+        label: `Cap. ${index + 1}`,
+        number: index + 1,
+        sortIndex: index + 1,
+      }),
+    );
+    const { unmount } = renderFileList(createProps({ files: twentyFiles }));
+
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    const selectBtn = screen.getByRole('button', { name: 'Selecionar' });
+    expect(selectBtn).toHaveAttribute('aria-label', 'Selecionar');
+    expect(selectBtn.querySelector('svg')).not.toBeNull();
+    unmount();
+
+    const twentyOneFiles = [
+      ...twentyFiles,
+      makeFile({ id: 'p-21', label: 'Cap. 21', number: 21, sortIndex: 21 }),
+    ];
+    renderFileList(createProps({ files: twentyOneFiles }));
+    expect(screen.getByRole('searchbox', { name: 'Capítulo nº' })).toBeInTheDocument();
   });
 });
