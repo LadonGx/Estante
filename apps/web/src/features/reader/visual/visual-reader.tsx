@@ -346,6 +346,7 @@ function ReadyReader({
   const stripRef = useRef<LongStripHandle>(null);
   const doubleRef = useRef<DoublePageHandle>(null);
   const chromeControlsRef = useRef<HTMLDivElement>(null);
+  const areaRef = useRef<HTMLDivElement>(null);
 
   // Computed once, when the document became ready (this component mounts at that moment).
   const [pageIndex, setPageIndex] = useState(() => savedPageIndex(session, total));
@@ -411,6 +412,21 @@ function ReadyReader({
     window.addEventListener('resize', syncWidth, { passive: true });
     return () => window.removeEventListener('resize', syncWidth);
   }, []);
+
+  /** Of the reading area: unlike `innerWidth`, without a classic scrollbar. 0 until measured. */
+  const [areaWidth, setAreaWidth] = useState(0);
+  useLayoutEffect(() => {
+    const area = areaRef.current;
+    if (area === null) return undefined;
+    const measure = (): void => setAreaWidth(area.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [drawerWidth]);
+  const stageWidth =
+    areaWidth || (document.documentElement.clientWidth || viewportWidth) - drawerWidth;
 
   // Hiding makes the controls inert: a control inside them must not keep the focus.
   useLayoutEffect(() => {
@@ -765,7 +781,7 @@ function ReadyReader({
         stoppedByTapRef.current = target.closest('[data-reader-chrome]') === null;
       }}
     >
-      <div className={styles.area}>
+      <div ref={areaRef} className={styles.area}>
         <CropServiceContext value={cropService}>
           {mode === 'longStrip' ? (
             <LongStripView
@@ -905,7 +921,7 @@ function ReadyReader({
         workId={session.work.id}
         sections={['visual']}
         value={settingsValue}
-        stageWidth={viewportWidth - drawerWidth}
+        stageWidth={stageWidth}
         zoom={zoomTool}
         onDraft={setDraft}
         onClose={closePanel}

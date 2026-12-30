@@ -1712,6 +1712,54 @@ describe('VisualReader automatic reading, long strip (spec 18)', () => {
     expect(screen.getByRole('slider', { name: 'Largura da coluna' })).toHaveValue('88');
   });
 
+  it('leaves a classic scrollbar out of the width given to the settings', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true });
+    Object.defineProperty(document.documentElement, 'clientWidth', {
+      value: 1425,
+      configurable: true,
+    });
+    try {
+      await openStrip({});
+      press('s');
+      // Automatic is 900 px of the 1005 px left of the scrollbar and the drawer.
+      expect(screen.getByRole('slider', { name: 'Largura da coluna' })).toHaveValue('90');
+    } finally {
+      Reflect.deleteProperty(document.documentElement, 'clientWidth');
+    }
+  });
+
+  it('follows the width of the reading area while it is open', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true });
+    let areaWidth = 1005;
+    const resized = new Set<ResizeObserverCallback>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe(target: Element): void {
+          if (target.className === styles.area) resized.add(this.callback);
+        }
+        unobserve(): void {}
+        disconnect(): void {
+          resized.delete(this.callback);
+        }
+      },
+    );
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+      return this.className === styles.area ? areaWidth : 0;
+    });
+    await openStrip({});
+    press('s');
+    const slider = screen.getByRole('slider', { name: 'Largura da coluna' });
+    expect(slider).toHaveValue('90');
+
+    areaWidth = 1125;
+    act(() => {
+      for (const callback of resized) callback([], {} as ResizeObserver);
+    });
+    expect(slider).toHaveValue('80');
+  });
+
   it('contínua: Esc only stops it, and a modifier alone does nothing', async () => {
     const { router, file } = await openStrip({});
     play();
