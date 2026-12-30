@@ -71,6 +71,7 @@ export const LongStripPage = memo(function LongStripPage({
     <div
       data-index={pageIndex}
       data-loaded={isLoaded ? 'true' : 'false'}
+      data-settled={settled ? 'true' : 'false'}
       className={styles.pageItem}
       style={{
         transform: `translateY(${offsetY}px)`,

@@ -96,12 +96,15 @@ const PANEL_SCROLL_KEYS = new Set([
   'End',
 ]);
 
-/** Enter and Space on ▶ press it: the click is what stops it. */
-function pressesAutoReadButton(event: KeyboardEvent): boolean {
+/** The tools that open a panel: Capítulos (rail and top bar), Configurações and Atalhos. */
+const PANEL_TOOL_SELECTOR = '[data-reader-chrome] button[aria-expanded]';
+
+/** Enter or Space on a button: what counts is the click that follows. */
+function presses(event: KeyboardEvent, selector: string): boolean {
   return (
     (event.key === 'Enter' || event.key === ' ') &&
     event.target instanceof Element &&
-    event.target.closest('[data-auto-read]') !== null
+    event.target.closest(selector) !== null
   );
 }
 
@@ -116,7 +119,8 @@ function isStripAtEnd(): boolean {
 /** Nothing below to read: the strip does not scroll, or it is at its end with the last page there. */
 function hasNothingBelow(total: number): boolean {
   if (documentHeight() <= window.innerHeight + BOTTOM_SCROLL_EPSILON_PX) return true;
-  const waiting = `[data-index="${total - 1}"][data-loaded="false"]`;
+  // A page that failed is as far as the strip goes, too.
+  const waiting = `[data-index="${total - 1}"][data-settled="false"]`;
   return isStripAtEnd() && document.querySelector(waiting) === null;
 }
 
@@ -124,10 +128,15 @@ function hasNothingBelow(total: number): boolean {
 function subscribeToStripEnd(onChange: () => void): () => void {
   const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onChange);
   observer?.observe(document.body);
+  // A page may settle without changing any height. Attributes only: scrolling adds and removes
+  // pages all the time.
+  const settling = new MutationObserver(onChange);
+  settling.observe(document.body, { subtree: true, attributeFilter: ['data-settled'] });
   window.addEventListener('scroll', onChange, { passive: true });
   window.addEventListener('resize', onChange, { passive: true });
   return () => {
     observer?.disconnect();
+    settling.disconnect();
     window.removeEventListener('scroll', onChange);
     window.removeEventListener('resize', onChange);
   };
@@ -620,7 +629,15 @@ function ReadyReader({
   const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   useLayoutEffect(() => {
     onKeyDownRef.current = (event) => {
-      // Any key stops `Contínua` and still does what it does. Esc only stops it, in its own turn
+      const action = mapKey(event, { mode, direction });
+      // What opens a panel only pauses `Contínua`.
+      const opensPanel =
+        !event.defaultPrevented &&
+        (action === 'settings' ||
+          action === 'shortcuts' ||
+          (action === 'files' && hasChapters) ||
+          presses(event, PANEL_TOOL_SELECTOR));
+      // Any other key stops it and still does what it does. Esc only stops it, in its own turn
       // below; a repeating key is the one that started it.
       const stopped =
         autoKind === 'continuous' &&
@@ -629,11 +646,11 @@ function ReadyReader({
         !event.repeat &&
         event.key !== 'Escape' &&
         !MODIFIER_KEYS.has(event.key) &&
-        !pressesAutoReadButton(event);
+        !presses(event, '[data-auto-read]') &&
+        !opensPanel;
       if (stopped) autoReading.stop();
       // The bar, segmented controls and open modal dialogs consume their own keys.
       if (event.defaultPrevented) return;
-      const action = mapKey(event, { mode, direction });
       if (action === null) {
         if (activePanel !== 'none') guardPanelScrollKey(event);
         return;
@@ -742,10 +759,12 @@ function ReadyReader({
       onPointerDownCapture={(event) => {
         barKeyRef.current = false;
         stoppedByTapRef.current = false;
-        // Any tap stops `Contínua`; ▶ stops it by its click, and a panel only pauses.
+        // Any tap stops `Contínua`; ▶ stops it by its click, and what opens a panel, like a tap
+        // inside one, only pauses it.
         if (autoKind !== 'continuous' || !autoReading.running || activePanel !== 'none') return;
         const target = event.target as Element;
-        if (target.closest('[data-auto-read], [role="dialog"], dialog') !== null) return;
+        const spared = `[data-auto-read], [role="dialog"], dialog, ${PANEL_TOOL_SELECTOR}`;
+        if (target.closest(spared) !== null) return;
         autoReading.stop();
         stoppedByTapRef.current = target.closest('[data-reader-chrome]') === null;
       }}
@@ -890,6 +909,7 @@ function ReadyReader({
         workId={session.work.id}
         sections={['visual']}
         value={settingsValue}
+        stageWidth={viewportWidth - drawerWidth}
         zoom={zoomTool}
         onDraft={setDraft}
         onClose={closePanel}

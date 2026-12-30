@@ -115,6 +115,41 @@ describe('mapKey', () => {
     }
   });
 
+  it('leaves Space on a focused control to it in the paged modes, and turns on a link', () => {
+    const roles = ['button', 'radio', 'checkbox', 'switch'].map((role) => {
+      const element = document.createElement('div');
+      element.setAttribute('role', role);
+      return element;
+    });
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    const button = document.createElement('button');
+    const icon = button.appendChild(document.createElement('span'));
+    const summary = document.createElement('summary');
+    const link = document.createElement('a');
+    link.href = '#x';
+    const roleLink = document.createElement('div');
+    roleLink.setAttribute('role', 'link');
+
+    for (const mode of ['single', 'double'] as const) {
+      for (const direction of DIRECTIONS) {
+        const ctx: InputContext = { mode, direction };
+        for (const target of [button, icon, summary, checkbox, ...roles]) {
+          const name = `${target.tagName} ${target.getAttribute('role')} in ${mode}`;
+          expect(mapKey(keyEvent(' ', { target }), ctx), name).toBeNull();
+          expect(mapKey({ ...keyEvent(' ', { target }), shiftKey: true }, ctx), name).toBeNull();
+          expect(mapKey(keyEvent('PageDown', { target }), ctx), name).toBe('next');
+        }
+        // Space does not open a link, so it keeps turning the page.
+        for (const target of [link, roleLink]) {
+          expect(mapKey(keyEvent(' ', { target }), ctx), `${target.tagName} in ${mode}`).toBe(
+            'next',
+          );
+        }
+      }
+    }
+  });
+
   it('maps P and the zoom keys in every mode, also the ones other layouts give', () => {
     const expectations: Array<[string, ReaderAction]> = [
       ['p', 'autoRead'],

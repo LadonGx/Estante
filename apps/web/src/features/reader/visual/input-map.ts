@@ -20,9 +20,12 @@ const ZOOM_ACTIONS: Readonly<Record<string, ReaderAction>> = {
   '−': 'zoomOut',
 };
 
-/** What Space activates when it has the focus. */
-export const SPACE_CONTROL_SELECTOR =
-  'button, a[href], summary, input, [role="button"], [role="link"], [role="radio"], [role="checkbox"], [role="switch"]';
+/** What Space presses when it has the focus: not a link, which it does not open. */
+const SPACE_PRESSED_SELECTOR =
+  'button, summary, input, [role="button"], [role="radio"], [role="checkbox"], [role="switch"]';
+
+/** Where Space is left alone in the strip and in the panels, links included. */
+export const SPACE_CONTROL_SELECTOR = `${SPACE_PRESSED_SELECTOR}, a[href], [role="link"]`;
 
 function isTextEntryTarget(target: EventTarget | null): boolean {
   if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
@@ -61,15 +64,18 @@ export function mapKey(
   const action = LETTER_ACTIONS[event.key.toLowerCase()] ?? ZOOM_ACTIONS[event.key];
   if (action) return action;
 
+  const spaceControl = ctx.mode === 'longStrip' ? SPACE_CONTROL_SELECTOR : SPACE_PRESSED_SELECTOR;
+  if (
+    event.key === ' ' &&
+    event.target instanceof Element &&
+    event.target.closest(spaceControl) !== null
+  ) {
+    return null;
+  }
+
   if (ctx.mode === 'longStrip') {
     switch (event.key) {
       case ' ':
-        if (
-          event.target instanceof Element &&
-          event.target.closest(SPACE_CONTROL_SELECTOR) !== null
-        ) {
-          return null;
-        }
         return event.shiftKey ? 'scrollUp' : 'scrollDown';
       case 'PageDown':
       case 'ArrowDown':
