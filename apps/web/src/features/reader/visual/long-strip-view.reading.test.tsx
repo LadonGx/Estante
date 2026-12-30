@@ -74,6 +74,11 @@ function maxScroll(): number {
   return Math.max(0, documentHeight() - window.innerHeight);
 }
 
+/** The scroll with the bottom of the last page at the bottom of the window. */
+function pagesEnd(): number {
+  return maxScroll() - browser.endCard;
+}
+
 function store(y: number): void {
   const clamped = Math.min(Math.max(y, 0), maxScroll());
   const next = Math.floor(clamped * browser.ratio) / browser.ratio;
@@ -501,9 +506,10 @@ describe('reading made by the code', () => {
       const strip = await mount(PAGES);
       const frames = await autoScroll(strip, speed);
       expect(strip.pages).toEqual([1, 2, 3, 4]);
-      expect(window.scrollY).toBeGreaterThanOrEqual(maxScroll() - 1);
+      expect(window.scrollY).toBeGreaterThanOrEqual(pagesEnd() - 1);
+      expect(window.scrollY).toBeLessThanOrEqual(pagesEnd());
       // Nothing lost to rounding nor added twice: the whole way took the time of its length.
-      expect(frames / 60).toBeCloseTo(maxScroll() / speed, 0);
+      expect(frames / 60).toBeCloseTo(pagesEnd() / speed, 0);
       const userScroll = vi.fn();
       await strip.change({ onUserScroll: userScroll });
       expect(strip.pages).toEqual([1, 2, 3, 4]);
@@ -662,7 +668,7 @@ describe('reading made by the code', () => {
     expect(window.scrollY).toBe(y + 10);
   });
 
-  it('a late image that shortens the document marks nothing; the pixel that reaches the end does', async () => {
+  it('a late image that leaves the window in the end card marks nothing; the next tick does', async () => {
     browser.endCard = 100;
     // The last two pages are short, and estimated at 1260 px until they arrive.
     const naturals: Natural[] = [...repeat(4, [900, 1350]), [900, 100], [900, 100]];
@@ -679,14 +685,11 @@ describe('reading made by the code', () => {
     expect(window.scrollY).toBe(4870);
     expect(strip.onPageChange).not.toHaveBeenCalled();
 
-    creep(strip.handle.current!, 40);
-    expect(window.scrollY).toBe(4900);
+    // Already below the last page: nothing more to scroll, and it was read.
+    expect(tick(strip.handle.current!, 1)).toBe(false);
+    frame();
+    expect(window.scrollY).toBe(4870);
     expect(strip.pages.at(-1)).toBe(5);
-    let moving = true;
-    act(() => {
-      moving = strip.handle.current!.autoScrollBy(1);
-    });
-    expect(moving).toBe(false);
   });
 
   /** Reading just before two short pages arrive and bring the end of the strip up to the window. */
@@ -888,10 +891,27 @@ describe('arriving at the end before the last page', () => {
     frame();
   }
 
-  const WAYS: readonly (readonly [string, ViewProps, (strip: Strip) => void])[] = [
-    ['a scroll by hand', {}, () => userScrollTo(maxScroll())],
-    ['the automatic scroll', {}, (strip) => void push(strip, 5000)],
-    ['a step', { scrollStep: 1000 }, (strip) => act(() => strip.handle.current!.scrollStep(1))],
+  /** Where a way of reading ends: the page at the middle of the window there, and the scroll. */
+  const BY_HAND = { middle: 18, end: () => maxScroll() };
+  const AUTOMATIC = { middle: 17, end: () => pagesEnd() };
+
+  type Way = readonly [string, ViewProps, (strip: Strip) => void, typeof BY_HAND];
+
+  const WAYS: readonly Way[] = [
+    ['a scroll by hand', {}, () => userScrollTo(maxScroll()), BY_HAND],
+    ['the automatic scroll', {}, (strip) => void push(strip, 5000), AUTOMATIC],
+    [
+      'an automatic step',
+      { scrollStep: 1000 },
+      (strip) => act(() => strip.handle.current!.autoScrollStep()),
+      AUTOMATIC,
+    ],
+    [
+      'a step',
+      { scrollStep: 1000 },
+      (strip) => act(() => strip.handle.current!.scrollStep(1)),
+      BY_HAND,
+    ],
     [
       'a smooth step',
       { scrollStep: 1000, scrollStyle: 'smooth' },
@@ -901,17 +921,18 @@ describe('arriving at the end before the last page', () => {
         frame(200);
         frame();
       },
+      BY_HAND,
     ],
   ];
 
   it.each(WAYS)(
     '%s reports the middle page, then the last one once it arrives, once',
-    async (_, props, arrive) => {
+    async (_, props, arrive, ends) => {
       const strip = await beforeTheEnd([900, 1260], props);
       arrive(strip);
       frame();
-      expect(window.scrollY).toBe(maxScroll());
-      expect(strip.pages.at(-1)).toBe(18);
+      expect(window.scrollY).toBe(ends.end());
+      expect(strip.pages.at(-1)).toBe(ends.middle);
       expect(strip.pages).not.toContain(19);
 
       await lastArrives(strip);
@@ -947,7 +968,7 @@ describe('arriving at the end before the last page', () => {
     expect(push(strip, 1)).toBe(true);
     await lastArrives(strip);
     expect(push(strip, 1)).toBe(false);
-    expect(strip.pages).toEqual([18, 19]);
+    expect(strip.pages).toEqual([17, 19]);
   });
 
   it('a last page shorter than its placeholder is reported too: the window is still at the end', async () => {
@@ -1002,9 +1023,9 @@ describe('arriving at the end before the last page', () => {
       expect(maxScroll() - window.scrollY).toBeGreaterThan(2);
       expect(strip.pages).toEqual([18]);
 
-      while (maxScroll() - window.scrollY > 3) push(strip, 1);
+      userScrollTo(maxScroll() - 3);
       expect(strip.pages).toEqual([18]);
-      push(strip, 1);
+      userScrollTo(maxScroll());
       expect(strip.pages).toEqual([18, 19]);
     });
 
@@ -1127,7 +1148,7 @@ describe('an ordinary last page still loading', () => {
     frame();
   }
 
-  const WAYS: readonly (readonly [string, ViewProps, (strip: Strip) => void])[] = [
+  const WAYS: readonly (readonly [string, ViewProps, (strip: Strip) => void, () => number])[] = [
     [
       'the wheel',
       {},
@@ -1135,6 +1156,7 @@ describe('an ordinary last page still loading', () => {
         userScrollTo(ON_LAST);
         userScrollTo(maxScroll());
       },
+      maxScroll,
     ],
     [
       'the automatic scroll',
@@ -1144,6 +1166,7 @@ describe('an ordinary last page still loading', () => {
           act(() => expect(strip.handle.current!.autoScrollBy(pixels)).toBe(true));
         }
       },
+      pagesEnd,
     ],
     [
       'a key step',
@@ -1151,17 +1174,18 @@ describe('an ordinary last page still loading', () => {
       (strip) => {
         for (let step = 0; step < 4; step += 1) act(() => strip.handle.current!.scrollStep(1));
       },
+      maxScroll,
     ],
   ];
 
   describe.each([100, 400])('with an end card of %i px', (endCard) => {
     it.each(WAYS)(
       '%s reports the page before it, and it once it arrives',
-      async (_, props, read) => {
+      async (_, props, read, end) => {
         const strip = await reading(endCard, props);
         read(strip);
         frame();
-        expect(window.scrollY).toBe(maxScroll());
+        expect(window.scrollY).toBe(end());
         expect(strip.pages.at(-1)).toBe(8);
         expect(strip.pages).not.toContain(9);
 
@@ -1235,6 +1259,106 @@ describe('an ordinary last page still loading', () => {
     await strip.load();
     frame();
     expect(strip.pages).toEqual([]);
+  });
+});
+
+describe('the automatic scroll stops at the last page, above the end card', () => {
+  /** A last page too short to ever be under the middle of the window before the end card. */
+  const SHORT_LAST: Natural[] = [...repeat(3, [900, 1350]), [900, 100]];
+
+  type Strip = Awaited<ReturnType<typeof mount>>;
+
+  function tick(strip: Strip, pixels: number): boolean {
+    let moving = true;
+    act(() => {
+      moving = strip.handle.current!.autoScrollBy(pixels);
+    });
+    return moving;
+  }
+
+  async function open(props: ViewProps = {}) {
+    const strip = await mount(SHORT_LAST, props);
+    userScrollTo(2000);
+    await strip.load();
+    strip.pages.length = 0;
+    return strip;
+  }
+
+  it.each([
+    [
+      'continuous',
+      {},
+      (strip: Strip) => {
+        tick(strip, 5000);
+      },
+    ],
+    [
+      'an instant step',
+      { scrollStep: 100 },
+      (strip: Strip) => {
+        for (let step = 0; step < 4; step += 1) {
+          act(() => strip.handle.current!.autoScrollStep());
+        }
+      },
+    ],
+    [
+      'a smooth step',
+      { scrollStep: 100, scrollStyle: 'smooth' as const },
+      (strip: Strip) => {
+        for (let step = 0; step < 4; step += 1) {
+          act(() => strip.handle.current!.autoScrollStep());
+          frame(100);
+          frame(200);
+        }
+      },
+    ],
+  ])('%s: it never passes it, and reports a short last page', async (_, props, read) => {
+    const strip = await open(props);
+    read(strip);
+    await strip.load();
+    expect(tick(strip, 1)).toBe(false);
+    frame();
+    expect(window.scrollY).toBe(pagesEnd());
+    expect(strip.pages.at(-1)).toBe(3);
+    expect(strip.handle.current!.isAutoScrollDone()).toBe(true);
+  });
+
+  it('a key step still goes on into the end card, and the last page stays', async () => {
+    const strip = await open();
+    tick(strip, 5000);
+    await strip.load();
+    tick(strip, 1);
+    strip.pages.length = 0;
+
+    // Short of the end of the document, with the middle of the window on the page before.
+    userScrollTo(pagesEnd() + 50);
+    act(() => strip.handle.current!.scrollStep(1));
+    frame();
+    expect(window.scrollY).toBe(maxScroll());
+    expect(strip.pages).toEqual([]);
+  });
+
+  it('by hand down to the last page is not reported yet: ▶ still has it to report', async () => {
+    const strip = await open();
+    userScrollTo(pagesEnd());
+    await strip.load();
+    expect(strip.pages).not.toContain(3);
+    expect(strip.handle.current!.isAtAutoScrollEnd()).toBe(true);
+    expect(strip.handle.current!.isAutoScrollDone()).toBe(false);
+
+    expect(tick(strip, 1)).toBe(false);
+    expect(window.scrollY).toBe(pagesEnd());
+    expect(strip.pages.at(-1)).toBe(3);
+    expect(strip.handle.current!.isAutoScrollDone()).toBe(true);
+  });
+
+  it('pages that all fit leave nothing to scroll, with the end card below', async () => {
+    const strip = await mount(repeat(2, [900, 1350]), { stripWidth: 10 });
+    expect(maxScroll()).toBeGreaterThanOrEqual(0);
+    expect(tick(strip, 1)).toBe(false);
+    expect(window.scrollY).toBe(0);
+    expect(strip.pages).toEqual([]);
+    expect(strip.handle.current!.isAutoScrollDone()).toBe(true);
   });
 });
 

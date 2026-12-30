@@ -44,7 +44,7 @@ import { CropServiceContext, useCropService } from './crop-service';
 import { EndOfFileCard } from './end-of-file-card';
 import { DoublePageView } from './double-page-view';
 import { mapKey, SPACE_CONTROL_SELECTOR } from './input-map';
-import { BOTTOM_SCROLL_EPSILON_PX, isAtDocumentEnd } from './long-strip-metrics';
+import { BOTTOM_SCROLL_EPSILON_PX } from './long-strip-metrics';
 import { LongStripView } from './long-strip-view';
 import { pageFilter } from './page-filter';
 import { nextMode, shownMode } from './reader-options';
@@ -112,16 +112,12 @@ function documentHeight(): number {
   return Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
 }
 
-function isStripAtEnd(): boolean {
-  return isAtDocumentEnd(window.scrollY, window.innerHeight, documentHeight());
-}
-
-/** Nothing below to read: the strip does not scroll, or it is at its end with the last page there. */
-function hasNothingBelow(total: number): boolean {
+/** Nothing below to read: the strip does not scroll, or its last page is there and was reached. */
+function hasNothingBelow(total: number, strip: LongStripHandle | null): boolean {
   if (documentHeight() <= window.innerHeight + BOTTOM_SCROLL_EPSILON_PX) return true;
   // A page that failed is as far as the strip goes, too.
   const waiting = `[data-index="${total - 1}"][data-settled="false"]`;
-  return isStripAtEnd() && document.querySelector(waiting) === null;
+  return strip?.isAutoScrollDone() === true && document.querySelector(waiting) === null;
 }
 
 /** Tells when the end of the strip may have come or gone. */
@@ -477,7 +473,7 @@ function ReadyReader({
   const pagedDone = mode !== 'longStrip' && (pageIndex >= total - 1 || lastSpreadShown);
   const stripDone = useSyncExternalStore(
     subscribeToStripEnd,
-    () => mode === 'longStrip' && hasNothingBelow(total),
+    () => mode === 'longStrip' && hasNothingBelow(total, stripRef.current),
   );
   const autoReading = useAutoReading({
     mode,
@@ -490,7 +486,7 @@ function ReadyReader({
     // Never the end card nor the next file: it only goes as far as the last page.
     advance: () => {
       if (mode === 'longStrip') {
-        stripRef.current?.scrollStep(1);
+        stripRef.current?.autoScrollStep();
         return stripRef.current !== null;
       }
       if (mode === 'double') return doubleRef.current?.turn(1) ?? false;
@@ -498,7 +494,7 @@ function ReadyReader({
       goToPage(pageIndex + 1);
       return true;
     },
-    atEnd: isStripAtEnd,
+    atEnd: () => stripRef.current?.isAtAutoScrollEnd() ?? false,
     autoScrollBy: (pixels) => stripRef.current?.autoScrollBy(pixels) ?? false,
   });
   const autoReadDisabled = !autoReading.running && (pagedDone || stripDone);

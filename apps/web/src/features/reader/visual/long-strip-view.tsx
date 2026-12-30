@@ -232,8 +232,11 @@ export function LongStripView({
 
   const lastReportedPageRef = useRef<number>(clampPageIndex(initialPageIndex, total));
   const readyRef = useRef<boolean | null>(null);
-  /** Reading got to the last page, or to the end, before that page arrived: it is owed it. */
-  const arrivedRef = useRef(false);
+  /**
+   * Reading got to the last page, or to the end, before that page arrived: it is owed it. Says which
+   * end it was going to: the automatic scroll stops at the `strip`'s, above the end card.
+   */
+  const arrivedRef = useRef<'document' | 'strip' | null>(null);
   /** Evaluates the scroll still waiting for its frame, if there is one. */
   const flushScrollRef = useRef<(measure: boolean) => void>(() => undefined);
   const onPageChangeRef = useRef(onPageChange);
@@ -297,15 +300,29 @@ export function LongStripView({
     onReadyChangeRef.current?.(ready);
   }, [pageAtWindow]);
 
+  /** Where the last page ends, in the document: the end card comes after it. */
+  const getStripBottom = useCallback(
+    (): number =>
+      Math.min(getDocumentHeight(), scrollMarginRef.current + layoutRef.current.totalHeight),
+    [],
+  );
+
   /**
-   * Reading brought the window to `scrollY`, `movement` px down (negative: up).
+   * Reading brought the window to `scrollY`, `movement` px down (negative: up). `documentHeight` is
+   * where that reading ends: the automatic scroll gives the bottom of the last page (`toStripEnd`).
    *
    * The last page marks the file as read, so reading does not report it before it arrived (loaded
    * or failed): the page before it is reported, and `handleSettled` owes it. One already reported
    * stays. Once it arrived, the end of the document stands for it only for a movement down.
    */
   const report = useCallback(
-    (scrollY: number, height: number, documentHeight: number, movement: number): void => {
+    (
+      scrollY: number,
+      height: number,
+      documentHeight: number,
+      movement: number,
+      toStripEnd = false,
+    ): void => {
       if (total <= 0) return;
       const last = total - 1;
       const { offsets, heights } = layoutRef.current;
@@ -326,28 +343,35 @@ export function LongStripView({
       const atEnd = isAtDocumentEnd(scrollY, height, documentHeight);
       // Owed to a reading that moved onto the last page or down to the end, for as long as it
       // stays on either.
-      if (!held || (index !== last && (!atEnd || movement < 0))) arrivedRef.current = false;
+      if (!held || (index !== last && (!atEnd || movement < 0))) arrivedRef.current = null;
       else if ((index === last && movement !== 0) || (atEnd && movement > 0)) {
-        arrivedRef.current = true;
+        arrivedRef.current = toStripEnd ? 'strip' : 'document';
       }
       if (held && page === last) page = last - 1;
+      // The automatic scroll rests with the end card still below: going on into it, a short last
+      // page may never reach the middle of the window, and stays the page.
+      if (alreadyLast && movement > 0 && scrollY + height >= getStripBottom()) page = last;
 
       if (page >= 0 && page !== lastReportedPageRef.current) {
         lastReportedPageRef.current = page;
         onPageChangeRef.current(page);
       }
     },
-    [pageAtWindow, total],
+    [getStripBottom, pageAtWindow, total],
   );
 
-  /** Whether the window is where the last page is: its middle on it, or at the end. */
-  const isOnLastPage = useCallback((): boolean => {
-    const height = getViewportHeight();
-    return (
-      pageAtWindow(window.scrollY, height / 2) === total - 1 ||
-      isAtDocumentEnd(window.scrollY, height, getDocumentHeight())
-    );
-  }, [pageAtWindow, total]);
+  /** Whether the window is where the last page is: its middle on it, or at the end it goes to. */
+  const isOnLastPage = useCallback(
+    (end: 'document' | 'strip'): boolean => {
+      const height = getViewportHeight();
+      const bottom = end === 'strip' ? getStripBottom() : getDocumentHeight();
+      return (
+        pageAtWindow(window.scrollY, height / 2) === total - 1 ||
+        isAtDocumentEnd(window.scrollY, height, bottom)
+      );
+    },
+    [getStripBottom, pageAtWindow, total],
+  );
 
   /** Makes the anchor the point at the middle of the window, `scrollY` being where the page is. */
   const captureAnchor = useCallback((scrollY: number, height: number): void => {
@@ -533,7 +557,9 @@ export function LongStripView({
       if (live) applyCodePosition();
       // A new option or window took the reading away from the last page. A size that arrives says
       // nothing yet, with the last one still to come: `handleSettled` decides with its real height.
-      if (cause === 'layout' && arrivedRef.current && !isOnLastPage()) arrivedRef.current = false;
+      if (cause === 'layout' && arrivedRef.current && !isOnLastPage(arrivedRef.current)) {
+        arrivedRef.current = null;
+      }
       setLayout(next);
       updateReady();
       return sizesChanged;
@@ -583,13 +609,16 @@ export function LongStripView({
       updateReady();
 
       // The last page reached a reading that was waiting for it. Its size is already applied.
-      if (!settled || pageIndex !== total - 1 || !arrivedRef.current) return;
-      arrivedRef.current = false;
-      if (isOnLastPage()) {
-        report(window.scrollY, getViewportHeight(), getDocumentHeight(), 1);
+      const end = arrivedRef.current;
+      if (!settled || pageIndex !== total - 1 || end === null) return;
+      arrivedRef.current = null;
+      if (isOnLastPage(end)) {
+        const toStripEnd = end === 'strip';
+        const bottom = toStripEnd ? getStripBottom() : getDocumentHeight();
+        report(window.scrollY, getViewportHeight(), bottom, 1, toStripEnd);
       }
     },
-    [isOnLastPage, report, total, updateReady],
+    [getStripBottom, isOnLastPage, report, total, updateReady],
   );
 
   const measureLayout = useCallback(
@@ -632,7 +661,7 @@ export function LongStripView({
     sideRef.current = null;
     gestureRef.current = null;
     readingRef.current = null;
-    arrivedRef.current = false;
+    arrivedRef.current = null;
   }, [source]);
 
   useLayoutEffect(() => {
@@ -708,14 +737,18 @@ export function LongStripView({
    * A scroll made by our code that is reading (step, automatic scroll, drag): it releases the pinned
    * page and the held anchor, and reports from the position it produced, also below the 2 px that
    * mean "still where the code left it". What it answers is the contract of `autoScrollBy`.
+   * `automatic`: it ends with the last page, never going down into the end card.
    */
   const readingScrollBy = useCallback(
-    (pixels: number): boolean => {
+    (pixels: number, automatic = false): boolean => {
       if (total <= 0 || !didInitialScrollRef.current) return false;
       // A frame of the automatic scroll with no whole pixel yet: it says nothing about the end.
       if (pixels === 0) return true;
       const height = getViewportHeight();
-      const end = Math.max(0, getDocumentHeight() - height);
+      // Only going down: a way up from the end card must not jump to the last page first.
+      const toStripEnd = automatic && pixels > 0;
+      const readingBottom = (): number => (toStripEnd ? getStripBottom() : getDocumentHeight());
+      const end = Math.max(0, readingBottom() - height);
       const before = window.scrollY;
       const own = readingRef.current;
       const from = own !== null && Math.abs(before - own.seen) <= 0.5 ? own.wanted : before;
@@ -727,7 +760,7 @@ export function LongStripView({
         // A page still behind its placeholder has not been seen: reading is owed it, and the
         // caller asks again. The pinned page stays, which keeps the window at the end.
         if (!settledRef.current.has(total - 1)) {
-          report(before, height, getDocumentHeight(), pixels);
+          report(before, height, readingBottom(), pixels, toStripEnd);
           return true;
         }
         releaseHold();
@@ -735,7 +768,7 @@ export function LongStripView({
         prevScrollYRef.current = before;
         prevDocHeightRef.current = getDocumentHeight();
         captureAnchor(before, height);
-        report(before, height, getDocumentHeight(), pixels);
+        report(before, height, readingBottom(), pixels, toStripEnd);
         return false;
       }
 
@@ -750,22 +783,22 @@ export function LongStripView({
         pointerOriginRef.current = { ...origin, scrollY: origin.scrollY + scrollY - before };
       }
       captureAnchor(scrollY, height);
-      report(scrollY, height, getDocumentHeight(), pixels);
+      report(scrollY, height, readingBottom(), pixels, toStripEnd);
       updateReady();
       return true;
     },
-    [captureAnchor, codeScrollTo, releaseHold, report, total, updateReady],
+    [captureAnchor, codeScrollTo, getStripBottom, releaseHold, report, total, updateReady],
   );
 
   const stepScroll = useCallback(
-    (direction: 1 | -1, held = false): void => {
+    (direction: 1 | -1, held = false, automatic = false): void => {
       const { scrollStep: percent, scrollStyle: style } = stepOptionsRef.current;
       const running = stepRef.current;
       const pending = running ? running.total - running.moved : 0;
       cancelStep();
       const distance = pending + direction * Math.round((getViewportHeight() * percent) / 100);
       if (held || style === 'instant') {
-        readingScrollBy(distance);
+        readingScrollBy(distance, automatic);
         return;
       }
 
@@ -781,7 +814,7 @@ export function LongStripView({
         const reached = animation.total * (1 - (1 - progress) ** 2);
         const delta = reached - animation.moved;
         animation.moved = reached;
-        const moving = delta === 0 || readingScrollBy(delta);
+        const moving = delta === 0 || readingScrollBy(delta, automatic);
         if (!moving || progress >= 1) {
           stepRef.current = null;
           return;
@@ -806,7 +839,7 @@ export function LongStripView({
       anchorRef.current = null;
       gestureRef.current = null;
       readingRef.current = null;
-      arrivedRef.current = false;
+      arrivedRef.current = null;
 
       if (clamped !== lastReportedPageRef.current) {
         lastReportedPageRef.current = clamped;
@@ -819,10 +852,27 @@ export function LongStripView({
     [cancelStep, placeAt, total, updateReady],
   );
 
+  const isAtAutoScrollEnd = useCallback(
+    (): boolean =>
+      window.scrollY + getViewportHeight() >= getStripBottom() - BOTTOM_SCROLL_EPSILON_PX,
+    [getStripBottom],
+  );
+
   useImperativeHandle(
     ref,
-    () => ({ scrollToPage, scrollStep: stepScroll, autoScrollBy: readingScrollBy }),
-    [scrollToPage, stepScroll, readingScrollBy],
+    () => ({
+      scrollToPage,
+      scrollStep: stepScroll,
+      autoScrollStep: () => stepScroll(1, false, true),
+      autoScrollBy: (pixels) => readingScrollBy(pixels, true),
+      isAtAutoScrollEnd,
+      // Pages that all fit leave nothing to read, reported or not.
+      isAutoScrollDone: () =>
+        isAtAutoScrollEnd() &&
+        (getStripBottom() <= getViewportHeight() + BOTTOM_SCROLL_EPSILON_PX ||
+          lastReportedPageRef.current === total - 1),
+    }),
+    [scrollToPage, stepScroll, readingScrollBy, isAtAutoScrollEnd, getStripBottom, total],
   );
 
   /** Ctrl + wheel and the pinch: the point under the pointer or the fingers is the one that stays. */
