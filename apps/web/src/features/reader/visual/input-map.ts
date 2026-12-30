@@ -7,8 +7,22 @@ const LETTER_ACTIONS: Readonly<Record<string, ReaderAction>> = {
   c: 'files',
   s: 'settings',
   f: 'fullscreen',
+  p: 'autoRead',
   '?': 'shortcuts',
 };
+
+/** `=` counts as `+`, and `_` and the minus sign as `-`, because of keyboard layouts. */
+const ZOOM_ACTIONS: Readonly<Record<string, ReaderAction>> = {
+  '+': 'zoomIn',
+  '=': 'zoomIn',
+  '-': 'zoomOut',
+  _: 'zoomOut',
+  '−': 'zoomOut',
+};
+
+/** What Space activates when it has the focus. */
+export const SPACE_CONTROL_SELECTOR =
+  'button, a[href], summary, input, [role="button"], [role="link"], [role="radio"], [role="checkbox"], [role="switch"]';
 
 function isTextEntryTarget(target: EventTarget | null): boolean {
   if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
@@ -35,20 +49,41 @@ function mapHorizontalKey(key: string, direction: InputContext['direction']): Re
 
 /** Maps a keydown event to a reader action; `null` leaves the key to the browser. */
 export function mapKey(
-  event: Pick<KeyboardEvent, 'key' | 'target' | 'ctrlKey' | 'metaKey' | 'altKey'>,
+  event: Pick<KeyboardEvent, 'key' | 'target' | 'ctrlKey' | 'metaKey' | 'altKey'> & {
+    shiftKey?: boolean;
+  },
   ctx: InputContext,
 ): ReaderAction {
   if (event.key === 'Escape') return 'escape';
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
   if (isTextEntryTarget(event.target)) return null;
 
-  const letterAction = LETTER_ACTIONS[event.key.toLowerCase()];
-  if (letterAction) return letterAction;
+  const action = LETTER_ACTIONS[event.key.toLowerCase()] ?? ZOOM_ACTIONS[event.key];
+  if (action) return action;
 
   if (ctx.mode === 'longStrip') {
-    if (event.key === 'Home') return 'first';
-    if (event.key === 'End') return 'last';
-    return null;
+    switch (event.key) {
+      case ' ':
+        if (
+          event.target instanceof Element &&
+          event.target.closest(SPACE_CONTROL_SELECTOR) !== null
+        ) {
+          return null;
+        }
+        return event.shiftKey ? 'scrollUp' : 'scrollDown';
+      case 'PageDown':
+      case 'ArrowDown':
+        return 'scrollDown';
+      case 'PageUp':
+      case 'ArrowUp':
+        return 'scrollUp';
+      case 'Home':
+        return 'first';
+      case 'End':
+        return 'last';
+      default:
+        return null;
+    }
   }
 
   switch (event.key) {

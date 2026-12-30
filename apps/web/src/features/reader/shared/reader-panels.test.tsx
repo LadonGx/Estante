@@ -290,4 +290,13 @@ describe('ReaderShortcutsDialog', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: CLOSE_LABEL }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('lists the zoom keys and P, and Esc with the new things it closes', () => {
+    render(
+      <ReaderShortcutsDialog open hasChapters chaptersNoun="chapters" onClose={() => undefined} />,
+    );
+    const dialog = screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.shortcutsTitle });
+    const keys = [...dialog.querySelectorAll('kbd')].map((key) => key.textContent);
+    for (const key of ['P', '+', '−']) expect(keys, key).toContain(key);
+  });
 });

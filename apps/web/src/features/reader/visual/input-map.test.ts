@@ -61,17 +61,14 @@ describe('mapKey', () => {
     }
   });
 
-  it('leaves the long strip keys to the native scroll', () => {
-    const nativeKeys = [
-      'ArrowUp',
-      'ArrowDown',
-      'PageUp',
-      'PageDown',
-      ' ',
-      'ArrowLeft',
-      'ArrowRight',
-    ];
+  it('scrolls the long strip by steps and leaves the side arrows to the native scroll', () => {
+    const nativeKeys = ['ArrowLeft', 'ArrowRight'];
     const expectations: Array<[string, ReaderAction]> = [
+      [' ', 'scrollDown'],
+      ['PageDown', 'scrollDown'],
+      ['ArrowDown', 'scrollDown'],
+      ['PageUp', 'scrollUp'],
+      ['ArrowUp', 'scrollUp'],
       ['Home', 'first'],
       ['End', 'last'],
       ['x', 'toggleHud'],
@@ -90,6 +87,55 @@ describe('mapKey', () => {
       }
       for (const [key, expected] of expectations) {
         expect(mapKey(keyEvent(key), ctx), `${key} in long strip ${direction}`).toBe(expected);
+      }
+    }
+  });
+
+  it('goes up with Shift + Space in the strip, and leaves the paged Space as it was', () => {
+    for (const direction of DIRECTIONS) {
+      const shifted = keyEvent(' ');
+      expect(mapKey({ ...shifted, shiftKey: true }, { mode: 'longStrip', direction })).toBe(
+        'scrollUp',
+      );
+      for (const mode of ['single', 'double'] as const) {
+        expect(mapKey({ ...shifted, shiftKey: true }, { mode, direction }), mode).toBe('next');
+      }
+    }
+  });
+
+  it('leaves Space on a focused button, link or field to it in the strip', () => {
+    const ctx: InputContext = { mode: 'longStrip', direction: 'ltr' };
+    const link = document.createElement('a');
+    link.href = '#x';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    for (const target of [document.createElement('button'), link, checkbox]) {
+      expect(mapKey(keyEvent(' ', { target }), ctx), target.tagName).toBeNull();
+      expect(mapKey(keyEvent('PageDown', { target }), ctx), target.tagName).toBe('scrollDown');
+    }
+  });
+
+  it('maps P and the zoom keys in every mode, also the ones other layouts give', () => {
+    const expectations: Array<[string, ReaderAction]> = [
+      ['p', 'autoRead'],
+      ['P', 'autoRead'],
+      ['+', 'zoomIn'],
+      ['=', 'zoomIn'],
+      ['-', 'zoomOut'],
+      ['_', 'zoomOut'],
+      ['−', 'zoomOut'],
+    ];
+    for (const mode of ['single', 'double', 'longStrip'] as const) {
+      for (const [key, expected] of expectations) {
+        const ctx: InputContext = { mode, direction: 'ltr' };
+        // `+` and `_` need Shift on many layouts.
+        for (const shiftKey of [false, true]) {
+          expect(mapKey({ ...keyEvent(key), shiftKey }, ctx), `${key} in ${mode}`).toBe(expected);
+        }
+        for (const modifier of ['ctrlKey', 'metaKey', 'altKey'] as const) {
+          expect(mapKey(keyEvent(key, { [modifier]: true }), ctx), `${modifier} ${key}`).toBeNull();
+        }
+        expect(mapKey(fieldEvent(key, 'input'), ctx), `${key} in a field`).toBeNull();
       }
     }
   });

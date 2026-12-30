@@ -19,6 +19,12 @@ export type ReaderAction =
   | 'fullscreen'
   | 'shortcuts'
   | 'escape'
+  | 'autoRead'
+  | 'zoomIn'
+  | 'zoomOut'
+  /** Long strip only: one `Passo de rolagem`. */
+  | 'scrollDown'
+  | 'scrollUp'
   | null;
 
 export interface InputContext {

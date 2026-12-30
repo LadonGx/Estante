@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { CSSProperties, MouseEvent, PointerEvent, ReactElement } from 'react';
 import { Link } from 'react-router';
 import type { ProgressBarPosition } from '@estante/shared';
@@ -6,11 +7,14 @@ import { READER_CONTROLS_LABELS } from '../../../constants/labels';
 import {
   IconChevronLeft,
   IconChevronRight,
+  IconDoublePage,
   IconFullscreenEnter,
   IconFullscreenExit,
   IconKeyboard,
   IconList,
   IconLongStrip,
+  IconPause,
+  IconPlay,
   IconSinglePage,
   IconSliders,
 } from './reader-icons';
@@ -31,6 +35,15 @@ export interface ReaderModeTool {
   onCycle: () => void;
 }
 
+export interface ReaderAutoReadTool {
+  running: boolean;
+  /** Nothing left to read. */
+  disabled: boolean;
+  /** To the next turn or step; `null` while stopped or scrolling continuously. */
+  seconds: number | null;
+  onToggle: () => void;
+}
+
 export interface ReaderToolRailProps {
   layout: ReaderLayout;
   railSide: 'left' | 'right';
@@ -40,6 +53,7 @@ export interface ReaderToolRailProps {
   previousFileHref: string | null;
   nextFileHref: string | null;
   mode?: ReaderModeTool;
+  autoRead?: ReaderAutoReadTool;
   activePanel: ReaderControlsPanel;
   onTogglePanel: (panel: Exclude<ReaderControlsPanel, 'none'>) => void;
   isFullscreen: boolean;
@@ -59,6 +73,57 @@ function stopEvent(event: MouseEvent | PointerEvent): void {
   event.stopPropagation();
 }
 
+/** ▶ and ⏸, with the seconds of the countdown under the pause. Only the rail has a tooltip. */
+function AutoReadButton({
+  tool,
+  tooltip,
+}: {
+  tool: ReaderAutoReadTool;
+  tooltip: boolean;
+}): ReactElement {
+  const { running, disabled, seconds, onToggle } = tool;
+  const countdownId = useId();
+  const label = running
+    ? READER_CONTROLS_LABELS.autoReadStop
+    : READER_CONTROLS_LABELS.autoReadStart;
+  return (
+    <button
+      type="button"
+      className={[
+        styles.item,
+        running ? styles.itemActive : undefined,
+        seconds !== null ? styles.counting : undefined,
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      aria-label={label}
+      aria-pressed={running}
+      // Read with the button, never announced on its own.
+      aria-describedby={seconds !== null ? countdownId : undefined}
+      disabled={disabled}
+      data-auto-read=""
+      onClick={onToggle}
+    >
+      {running ? <IconPause size={seconds === null ? 20 : 16} /> : <IconPlay size={20} />}
+      {seconds !== null ? (
+        <>
+          <span className={styles.seconds} aria-hidden="true">
+            {seconds}
+          </span>
+          <span id={countdownId} className="visually-hidden">
+            {READER_CONTROLS_LABELS.autoReadCountdown(seconds)}
+          </span>
+        </>
+      ) : null}
+      {tooltip ? (
+        <span className={styles.tooltip} aria-hidden="true">
+          {label} (P)
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
 export function ReaderToolRail({
   layout,
   railSide,
@@ -68,6 +133,7 @@ export function ReaderToolRail({
   previousFileHref,
   nextFileHref,
   mode,
+  autoRead,
   activePanel,
   onTogglePanel,
   isFullscreen,
@@ -124,6 +190,8 @@ export function ReaderToolRail({
               <IconList size={20} />
             </button>
           ) : null}
+
+          {autoRead ? <AutoReadButton tool={autoRead} tooltip={false} /> : null}
 
           <button
             type="button"
@@ -208,12 +276,20 @@ export function ReaderToolRail({
             aria-label={modeAccessibleName}
             onClick={mode.onCycle}
           >
-            {mode.current === 'single' ? <IconSinglePage size={20} /> : <IconLongStrip size={20} />}
+            {mode.current === 'single' ? (
+              <IconSinglePage size={20} />
+            ) : mode.current === 'double' ? (
+              <IconDoublePage size={20} />
+            ) : (
+              <IconLongStrip size={20} />
+            )}
             <span className={styles.tooltip} aria-hidden="true">
               {modeAccessibleName}
             </span>
           </button>
         ) : null}
+
+        {autoRead ? <AutoReadButton tool={autoRead} tooltip /> : null}
 
         {isPhoneLandscape ? (
           <button

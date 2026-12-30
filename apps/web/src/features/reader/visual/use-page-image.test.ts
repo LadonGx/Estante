@@ -1,5 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CropServiceContext, type CropService } from './crop-service';
 import type { PageSource } from './types';
 import { createAbortError } from './use-cbz-document';
 import { usePageImage } from './use-page-image';
@@ -224,5 +226,126 @@ describe('usePageImage', () => {
     rerender({ source, pageIndex: 5, enabled: true });
 
     expect(result.current).toEqual({ url: null, failed: false, crop: null });
+  });
+});
+
+describe('usePageImage with `Cortar bordas`', () => {
+  const CROP = { left: 0.1, top: 0.05, right: 0.1, bottom: 0.05 };
+
+  /** A service that answers by hand. */
+  function makeService() {
+    const answers = new Map<number, typeof CROP | null>();
+    const waiting = new Map<number, () => void>();
+    const service: CropService = {
+      peek: (pageIndex) => answers.get(pageIndex),
+      request: vi.fn((pageIndex: number, _blob: Blob, onDone: () => void) => {
+        if (!answers.has(pageIndex)) waiting.set(pageIndex, onDone);
+        return () => void waiting.delete(pageIndex);
+      }),
+      stop: vi.fn(),
+    };
+    return {
+      service,
+      waiting,
+      answer(pageIndex: number, crop: typeof CROP | null): void {
+        answers.set(pageIndex, crop);
+        waiting.get(pageIndex)?.();
+      },
+    };
+  }
+
+  function renderCropped(service: CropService, initial: Props & { cropBorders: boolean }) {
+    return renderHook(
+      (props: Props & { cropBorders: boolean }) =>
+        usePageImage(props.source, props.pageIndex, props.enabled, 0, props.cropBorders),
+      {
+        initialProps: initial,
+        wrapper: ({ children }) => createElement(CropServiceContext, { value: service }, children),
+      },
+    );
+  }
+
+  it('shows the page first and adds the crop later, with one extraction and one URL', async () => {
+    const { source, calls } = makeSource();
+    const fake = makeService();
+    const { result } = renderCropped(fake.service, {
+      source,
+      pageIndex: 3,
+      enabled: true,
+      cropBorders: true,
+    });
+    const blob = new Blob(['page']);
+    await act(async () => calls[0]!.resolve(blob));
+
+    expect(result.current).toEqual({ url: 'blob:page-1', failed: false, crop: null });
+    expect(fake.service.request).toHaveBeenCalledWith(3, blob, expect.any(Function));
+
+    act(() => fake.answer(3, CROP));
+    expect(result.current).toEqual({ url: 'blob:page-1', failed: false, crop: CROP });
+    expect(calls).toHaveLength(1);
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it('never changes the URL when the option is turned on or off', async () => {
+    const { source, calls } = makeSource();
+    const fake = makeService();
+    const props = { source, pageIndex: 0, enabled: true, cropBorders: false };
+    const { result, rerender } = renderCropped(fake.service, props);
+    await act(async () => calls[0]!.resolve(new Blob(['page'])));
+    expect(fake.service.request).not.toHaveBeenCalled();
+
+    rerender({ ...props, cropBorders: true });
+    act(() => fake.answer(0, CROP));
+    expect(result.current).toEqual({ url: 'blob:page-1', failed: false, crop: CROP });
+
+    rerender(props);
+    expect(result.current).toEqual({ url: 'blob:page-1', failed: false, crop: null });
+    rerender({ ...props, cropBorders: true });
+    expect(result.current.crop).toEqual(CROP);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1);
+  });
+
+  it('comes out cropped from its first frame when the page was cropped once', async () => {
+    const { source, calls } = makeSource();
+    const fake = makeService();
+    fake.answer(2, CROP);
+    const seen: Array<{ url: string | null; crop: unknown }> = [];
+    renderHook(
+      () => {
+        const image = usePageImage(source, 2, true, 0, true);
+        seen.push({ url: image.url, crop: image.crop });
+        return image;
+      },
+      {
+        wrapper: ({ children }) =>
+          createElement(CropServiceContext, { value: fake.service }, children),
+      },
+    );
+    await act(async () => calls[0]!.resolve(new Blob(['page'])));
+
+    for (const frame of seen.filter((image) => image.url !== null)) {
+      expect(frame.crop).toEqual(CROP);
+    }
+    expect(seen.at(-1)!.url).toBe('blob:page-1');
+  });
+
+  it('takes the page out of the queue when it leaves the window', async () => {
+    const { source, calls } = makeSource();
+    const fake = makeService();
+    const props = { source, pageIndex: 4, enabled: true, cropBorders: true };
+    const { rerender } = renderCropped(fake.service, props);
+    await act(async () => calls[0]!.resolve(new Blob(['page'])));
+    expect(fake.waiting.has(4)).toBe(true);
+
+    rerender({ ...props, enabled: false });
+    expect(fake.waiting.has(4)).toBe(false);
+  });
+
+  it('gives no crop outside a reader', async () => {
+    const { source, calls } = makeSource();
+    const { result } = renderHook(() => usePageImage(source, 0, true, 0, true));
+    await act(async () => calls[0]!.resolve(new Blob(['page'])));
+    expect(result.current).toEqual({ url: 'blob:page-1', failed: false, crop: null });
   });
 });
