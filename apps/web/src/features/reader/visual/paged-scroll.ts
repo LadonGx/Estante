@@ -62,7 +62,8 @@ function imageAt(stage: HTMLElement, clientX: number): HTMLImageElement | null {
   const images = shownImages(stage);
   if (images.length < 2) return images[0] ?? null;
   const under = images.find((image) => {
-    const rect = image.getBoundingClientRect();
+    // The box, which clips: with cropped borders the image reaches past it, over the neighbor.
+    const rect = (image.parentElement ?? image).getBoundingClientRect();
     return clientX >= rect.left && clientX <= rect.right;
   });
   return under ?? images[0] ?? null;
