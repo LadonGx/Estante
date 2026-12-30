@@ -351,9 +351,7 @@ export const TECH_LABELS = {
 } as const;
 
 export const READER_SETTINGS_LABELS = {
-  savedForThisWork: 'Salvo apenas para esta obra.',
   text: 'Texto',
-  theme: 'Tema',
   themePaper: 'Papel',
   themeSepia: 'Sépia',
   themeDark: 'Escuro',
@@ -361,11 +359,7 @@ export const READER_SETTINGS_LABELS = {
   font: 'Fonte',
   fontSerif: 'Serifada',
   fontSans: 'Sem serifa',
-  fontSize: 'Tamanho da fonte',
-  fontSizeDecrease: 'Diminuir tamanho da fonte',
-  fontSizeIncrease: 'Aumentar tamanho da fonte',
   columnWidth: 'Largura da coluna',
-  columnWidthValue: (ch: number): string => `${ch} ch`,
   pageTheme: 'Tema da página',
   letterSize: 'Tamanho da letra',
   letterSizeValue: (n: number): string => `${n}%`,
@@ -381,19 +375,9 @@ export const READER_LABELS = {
   nextUp: (label: string): string => `Próximo: ${label}`,
   readNext: 'Ler próximo',
   finishedWork: 'Você terminou esta obra',
-  previousFile: 'Arquivo anterior',
-  nextFile: 'Próximo arquivo',
-  filePosition: (position: number, count: number): string => `${position}/${count}`,
-  tools: 'Ferramentas do leitor',
-  back: 'Voltar',
   files: 'Arquivos',
   fullscreen: 'Tela cheia',
-  exitFullscreen: 'Sair da tela cheia',
   settings: 'Configurações',
-  shortcuts: 'Atalhos',
-  close: 'Fechar',
-  done: 'Concluir',
-  currentFile: 'Arquivo atual',
 } as const;
 
 export const PROGRESS_BAR_LABELS = {
@@ -614,11 +598,6 @@ export const READER_OPTIONS_LABELS = {
 export const EPUB_LABELS = {
   toc: 'Sumário',
   appearance: 'Aparência',
-  appearanceIcon: 'Aa',
-  emptyToc: 'Este livro não possui sumário.',
-  progress: 'Progresso no livro',
-  progressChip: (chapter: string | null, percent: number): string =>
-    chapter ? `${chapter} · ${percent}%` : `${percent}%`,
   externalLinkTitle: 'Abrir link externo?',
   openLink: 'Abrir',
   cancel: 'Cancelar',
@@ -626,54 +605,20 @@ export const EPUB_LABELS = {
   book: 'Conteúdo do livro',
 } as const;
 
-/** Shortcut cheat sheet of the EPUB reader (feature 08). */
-export const EPUB_SHORTCUTS: ReadonlyArray<{ keys: string; description: string }> = [
-  { keys: '← / →', description: 'Página anterior / próxima (segue a direção do livro)' },
-  { keys: 'Espaço', description: 'Próxima página' },
-  { keys: 'Home / End', description: 'Início / fim do livro' },
-  { keys: 'X', description: 'Mostrar ou ocultar os controles' },
-  { keys: 'T', description: 'Sumário' },
-  { keys: 'C', description: 'Arquivos' },
-  { keys: 'S', description: 'Aparência' },
-  { keys: 'F', description: 'Tela cheia' },
-  { keys: '?', description: 'Atalhos' },
-  { keys: 'Esc', description: 'Fechar o painel aberto ou voltar para a obra' },
-];
-
 /** Texts of the PDF reader (feature 09). */
 export const PDF_LABELS = {
   document: 'Páginas do PDF',
-  pageControls: 'Página e zoom',
   pageIndicator: (page: number, total: number): string =>
     `Página ${page} de ${total}. Editar página`,
   pageInput: 'Ir para a página',
   pageOf: (total: number): string => `/ ${total}`,
   zoomIn: 'Aumentar zoom',
   zoomOut: 'Diminuir zoom',
-  fitWidth: 'Ajustar',
-  fitWidthFull: 'Ajustar à largura',
-  zoomPercent: (percent: number): string => `${percent} %`,
-  zoomReset: (percent: number): string => `Zoom em ${percent} %. Voltar para Ajustar à largura`,
   outlineUnavailable: 'Destino indisponível',
   zoomGroup: 'Zoom',
   zoomValue: (percent: number): string => `${percent}%`,
   zoomValueFull: (percent: number): string => `Zoom em ${percent}%. Voltar para Ajustar à largura`,
 } as const;
-
-/** Shortcut cheat sheet of the PDF reader (feature 09). */
-export const PDF_SHORTCUTS: ReadonlyArray<{ keys: string; description: string }> = [
-  { keys: 'PageUp / PageDown', description: 'Página anterior / próxima' },
-  { keys: 'Home / End', description: 'Primeira / última página' },
-  { keys: '↑ / ↓ / Espaço', description: 'Rolar o documento' },
-  { keys: '+ / −', description: 'Aumentar / diminuir o zoom' },
-  { keys: '0', description: 'Ajustar à largura' },
-  { keys: 'X', description: 'Mostrar ou ocultar os controles' },
-  { keys: 'T', description: 'Sumário' },
-  { keys: 'C', description: 'Arquivos' },
-  { keys: 'F', description: 'Tela cheia' },
-  { keys: '?', description: 'Atalhos' },
-  { keys: 'Esc', description: 'Fechar o painel aberto ou voltar para a obra' },
-];
 
 /** Texts of the History page (feature 10). */
 export const HISTORY_LABELS = {
