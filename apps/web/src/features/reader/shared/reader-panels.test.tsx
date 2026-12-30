@@ -7,7 +7,9 @@ import { DEFAULT_READER_SETTINGS, newId, type Progress, type WorkFile } from '@e
 import { readerPath } from '../../../app/routes';
 import {
   CLOSE_LABEL,
+  EPUB_READER_SHORTCUTS,
   FILE_LIST_LABELS,
+  PDF_READER_SHORTCUTS,
   READER_CONTROLS_LABELS,
   READER_CONTROLS_SHORTCUTS,
   READER_OPTIONS_LABELS,
@@ -257,11 +259,9 @@ describe('ReaderSettingsPanel', () => {
 });
 
 describe('ReaderShortcutsDialog', () => {
-  it('renders all active shortcuts in a Dialog, adapts Volumes, and omits chapters for one file', () => {
+  it('renders the shortcuts it is given in a Dialog and closes it', () => {
     const onClose = vi.fn();
-    const { rerender } = render(
-      <ReaderShortcutsDialog open hasChapters chaptersNoun="chapters" onClose={onClose} />,
-    );
+    render(<ReaderShortcutsDialog open items={READER_CONTROLS_SHORTCUTS} onClose={onClose} />);
 
     const dialog = screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.shortcutsTitle });
     expect(dialog.tagName).toBe('DIALOG');
@@ -278,22 +278,26 @@ describe('ReaderShortcutsDialog', () => {
       }
     }
 
-    rerender(<ReaderShortcutsDialog open hasChapters chaptersNoun="volumes" onClose={onClose} />);
-    expect(within(dialog).getByText(READER_CONTROLS_LABELS.volumes)).toBeInTheDocument();
-    expect(within(dialog).queryByText(READER_CONTROLS_LABELS.chapters)).toBeNull();
-
-    rerender(
-      <ReaderShortcutsDialog open hasChapters={false} chaptersNoun="chapters" onClose={onClose} />,
-    );
-    expect(within(dialog).queryByText(READER_CONTROLS_LABELS.chapters)).toBeNull();
-
     fireEvent.click(within(dialog).getByRole('button', { name: CLOSE_LABEL }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['EPUB', EPUB_READER_SHORTCUTS],
+    ['PDF', PDF_READER_SHORTCUTS],
+  ])('shows the rows of the list it is given: %s', (_name, items) => {
+    render(<ReaderShortcutsDialog open items={items} onClose={() => undefined} />);
+    const dialog = screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.shortcutsTitle });
+    const rows = Array.from(dialog.querySelectorAll('dl > div'), (row) => [
+      Array.from(row.querySelectorAll('kbd'), (key) => key.textContent),
+      row.querySelector('dd')?.textContent,
+    ]);
+    expect(rows).toEqual(items.map((item) => [[...item.keys], item.description]));
+  });
+
   it('lists the zoom keys and P, and Esc with the new things it closes', () => {
     render(
-      <ReaderShortcutsDialog open hasChapters chaptersNoun="chapters" onClose={() => undefined} />,
+      <ReaderShortcutsDialog open items={READER_CONTROLS_SHORTCUTS} onClose={() => undefined} />,
     );
     const dialog = screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.shortcutsTitle });
     const keys = [...dialog.querySelectorAll('kbd')].map((key) => key.textContent);

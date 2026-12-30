@@ -14,6 +14,7 @@ import {
 import {
   FEEDBACK_LABELS,
   READER_CONTROLS_LABELS,
+  READER_CONTROLS_SHORTCUTS,
   READER_ERROR_LABELS,
   READER_LABELS,
   READER_OPTIONS_LABELS,
@@ -156,6 +157,8 @@ afterEach(() => {
 interface SeedFile {
   label: string;
   pages: number;
+  /** A loose volume, without a chapter number. */
+  volume?: number;
 }
 
 async function seedWork(
@@ -175,7 +178,8 @@ async function seedWork(
       workFileInput(work.id, {
         label: spec.label,
         fileName: `chapter-${index + 1}.cbz`,
-        number: index + 1,
+        number: spec.volume === undefined ? index + 1 : null,
+        volume: spec.volume ?? null,
         sortIndex: index + 1,
         pageCount: spec.pages,
       }),
@@ -1291,6 +1295,67 @@ describe('VisualReader double page (spec 18)', () => {
     press('ArrowLeft');
     expect(screen.queryByText(READER_LABELS.finishedWork)).toBeNull();
     expect(currentPage()).toBe(4);
+  });
+});
+
+describe('VisualReader shortcuts list (spec 19)', () => {
+  /** The rows of the dialog opened by `?`, as `[keys, description]`. */
+  async function listed(
+    files: SeedFile[],
+    patch: Partial<VisualSettings> = {},
+  ): Promise<[string[], string][]> {
+    const seeded = await seedWork(files);
+    await saveVisual(seeded.workId, patch);
+    await renderApp(readerPath(seeded.files[0]!.id));
+    await screen.findByRole('slider', { hidden: true });
+    press('?', { shiftKey: true });
+    const dialog = screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.shortcutsTitle });
+    return Array.from(dialog.querySelectorAll('dl > div'), (row) => [
+      Array.from(row.querySelectorAll('kbd'), (key) => key.textContent ?? ''),
+      row.querySelector('dd')?.textContent ?? '',
+    ]);
+  }
+
+  const rowsOf = (
+    items: readonly { keys: readonly string[]; description: string }[],
+  ): [string[], string][] => items.map((item) => [[...item.keys], item.description]);
+
+  const TWO_CHAPTERS = [
+    { label: 'Cap. 1', pages: 2 },
+    { label: 'Cap. 2', pages: 2 },
+  ];
+
+  it('paged: every row, with "Capítulos"', async () => {
+    expect(await listed(TWO_CHAPTERS)).toEqual(rowsOf(READER_CONTROLS_SHORTCUTS));
+  });
+
+  it('a work of one file: no C', async () => {
+    expect(await listed([{ label: 'Cap. 1', pages: 2 }])).toEqual(
+      rowsOf(READER_CONTROLS_SHORTCUTS.filter((item) => item.action !== 'chapters')),
+    );
+  });
+
+  it('a work made of volumes: "Volumes"', async () => {
+    const rows = await listed([
+      { label: 'Vol. 1', pages: 2, volume: 1 },
+      { label: 'Vol. 2', pages: 2, volume: 2 },
+    ]);
+    expect(rows).toContainEqual([['C'], READER_CONTROLS_LABELS.volumes]);
+    expect(rows.map(([, description]) => description)).not.toContain(
+      READER_CONTROLS_LABELS.chapters,
+    );
+  });
+
+  it('long strip: Space goes down and up, and ← → are not listed', async () => {
+    const rows = await listed(TWO_CHAPTERS, { mode: 'longStrip' });
+    expect(rows.slice(0, 3)).toEqual([
+      [['Espaço', 'PageDown', '↓'], 'Descer'],
+      [['Shift + Espaço', 'PageUp', '↑'], 'Subir'],
+      [['Home', 'End'], 'Primeira e última página'],
+    ]);
+    expect(rows.slice(3)).toEqual(
+      rowsOf(READER_CONTROLS_SHORTCUTS.filter((item) => item.action !== 'pages')),
+    );
   });
 });
 

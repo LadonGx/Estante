@@ -17,7 +17,11 @@ import {
   useMediaQuery,
   useReaderLayout,
 } from '../../../app/use-media-query';
-import { READER_CONTROLS_LABELS } from '../../../constants/labels';
+import {
+  READER_CONTROLS_LABELS,
+  READER_CONTROLS_SHORTCUTS,
+  READER_STRIP_SHORTCUTS,
+} from '../../../constants/labels';
 import { useAppSettings, type ReaderSession, type ReaderSettingsValues } from '../../../data/repos';
 import { isFullscreenEscape, useToast } from '../../../ui';
 import { MissingFileScreen } from '../missing-file-screen';
@@ -32,7 +36,7 @@ import { ReaderProgressBar } from '../shared/progress-bar';
 import { ReaderChaptersPanel } from '../shared/reader-chapters-panel';
 import { escapeTarget } from '../shared/reader-escape';
 import { ReaderSettingsPanel } from '../shared/reader-settings-panel';
-import { ReaderShortcutsDialog } from '../shared/reader-shortcuts-dialog';
+import { ReaderShortcutsDialog, type ReaderShortcut } from '../shared/reader-shortcuts-dialog';
 import { ReaderToolRail } from '../shared/reader-tool-rail';
 import { ReaderTopBar } from '../shared/reader-top-bar';
 import {
@@ -313,6 +317,22 @@ function readViewportWidth(): number {
     return window.innerWidth;
   }
   return 1440;
+}
+
+/** `chapters` is `null` for a work of one file, which has no list to open. */
+function visualShortcuts(
+  longStrip: boolean,
+  chapters: 'chapters' | 'volumes' | null,
+): readonly ReaderShortcut[] {
+  const rows = READER_CONTROLS_SHORTCUTS.filter(
+    (item) =>
+      (chapters !== null || item.action !== 'chapters') && !(longStrip && item.action === 'pages'),
+  ).map((item) =>
+    item.action === 'chapters' && chapters === 'volumes'
+      ? { ...item, description: READER_CONTROLS_LABELS.volumes }
+      : item,
+  );
+  return longStrip ? [...READER_STRIP_SHORTCUTS, ...rows] : rows;
 }
 
 interface ReadyReaderProps {
@@ -953,8 +973,7 @@ function ReadyReader({
 
       <ReaderShortcutsDialog
         open={activePanel === 'shortcuts'}
-        hasChapters={hasChapters}
-        chaptersNoun={chaptersNoun}
+        items={visualShortcuts(mode === 'longStrip', chapters?.noun ?? null)}
         onClose={closePanel}
       />
     </div>
