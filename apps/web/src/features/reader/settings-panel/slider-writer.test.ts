@@ -213,6 +213,68 @@ describe('the draft', () => {
   });
 });
 
+describe('after detach', () => {
+  it('leaves no frame behind, never gives a draft, and still writes the last value', async () => {
+    const { writer, drafts, patches, finish } = setup({ slow: true });
+    // Both movements in the frame in which the screen is left.
+    writer.move('brightness', 60);
+    writer.move('brightness', 50);
+    writer.detach();
+
+    expect(vi.getTimerCount()).toBe(0);
+    await tick(1000);
+    await finish();
+    await finish();
+
+    expect(drafts).toEqual([]);
+    expect(patches()).toEqual([{ brightness: 60 }, { brightness: 50 }]);
+  });
+
+  it('ends a draft that was given, once, and does not call again', async () => {
+    const { writer, drafts, finish } = setup({ slow: true });
+    writer.move('brightness', 60);
+    await tick(20);
+    // A newer value waits for its frame.
+    writer.move('brightness', 50);
+    writer.detach();
+    expect(drafts).toEqual([{ brightness: 60 }, null]);
+
+    await tick(1000);
+    await finish();
+    await finish();
+    writer.flushNow();
+
+    expect(drafts).toEqual([{ brightness: 60 }, null]);
+  });
+
+  it('works as before when attached again, as StrictMode does', async () => {
+    const { writer, drafts, finish } = setup({ slow: true });
+    writer.detach();
+    writer.attach();
+
+    writer.move('brightness', 60);
+    await tick(20);
+    await finish();
+    writer.observe(visual({ brightness: 60 }));
+
+    expect(drafts).toEqual([{ brightness: 60 }, null]);
+  });
+
+  it('gives a draft still on the way again when attached again', async () => {
+    const { writer, drafts, finish } = setup({ slow: true });
+    writer.move('brightness', 60);
+    await tick(20);
+    writer.detach();
+    writer.attach();
+    await tick(20);
+    expect(drafts).toEqual([{ brightness: 60 }, null, { brightness: 60 }]);
+
+    await finish();
+    writer.observe(visual({ brightness: 60 }));
+    expect(drafts.at(-1)).toBeNull();
+  });
+});
+
 describe('restoring the defaults', () => {
   it('shows them over a draft until they are stored, and writes nothing late', async () => {
     const { writer, drafts, patches, finish } = setup({ slow: true });

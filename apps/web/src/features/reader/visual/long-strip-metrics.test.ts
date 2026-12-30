@@ -113,6 +113,11 @@ describe('computeOverscanCount', () => {
     // Never drops below 1
     expect(computeOverscanCount(200, 2000)).toBe(1);
   });
+
+  it('never asks for more than 12 pages on each side', () => {
+    expect(computeOverscanCount(844, 55)).toBe(12);
+    expect(computeOverscanCount(2000, 1)).toBe(12);
+  });
 });
 
 describe('resolveCurrentPageIndex', () => {

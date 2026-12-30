@@ -48,8 +48,9 @@ export function PagePicture({
 
   const handleLoad = (event: SyntheticEvent<HTMLImageElement>): void => {
     const image = event.currentTarget;
-    // A hidden image is fetched but not decoded: ask for it, so that turning to it is immediate.
-    image.decode?.().catch(() => undefined);
+    // A hidden image is fetched but not decoded: ask for it, so that turning to it is immediate. A
+    // visible one is left to the browser, which decodes it at the size it paints.
+    if (hidden) image.decode?.().catch(() => undefined);
     if (reportedUrlRef.current === url) return;
     reportedUrlRef.current = url;
     // Loaded without a size cannot be shown: a failed page, not an endless wait.

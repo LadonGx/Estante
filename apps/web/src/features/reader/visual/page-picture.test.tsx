@@ -117,6 +117,16 @@ describe('PagePicture', () => {
     expect(decode).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves a visible image to the browser, which decodes it at the size it paints', () => {
+    const decode = vi.fn(() => Promise.resolve());
+    const { container } = render(<PagePicture {...props()} />);
+    const image = getImage(container);
+    setNaturalSize(image, 10, 10);
+    Object.defineProperty(image, 'decode', { value: decode });
+    fireEvent.load(image);
+    expect(decode).not.toHaveBeenCalled();
+  });
+
   it('reports a failed image', () => {
     const { container } = render(<PagePicture {...props()} />);
     fireEvent.error(getImage(container));

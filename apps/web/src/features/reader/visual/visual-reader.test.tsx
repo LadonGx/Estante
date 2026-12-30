@@ -5,7 +5,7 @@ import type { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readerPath, workPath } from '../../../app/routes';
 import { renderApp, renderAppNow } from '../../../app/test-utils';
-import { DESKTOP_QUERY, READER_DESKTOP_QUERY } from '../../../app/use-media-query';
+import { DESKTOP_QUERY, LANDSCAPE_QUERY, READER_DESKTOP_QUERY } from '../../../app/use-media-query';
 import {
   FEEDBACK_LABELS,
   READER_CONTROLS_LABELS,
@@ -29,6 +29,7 @@ import { setReimportDepsForTests } from '../../import/reimport-file';
 import { fakeImage, makeZip } from '../../import/test-helpers';
 import { createInProcessWorkerPort } from '../../import/test-port';
 import { estimateDefaultPageHeight } from './long-strip-metrics';
+import { loadImage } from './paged-test-utils';
 import styles from './visual-reader.module.css';
 
 type Router = ReturnType<typeof createMemoryRouter>;
@@ -1181,5 +1182,96 @@ describe('VisualReader keyboard and panels (AC 12)', () => {
     await saveVisual(workId, { background: 'oled' });
     await waitFor(() => expect(readerRoot()).toHaveAttribute('data-background', 'oled'));
     expect(currentPage()).toBe(1);
+  });
+});
+
+describe('VisualReader double page (spec 18)', () => {
+  /** jsdom decodes nothing: every page that arrives gets a portrait size. */
+  async function decodePages(): Promise<void> {
+    for (;;) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      const pending = document.querySelectorAll('img:not([data-decoded])');
+      if (pending.length === 0) return;
+      for (const image of pending) loadImage(image, [600, 900]);
+    }
+  }
+
+  function pagesOnScreen(): string[] {
+    return Array.from(document.querySelectorAll('[data-shown="true"] img'), (image) =>
+      image.getAttribute('alt')!,
+    );
+  }
+
+  const spread = (total: number, ...pages: number[]): string[] =>
+    pages.map((page) => READER_LABELS.pageAlt(page, total));
+
+  async function openDouble(pages: number): Promise<{ file: WorkFile; workId: string }> {
+    mockReaderViewport(new Set([DESKTOP_QUERY, READER_DESKTOP_QUERY, LANDSCAPE_QUERY]));
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages }]);
+    await saveVisual(workId, { mode: 'double' });
+    // The loading screen stays until the first spread has its sizes.
+    await renderAppNow(readerPath(files[0]!.id));
+    await waitFor(async () => {
+      await decodePages();
+      expect(pagesOnScreen()).toHaveLength(2);
+    });
+    return { file: files[0]!, workId };
+  }
+
+  const bar = (): HTMLElement =>
+    screen.getByRole('slider', { name: READER_CONTROLS_LABELS.pageBar });
+
+  it('the arrows of the focused bar turn the spread, both ways, up to the last page', async () => {
+    const { file } = await openDouble(6);
+    expect(pagesOnScreen()).toEqual(spread(6, 1, 2));
+
+    fireEvent.keyDown(bar(), { key: 'ArrowRight' });
+    await decodePages();
+    expect(pagesOnScreen()).toEqual(spread(6, 3, 4));
+    expect(currentPage()).toBe(3);
+
+    fireEvent.keyDown(bar(), { key: 'ArrowRight' });
+    await decodePages();
+    expect(pagesOnScreen()).toEqual(spread(6, 5, 6));
+    // The last spread counts as the end.
+    expect(currentPage()).toBe(6);
+
+    fireEvent.keyDown(bar(), { key: 'ArrowLeft' });
+    await decodePages();
+    expect(pagesOnScreen()).toEqual(spread(6, 3, 4));
+    expect(currentPage()).toBe(3);
+    expect((await progressRepo.getByWorkFileId(file.id))?.completed ?? false).toBe(false);
+  });
+
+  it('changing the mode, there and back, never moves the saved page', async () => {
+    const { workId, file } = await openDouble(6);
+    press('ArrowRight');
+    await decodePages();
+    expect(currentPage()).toBe(3);
+
+    // No page is turned: only the mode is written.
+    for (const mode of ['longStrip', 'single', 'double'] as const) {
+      await saveVisual(workId, { mode });
+      await flushEffects();
+      await decodePages();
+      expect(currentPage()).toBe(3);
+    }
+    expect((await progressRepo.getByWorkFileId(file.id))?.completed ?? false).toBe(false);
+  });
+
+  it('"next" on the last spread opens the end card, and the previous key closes it first', async () => {
+    await openDouble(4);
+    press('ArrowRight');
+    await decodePages();
+    expect(currentPage()).toBe(4);
+    expect(screen.queryByText(READER_LABELS.finishedWork)).toBeNull();
+
+    press('ArrowRight');
+    expect(screen.getByText(READER_LABELS.finishedWork)).toBeInTheDocument();
+    press('ArrowLeft');
+    expect(screen.queryByText(READER_LABELS.finishedWork)).toBeNull();
+    expect(currentPage()).toBe(4);
   });
 });

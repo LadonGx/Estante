@@ -343,6 +343,15 @@ function ReadyReader({
     return () => document.removeEventListener('fullscreenchange', sync);
   }, []);
 
+  /** Written at once, not after a render: the strip may tell its last page while it unmounts. */
+  const readStripPage = useCallback(
+    (index: number): void => {
+      setPageIndex(index);
+      report(index);
+    },
+    [report],
+  );
+
   const goToPage = useCallback(
     (index: number): void => {
       setEndCardOpen(false);
@@ -365,6 +374,21 @@ function ReadyReader({
     },
     [mode, total, goToPage],
   );
+
+  /**
+   * The bar moves one page per arrow key, which in a spread of two may be a page already on screen:
+   * there the arrow turns the spread. A click on that same page moves nothing.
+   */
+  const barKeyRef = useRef(false);
+  const jumpFromBar = (index: number): void => {
+    const step = index - pageIndex;
+    if (mode === 'double' && barKeyRef.current && Math.abs(step) === 1) {
+      setEndCardOpen(false);
+      doubleRef.current?.turn(step > 0 ? 1 : -1);
+    } else {
+      jumpTo(index);
+    }
+  };
 
   const closePanel = useCallback((): void => setPanel('none'), []);
 
@@ -538,6 +562,12 @@ function ReadyReader({
       style={rootStyle}
       data-background={background}
       data-testid="visual-reader"
+      onKeyDownCapture={(event) => {
+        barKeyRef.current = event.key.startsWith('Arrow');
+      }}
+      onPointerDownCapture={() => {
+        barKeyRef.current = false;
+      }}
     >
       <div className={styles.area}>
         {mode === 'longStrip' ? (
@@ -551,7 +581,7 @@ function ReadyReader({
             gap={settings.stripGap}
             scrollStep={settings.scrollStep}
             scrollStyle={reducedMotion ? 'instant' : settings.scrollStyle}
-            onPageChange={setPageIndex}
+            onPageChange={readStripPage}
             onToggleHud={() => setHudVisible((visible) => !visible)}
             endCard={
               <EndOfFileCard
@@ -643,7 +673,7 @@ function ReadyReader({
               total={total}
               controlsVisible={hudVisible}
               labelInsets={labelInsets}
-              onJump={jumpTo}
+              onJump={jumpFromBar}
               onShowControls={() => setHudVisible(true)}
             />
           ) : null}

@@ -440,6 +440,97 @@ describe('DoublePageView jumps and offset', () => {
   });
 });
 
+describe('DoublePageView turns asked while the file is still loading', () => {
+  it('queues no more "next" than there are spreads, so one "previous" counts at once', async () => {
+    const source = new FakeSource(10);
+    source.hold(2, 3);
+    const view = await setup({ source });
+
+    for (let press = 0; press < 6; press += 1) expect(await view.turn(1)).toBe(true);
+    await view.turn(-1);
+    expect(shownPages()).toEqual([0, 1]);
+    act(() => source.release(2, 3));
+    await decodeAll(view.sizeOf);
+
+    expect(shownPages()).toEqual([6, 7]);
+    expect(view.onPageChange.mock.calls).toEqual([[6]]);
+  });
+
+  it('does the same going back', async () => {
+    const source = new FakeSource(10);
+    source.hold(6, 7);
+    const view = await setup({ source, pageIndex: 8 });
+
+    for (let press = 0; press < 6; press += 1) expect(await view.turn(-1)).toBe(true);
+    await view.turn(1);
+    act(() => source.release(6, 7));
+    await decodeAll(view.sizeOf);
+
+    expect(shownPages()).toEqual([2, 3]);
+    expect(view.onPageChange.mock.calls).toEqual([[2]]);
+  });
+
+  it('saves nothing for "previous" and "next" over a changed offset', async () => {
+    const source = new FakeSource(10);
+    source.hold(7);
+    const view = await setup({ source, pageIndex: 8 });
+    expect(shownPages()).toEqual([8, 9]);
+
+    await view.set({ offset: true });
+    await view.turn(-1);
+    await view.turn(1);
+    act(() => source.release(7));
+    await decodeAll(view.sizeOf);
+
+    expect(shownPages()).toEqual([7, 8]);
+    expect(view.onPageChange).not.toHaveBeenCalled();
+  });
+
+  it('saves nothing for "previous" and "next" over a page moved from outside', async () => {
+    const source = new FakeSource(20);
+    source.hold(10, 11);
+    const view = await setup({ source, total: 20, pageIndex: 4 });
+
+    await view.set({ pageIndex: 11 });
+    await view.turn(-1);
+    await view.turn(1);
+    act(() => source.release(10, 11));
+    await decodeAll(view.sizeOf);
+
+    expect(shownPages()).toEqual([10, 11]);
+    expect(view.onPageChange).not.toHaveBeenCalled();
+  });
+
+  it('saves nothing for "next" and "previous" while the file is opening', async () => {
+    const source = new FakeSource(10);
+    source.hold(4);
+    const view = await setup({ source, pageIndex: 4 });
+
+    await view.turn(1);
+    await view.turn(-1);
+    act(() => source.release(4));
+    await decodeAll(view.sizeOf);
+
+    expect(shownPages()).toEqual([4, 5]);
+    expect(view.onPageChange).not.toHaveBeenCalled();
+  });
+
+  it('still saves a jump of the person with "next" and "previous" over it', async () => {
+    const source = new FakeSource(20);
+    source.hold(10, 11);
+    const view = await setup({ source, total: 20 });
+
+    await view.goTo(10);
+    await view.turn(1);
+    await view.turn(-1);
+    act(() => source.release(10, 11));
+    await decodeAll(view.sizeOf);
+
+    expect(shownPages()).toEqual([10, 11]);
+    expect(view.onPageChange.mock.calls).toEqual([[10]]);
+  });
+});
+
 describe('DoublePageView reports nothing on its own', () => {
   it('stays quiet on mount, option changes and resize, with the same images', async () => {
     const view = await setup({ pageIndex: 4 });

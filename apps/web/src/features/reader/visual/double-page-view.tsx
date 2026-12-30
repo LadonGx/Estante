@@ -25,7 +25,7 @@ import {
 import { SPREAD_GAP_PX, pageBox, pagedPageSize, type Size } from './page-size';
 import { useReadingArea } from './paged-area';
 import { PagedPage } from './paged-page';
-import { describeShown, usePageReports } from './paged-reports';
+import { describeShown, usePageReports, useSkipPage } from './paged-reports';
 import { PagedStage } from './paged-stage';
 import styles from './paged-stage.module.css';
 import type { DoublePageViewProps } from './types';
@@ -65,6 +65,7 @@ export function DoublePageView({
 }: DoublePageViewProps): ReactElement {
   const stageRef = useRef<HTMLDivElement>(null);
   const { live, known, onReport } = usePageReports();
+  const skip = useSkipPage(onAction);
 
   const [model, setModel] = useState<Model>(OPENING);
   /** The handle may be called twice before a render. */
@@ -122,29 +123,26 @@ export function DoublePageView({
     if (!ready || placeholder || resolved === null || modelRef.current !== model) return;
     const { target, anchor } = resolved;
     update({ anchor: settledAnchor(anchor, target, known), shown: target, request: null });
-    if (model.request?.report) report(valueOf(target));
+    const asked = model.request;
+    if (asked !== null && (asked.report || asked.steps !== 0)) report(valueOf(target));
   });
 
   useImperativeHandle(ref, () => ({
     turn(step) {
       const current = modelRef.current;
-      const pending = current.request ?? { base: 'shown', steps: 0, report: true };
-      const { target } = resolveRequest(pending, bookOf(current));
-      const atEnd = step === 1 ? target.last >= total - 1 : target.first <= 0;
-      if (atEnd) {
+      const pending: SpreadRequest = current.request ?? { base: 'shown', steps: 0, report: false };
+      const wanted = { ...pending, steps: pending.steps + step };
+      const { steps } = resolveRequest(wanted, bookOf(current));
+      // Nothing further that way.
+      if (steps === pending.steps) {
         // Still on its way: nothing more to ask, and nothing was read yet.
         if (current.request !== null) return true;
         // Opened at the end: asking for more is having read it.
         if (step === 1 && reportedRef.current !== total - 1) report(total - 1);
         return false;
       }
-      const next: SpreadRequest = {
-        base: pending.base,
-        steps: pending.steps + step,
-        report: true,
-      };
-      const backWhereItWas = next.base === 'shown' && next.steps === 0;
-      update({ ...current, request: backWhereItWas ? null : next });
+      const backWhereItWas = pending.base === 'shown' && steps === 0;
+      update({ ...current, request: backWhereItWas ? null : { ...pending, steps } });
       return true;
     },
     goTo(index) {
@@ -232,7 +230,7 @@ export function DoublePageView({
             filter={filter}
             cropBorders={cropBorders}
             onReport={onReport}
-            onSkip={() => onAction('next')}
+            onSkip={skip}
           />
         ))}
       </PagedStage>

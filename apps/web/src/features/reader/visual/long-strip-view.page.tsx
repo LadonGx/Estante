@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { memo, useLayoutEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { LOADING_LABELS, READER_LABELS } from '../../../constants/labels';
 import { Skeleton, useDelayedLoading } from '../../../ui';
@@ -28,7 +28,8 @@ export interface LongStripPageProps {
   onSkip(pageIndex: number): void;
 }
 
-export function LongStripPage({
+/** Memoized: a moving slider renders only the pages whose own place or look changed. */
+export const LongStripPage = memo(function LongStripPage({
   source,
   pageIndex,
   total,
@@ -105,4 +106,4 @@ export function LongStripPage({
       ) : null}
     </div>
   );
-}
+});

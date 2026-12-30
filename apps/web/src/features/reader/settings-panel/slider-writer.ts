@@ -74,6 +74,25 @@ export function createSliderWriter(): SliderWriter {
     lastWritten.delete(field);
   }
 
+  /** Hands the draft to the pages: once per frame, with whatever is newest by then. */
+  function give(): void {
+    if (frame !== null || draft === null) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      if (draft === null) return;
+      sent = true;
+      host?.onDraft(draft);
+    });
+  }
+
+  /** Takes back what the pages have, at once, and whatever was about to be given. */
+  function takeBack(): void {
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+    if (sent) host?.onDraft(null);
+    sent = false;
+  }
+
   function publish(): void {
     const next =
       drafted.size === 0
@@ -85,20 +104,10 @@ export function createSliderWriter(): SliderWriter {
     draft = next;
     for (const listener of listeners) listener();
 
-    if (next === null) {
-      if (frame !== null) cancelAnimationFrame(frame);
-      frame = null;
-      if (sent) host?.onDraft(null);
-      sent = false;
-    } else if (frame === null) {
-      // Once per frame, with whatever is newest by then.
-      frame = requestAnimationFrame(() => {
-        frame = null;
-        if (draft === null) return;
-        sent = true;
-        host?.onDraft(draft);
-      });
-    }
+    // Once detached there is nobody to tell.
+    if (!attached) return;
+    if (next === null) takeBack();
+    else give();
   }
 
   /** Lets go of the drafts that the stored values have replaced. */
@@ -196,9 +205,13 @@ export function createSliderWriter(): SliderWriter {
     },
     attach() {
       attached = true;
+      // A draft that `detach` took back is still on its way.
+      give();
     },
     detach() {
       flushNow();
+      // The last call to the pages: they must not keep a draft that nothing will end anymore.
+      takeBack();
       attached = false;
       settle();
     },

@@ -50,9 +50,18 @@ export function buildSpreads({
   return spreads;
 }
 
-/** Index of the spread that has `page`, or -1. */
+/** Index of the spread that has `page`, or -1. `spreads` are in reading order, as built. */
 export function spreadIndexOf(spreads: readonly Spread[], page: number): number {
-  return spreads.findIndex((spread) => spread.first <= page && page <= spread.last);
+  let low = 0;
+  let high = spreads.length - 1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const spread = spreads[middle]!;
+    if (page < spread.first) high = middle - 1;
+    else if (page > spread.last) low = middle + 1;
+    else return middle;
+  }
+  return -1;
 }
 
 /** The anchor of a file without a saved page, and of Home: with offset, page 0 stands alone. */

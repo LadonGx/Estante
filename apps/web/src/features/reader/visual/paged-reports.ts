@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { CropRect, Size } from './page-size';
 
 /** What a mounted page tells: nothing until it can be shown, or cannot. */
@@ -30,6 +30,11 @@ function sameReport(a: PageReport | undefined, b: PageReport): boolean {
   );
 }
 
+function sameKnown(a: Size | 'failed' | undefined, b: Size | 'failed'): boolean {
+  if (a === undefined || a === 'failed' || b === 'failed') return a === b;
+  return a.width === b.width && a.height === b.height;
+}
+
 export function usePageReports(): PageReports & {
   /** `null`: the page is loading again or left the window. */
   onReport(pageIndex: number, report: PageReport | null): void;
@@ -46,15 +51,25 @@ export function usePageReports(): PageReports & {
       }
       if (sameReport(current.live.get(pageIndex), report)) return current;
       const live = new Map(current.live).set(pageIndex, report);
-      const known = new Map(current.known).set(
-        pageIndex,
-        report.failed ? 'failed' : report.natural,
-      );
+      const size = report.failed ? 'failed' : report.natural;
+      // The same map while nothing new was learned: what was built from it stays good.
+      const known = sameKnown(current.known.get(pageIndex), size)
+        ? current.known
+        : new Map(current.known).set(pageIndex, size);
       return { live, known };
     });
   }, []);
 
   return { ...reports, onReport };
+}
+
+/** A skip that stays the same function, for the pages that are not rendered again. */
+export function useSkipPage(onAction: (action: 'next') => void): () => void {
+  const onActionRef = useRef(onAction);
+  useLayoutEffect(() => {
+    onActionRef.current = onAction;
+  });
+  return useCallback(() => onActionRef.current('next'), []);
 }
 
 /** Changes whenever something on screen takes another size. */

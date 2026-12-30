@@ -12,6 +12,8 @@ const crops = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   return {
     found,
+    /** The page of every render of a page component, in order. */
+    renders: [] as number[],
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -27,6 +29,7 @@ vi.mock('./use-page-image', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./use-page-image')>();
   return {
     usePageImage: (...args: Parameters<typeof actual.usePageImage>) => {
+      crops.renders.push(args[1]);
       const state = actual.usePageImage(...args);
       const found = useSyncExternalStore(
         crops.subscribe,
@@ -105,6 +108,16 @@ function userScrollTo(y: number): void {
   browser.now += 1000;
 }
 
+/** A scroll by hand whose event arrived, and whose frame did not run yet. */
+function scrollWithoutFrame(y: number): void {
+  act(() => {
+    window.dispatchEvent(new WheelEvent('wheel', { deltaY: 1 }));
+    store(y);
+    browser.dirty = false;
+    window.dispatchEvent(new Event('scroll'));
+  });
+}
+
 const originals = {
   scrollTo: window.scrollTo,
   raf: window.requestAnimationFrame,
@@ -130,6 +143,7 @@ beforeEach(() => {
   });
   browser.frames.clear();
   crops.found.clear();
+  crops.renders.length = 0;
   revoked = [];
   let urls = 0;
   URL.createObjectURL = () => `blob:strip-${++urls}`;
@@ -211,7 +225,7 @@ async function mount(
         zoom={zoom}
         onZoomChange={set}
         ref={handle}
-        source={source}
+        source={given.source ?? source}
         total={total}
         endCard={<div data-testid="end">Fim</div>}
       />
@@ -516,6 +530,8 @@ describe('reading made by the code', () => {
     for (let step = 0; step < 20; step += 1) {
       act(() => strip.handle.current!.scrollStep(1));
       frame();
+      // As in a browser: the last page is only reported once it arrived.
+      await strip.load();
     }
     expect(strip.pages).toEqual([1, 2, 3, 4]);
   });
@@ -816,8 +832,8 @@ describe('reading made by the code', () => {
 
       await settle(strip);
       frame();
-      // Settling reports nothing by itself.
-      expect(strip.pages).toEqual([18]);
+      // Reading was waiting here: it gets the page without asking again (review 1, A1).
+      expect(strip.pages).toEqual([18, 19]);
       expect(tick(strip.handle.current!, 1)).toBe(false);
       expect(tick(strip.handle.current!, 1)).toBe(false);
       expect(strip.pages).toEqual([18, 19]);
@@ -832,6 +848,547 @@ describe('reading made by the code', () => {
     frame();
     expect(browser.frames.size).toBe(0);
     expect(strip.pages).toEqual([18]);
+  });
+});
+
+describe('arriving at the end before the last page', () => {
+  const ABOVE_LAST = [...Array(19).keys()];
+
+  /**
+   * 20 pages in a narrow column, the last one (19) not arrived and estimated at 168 px: at the end
+   * of the document the middle of the window is on page 18. The others are 180 px.
+   */
+  async function beforeTheEnd(last: Natural = [900, 1260], props: ViewProps = {}) {
+    browser.endCard = 100;
+    const naturals: Natural[] = [...repeat(19, [900, 1350]), last];
+    const strip = await mount(naturals, { stripWidth: 10, ...props }, []);
+    for (const y of [3000, 0, 2000]) {
+      userScrollTo(y);
+      await strip.load(ABOVE_LAST);
+    }
+    strip.onPageChange.mockClear();
+    strip.pages.length = 0;
+    return strip;
+  }
+
+  type Strip = Awaited<ReturnType<typeof beforeTheEnd>>;
+
+  function push(strip: Strip, pixels: number): boolean {
+    let moving = true;
+    act(() => {
+      moving = strip.handle.current!.autoScrollBy(pixels);
+    });
+    return moving;
+  }
+
+  /** The last page arrives, with its placeholder gone, and nobody scrolls. */
+  async function lastArrives(strip: Strip): Promise<void> {
+    await strip.load();
+    frame();
+    frame();
+  }
+
+  const WAYS: readonly (readonly [string, ViewProps, (strip: Strip) => void])[] = [
+    ['a scroll by hand', {}, () => userScrollTo(maxScroll())],
+    ['the automatic scroll', {}, (strip) => void push(strip, 5000)],
+    ['a step', { scrollStep: 1000 }, (strip) => act(() => strip.handle.current!.scrollStep(1))],
+    [
+      'a smooth step',
+      { scrollStep: 1000, scrollStyle: 'smooth' },
+      (strip) => {
+        act(() => strip.handle.current!.scrollStep(1));
+        frame(100);
+        frame(200);
+        frame();
+      },
+    ],
+  ];
+
+  it.each(WAYS)(
+    '%s reports the middle page, then the last one once it arrives, once',
+    async (_, props, arrive) => {
+      const strip = await beforeTheEnd([900, 1260], props);
+      arrive(strip);
+      frame();
+      expect(window.scrollY).toBe(maxScroll());
+      expect(strip.pages.at(-1)).toBe(18);
+      expect(strip.pages).not.toContain(19);
+
+      await lastArrives(strip);
+      expect(strip.pages.filter((page) => page === 19)).toEqual([19]);
+      expect(strip.pages.at(-1)).toBe(19);
+    },
+  );
+
+  it('a mouse drag follows the same rule', async () => {
+    // A column wider than the stage, and a window taller than two of its pages.
+    define(window, 'innerHeight', () => 6000);
+    browser.endCard = 100;
+    const naturals: Natural[] = [...repeat(5, [900, 1350]), [900, 1260]];
+    const strip = await mount(naturals, { zoom: 1.5, stripWidth: 100 }, [0, 1, 2, 3, 4]);
+    userScrollTo(maxScroll() - 20);
+    await strip.load([0, 1, 2, 3, 4]);
+    strip.pages.length = 0;
+
+    const pointer = { pointerId: 1, button: 0, buttons: 1, pointerType: 'mouse' };
+    fireEvent.pointerDown(strip.list, { ...pointer, clientX: 600, clientY: 500 });
+    fireEvent.pointerMove(strip.list, { ...pointer, clientX: 600, clientY: 400 });
+    fireEvent.pointerUp(strip.list, { ...pointer, clientX: 600, clientY: 400 });
+    expect(window.scrollY).toBe(maxScroll());
+    expect(strip.pages).not.toContain(5);
+
+    await lastArrives(strip);
+    expect(strip.pages.filter((page) => page === 5)).toEqual([5]);
+  });
+
+  it('the automatic scroll is told to go on until the last page arrives', async () => {
+    const strip = await beforeTheEnd();
+    expect(push(strip, 5000)).toBe(true);
+    expect(push(strip, 1)).toBe(true);
+    await lastArrives(strip);
+    expect(push(strip, 1)).toBe(false);
+    expect(strip.pages).toEqual([18, 19]);
+  });
+
+  it('a last page shorter than its placeholder is reported too: the window is still at the end', async () => {
+    const strip = await beforeTheEnd([900, 600]);
+    userScrollTo(maxScroll());
+    await lastArrives(strip);
+    expect(window.scrollY).toBe(maxScroll());
+    expect(strip.pages).toEqual([18, 19]);
+  });
+
+  it('marks nothing if the document grew below', async () => {
+    const strip = await beforeTheEnd([900, 9000]);
+    userScrollTo(maxScroll());
+    await lastArrives(strip);
+    expect(window.scrollY).toBeLessThan(maxScroll() - 2);
+    expect(strip.pages).toEqual([18]);
+  });
+
+  it('a scroll away forgets it, also when a correction brings the end back', async () => {
+    // 13 px: the document gets so short that the window is pushed to its end again.
+    const strip = await beforeTheEnd([900, 100]);
+    userScrollTo(maxScroll());
+    userScrollTo(maxScroll() - 50);
+    await lastArrives(strip);
+    expect(window.scrollY).toBe(maxScroll());
+    expect(strip.pages).not.toContain(19);
+  });
+
+  it('a movement up forgets it', async () => {
+    const strip = await beforeTheEnd();
+    userScrollTo(maxScroll());
+    push(strip, -1);
+    await lastArrives(strip);
+    expect(strip.pages).not.toContain(19);
+  });
+
+  it('a pixel up by hand, at the end, keeps the page', async () => {
+    const strip = await beforeTheEnd();
+    userScrollTo(maxScroll());
+    userScrollTo(maxScroll() - 1);
+    await lastArrives(strip);
+    userScrollTo(maxScroll() - 2);
+    expect(strip.pages).not.toContain(19);
+    userScrollTo(maxScroll());
+    expect(strip.pages.at(-1)).toBe(19);
+  });
+
+  it('a jump forgets it', async () => {
+    const strip = await beforeTheEnd();
+    userScrollTo(maxScroll());
+    act(() => strip.handle.current!.scrollToPage(18));
+    frame();
+    expect(window.scrollY).toBe(maxScroll());
+    await lastArrives(strip);
+    expect(strip.pages).not.toContain(19);
+  });
+
+  it('a new source forgets it', async () => {
+    const strip = await beforeTheEnd();
+    userScrollTo(maxScroll());
+    await strip.change({
+      source: { total: 20, load: () => Promise.resolve(new Blob(['other'])) },
+    });
+    await act(async () => {});
+    for (const image of strip.container.querySelectorAll('img')) fireEvent.load(image);
+    frame();
+    expect(strip.pages).not.toContain(19);
+  });
+
+  it('a jump to the last page keeps it while it loads', async () => {
+    const strip = await beforeTheEnd();
+    act(() => strip.handle.current!.scrollToPage(19));
+    frame();
+    expect(push(strip, 1)).toBe(true);
+    act(() => strip.handle.current!.scrollStep(1));
+    expect(strip.pages).toEqual([19]);
+  });
+
+  it('the last page arriving, without reading having reached the end, marks nothing', async () => {
+    const strip = await beforeTheEnd();
+    act(() => strip.handle.current!.scrollToPage(18));
+    frame();
+    expect(window.scrollY).toBe(maxScroll());
+    await lastArrives(strip);
+    expect(strip.pages).toEqual([18]);
+  });
+});
+
+describe('an ordinary last page still loading', () => {
+  const ABOVE_LAST = [...Array(9).keys()];
+  /** 9 pages of 1350 px above it: page 9 starts here, estimated at 1260 px until it arrives. */
+  const LAST_TOP = 9 * 1350;
+  /** The middle of the window 200 px into the placeholder of page 9. */
+  const ON_LAST = LAST_TOP - VIEW_HEIGHT / 2 + 200;
+  /** The middle of the window on page 8. */
+  const ON_PREVIOUS = LAST_TOP - VIEW_HEIGHT / 2 - 500;
+
+  /** Reading on page 7, with every page above the last one seen. */
+  async function reading(endCard = 100, props: ViewProps = {}) {
+    browser.endCard = endCard;
+    const strip = await mount(repeat(10, [900, 1350]), props, ABOVE_LAST);
+    for (const y of [0, 3000, 6000, 11000, 9500]) {
+      userScrollTo(y);
+      await strip.load(ABOVE_LAST);
+    }
+    strip.onPageChange.mockClear();
+    strip.pages.length = 0;
+    return strip;
+  }
+
+  type Strip = Awaited<ReturnType<typeof reading>>;
+
+  async function settle(strip: Strip, how: 'loaded' | 'failed' = 'loaded'): Promise<void> {
+    if (how === 'failed') fireEvent.error(strip.item(9).element.querySelector('img')!);
+    else await strip.load();
+    frame();
+    frame();
+  }
+
+  const WAYS: readonly (readonly [string, ViewProps, (strip: Strip) => void])[] = [
+    [
+      'the wheel',
+      {},
+      () => {
+        userScrollTo(ON_LAST);
+        userScrollTo(maxScroll());
+      },
+    ],
+    [
+      'the automatic scroll',
+      {},
+      (strip) => {
+        for (const pixels of [ON_LAST - 9500, 5000, 1]) {
+          act(() => expect(strip.handle.current!.autoScrollBy(pixels)).toBe(true));
+        }
+      },
+    ],
+    [
+      'a key step',
+      { scrollStep: 200 },
+      (strip) => {
+        for (let step = 0; step < 4; step += 1) act(() => strip.handle.current!.scrollStep(1));
+      },
+    ],
+  ];
+
+  describe.each([100, 400])('with an end card of %i px', (endCard) => {
+    it.each(WAYS)(
+      '%s reports the page before it, and it once it arrives',
+      async (_, props, read) => {
+        const strip = await reading(endCard, props);
+        read(strip);
+        frame();
+        expect(window.scrollY).toBe(maxScroll());
+        expect(strip.pages.at(-1)).toBe(8);
+        expect(strip.pages).not.toContain(9);
+
+        await settle(strip);
+        expect(strip.pages.filter((page) => page === 9)).toEqual([9]);
+        expect(strip.pages.at(-1)).toBe(9);
+      },
+    );
+  });
+
+  it.each(['loaded', 'failed'] as const)(
+    'short of the end, it is reported once it has %s under the middle of the window',
+    async (how) => {
+      const strip = await reading();
+      userScrollTo(ON_LAST);
+      expect(strip.pages).toEqual([8]);
+      await settle(strip, how);
+      expect(strip.pages).toEqual([8, 9]);
+    },
+  );
+
+  it.each([
+    ['the wheel', () => userScrollTo(ON_PREVIOUS)],
+    [
+      'the automatic scroll going back',
+      (strip: Strip) =>
+        act(() => void strip.handle.current!.autoScrollBy(ON_PREVIOUS - window.scrollY)),
+    ],
+  ])('nothing if %s left it before it arrived', async (_, leave) => {
+    const strip = await reading();
+    userScrollTo(ON_LAST);
+    leave(strip);
+    frame();
+    await settle(strip);
+    expect(strip.pages).toEqual([8]);
+  });
+
+  it.each([
+    ['opened there', { initialPageIndex: 9 }, () => undefined],
+    ['after a jump', {}, (strip: Strip) => act(() => strip.handle.current!.scrollToPage(9))],
+  ])('stays the page while it loads, %s', async (_, props, arrive) => {
+    browser.endCard = 100;
+    const strip = await mount(repeat(10, [900, 1350]), props, ABOVE_LAST);
+    arrive(strip as Strip);
+    frame();
+    strip.pages.length = 0;
+    userScrollTo(window.scrollY - 100);
+    userScrollTo(window.scrollY + 50);
+    act(() => void strip.handle.current!.autoScrollBy(1));
+    expect(strip.pages).toEqual([]);
+    // Back up onto the page before: that one is reported.
+    userScrollTo(window.scrollY - 1000);
+    expect(strip.pages).toEqual([8]);
+  });
+
+  it.each([
+    ['closing the reader', (strip: Strip) => strip.unmount()],
+    ['hiding the page', () => act(() => void window.dispatchEvent(new Event('pagehide')))],
+  ])('%s while it loads saves the page before it', async (_, leave) => {
+    const strip = await reading();
+    scrollWithoutFrame(ON_LAST);
+    leave(strip);
+    expect(strip.pages).toEqual([8]);
+  });
+
+  it('is the only page of a file of one: nothing is reported', async () => {
+    browser.endCard = 100;
+    const strip = await mount([[900, 1350]], {}, []);
+    userScrollTo(maxScroll());
+    act(() => void strip.handle.current!.autoScrollBy(1));
+    await strip.load();
+    frame();
+    expect(strip.pages).toEqual([]);
+  });
+});
+
+describe('only a movement down reaches the last page', () => {
+  /** On page 3, the two short pages below arrive and bring the end up past the window. */
+  async function pushedUpByTheEnd(props: ViewProps = {}) {
+    browser.endCard = 100;
+    const naturals: Natural[] = [...repeat(4, [900, 1350]), [900, 100], [900, 100]];
+    const strip = await mount(naturals, props, [0, 1, 2, 3]);
+    userScrollTo(4990);
+    await strip.load([0, 1, 2, 3]);
+    // With the pages above at their real size: page 3 is the one reported now.
+    userScrollTo(4989);
+    strip.pages.length = 0;
+    await strip.load([4, 5]);
+    frame();
+    frame();
+    expect(window.scrollY).toBe(4900);
+    return strip;
+  }
+
+  it('a pixel up made by the code, at the end, keeps the page', async () => {
+    const strip = await pushedUpByTheEnd();
+    act(() => void strip.handle.current!.autoScrollBy(-1));
+    frame();
+    expect(window.scrollY).toBe(4899);
+    expect(strip.pages).not.toContain(5);
+  });
+
+  it('a pixel down does reach it, and a pixel up then stays on it', async () => {
+    const strip = await pushedUpByTheEnd();
+    act(() => void strip.handle.current!.autoScrollBy(-1));
+    act(() => void strip.handle.current!.autoScrollBy(1));
+    expect(strip.pages).toEqual([5]);
+    act(() => void strip.handle.current!.autoScrollBy(-1));
+    expect(strip.pages).toEqual([5]);
+  });
+});
+
+describe('a correction of 0 px during a scroll by hand', () => {
+  /** The middle of the window 1 px short of page 3; the pages below it are still to arrive. */
+  async function reading() {
+    const strip = await mount(repeat(8, [900, 600]), {}, []);
+    await strip.load([0, 1]);
+    userScrollTo(2059);
+    expect(strip.pages.at(-1)).toBe(2);
+    return strip;
+  }
+
+  it('does not swallow their next pixel', async () => {
+    const strip = await reading();
+    await strip.load([5]);
+    expect(window.scrollY).toBe(2059);
+    userScrollTo(2060);
+    expect(strip.pages.at(-1)).toBe(3);
+  });
+
+  it('does not pull the window back', async () => {
+    browser.ratio = 2;
+    const strip = await reading();
+    await strip.load([4]);
+    act(() => {
+      window.dispatchEvent(new WheelEvent('wheel', { deltaY: 1 }));
+    });
+    store(2060.5);
+    // Its scroll event has not arrived yet when the next image does.
+    await strip.load([5]);
+    expect(window.scrollY).toBe(2060.5);
+    frame();
+    frame();
+    expect(strip.pages.at(-1)).toBe(3);
+  });
+
+  it('nor after the correction itself reported the scroll still waiting for its frame', async () => {
+    const strip = await reading();
+    userScrollTo(2000);
+    act(() => {
+      window.dispatchEvent(new WheelEvent('wheel', { deltaY: 1 }));
+    });
+    store(2059);
+    await strip.load([5]);
+    frame();
+    frame();
+    userScrollTo(2060);
+    expect(strip.pages.at(-1)).toBe(3);
+  });
+});
+
+describe('a scroll still waiting for its frame', () => {
+  const PAGES = repeat(5, [900, 1350]);
+
+  it('is reported when the strip is closed, before the pages leave the document', async () => {
+    const strip = await mount(PAGES);
+    const connected: boolean[] = [];
+    strip.onPageChange.mockImplementation((page) => {
+      strip.pages.push(page);
+      connected.push(strip.list.isConnected);
+    });
+    scrollWithoutFrame(3000);
+    expect(strip.pages).toEqual([]);
+    strip.unmount();
+    expect(strip.pages).toEqual([2]);
+    expect(connected).toEqual([true]);
+    expect(browser.frames.size).toBe(0);
+  });
+
+  it.each([
+    ['pagehide', window, () => window.dispatchEvent(new Event('pagehide'))],
+    [
+      'visibilitychange',
+      document,
+      () => {
+        define(document, 'visibilityState', () => 'hidden');
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+      },
+    ],
+  ] as const)('is reported on %s, before the progress is written', async (type, target, leave) => {
+    // As `useReadingProgress` listens, and registered first: only capture gets ahead of it.
+    const seen: number[][] = [];
+    let pages: number[] = [];
+    const write = () => void seen.push([...pages]);
+    target.addEventListener(type, write);
+    try {
+      const strip = await mount(PAGES);
+      pages = strip.pages;
+      scrollWithoutFrame(3000);
+      act(() => void leave());
+      expect(seen).toEqual([[2]]);
+      frame();
+      expect(strip.pages).toEqual([2]);
+    } finally {
+      target.removeEventListener(type, write);
+      delete (document as { visibilityState?: unknown }).visibilityState;
+    }
+  });
+
+  it('is nothing when there is none', async () => {
+    const strip = await mount(PAGES);
+    userScrollTo(3000);
+    strip.onPageChange.mockClear();
+    store(4500);
+    act(() => void window.dispatchEvent(new Event('pagehide')));
+    strip.unmount();
+    expect(strip.onPageChange).not.toHaveBeenCalled();
+  });
+
+  it('keeps the guard of a document that shrank under the window', async () => {
+    const strip = await mount(PAGES);
+    userScrollTo(maxScroll() - 100);
+    strip.onPageChange.mockClear();
+    // The end card gets shorter: the browser pushes the window to the end.
+    browser.endCard = 100;
+    act(() => {
+      expect(window.scrollY).toBe(maxScroll());
+      browser.dirty = false;
+      window.dispatchEvent(new Event('scroll'));
+    });
+    strip.unmount();
+    expect(strip.onPageChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('what a long file and a moving slider cost', () => {
+  it('mounts at most 12 pages of overscan on each side of a narrow column', async () => {
+    const strip = await mount(repeat(300, [900, 1350]), { stripWidth: 10 });
+    // A phone: a column of 39 px, pages of 59 px.
+    strip.setStageWidth(390);
+    await strip.change({ drawerWidth: 1 });
+    userScrollTo(9000);
+    await strip.load();
+    // 15 on screen; two screens of 55 px estimates would be 30 more on each side.
+    expect(strip.items().length).toBeLessThanOrEqual(15 + 2 * 12);
+    expect(strip.items().length).toBeGreaterThanOrEqual(13 + 2 * 12);
+  });
+
+  it('creates the resize observer and listener once, whatever option changes', async () => {
+    let observers = 0;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor() {
+          observers += 1;
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    const added = vi.spyOn(window, 'addEventListener');
+    try {
+      const strip = await mount(repeat(5, [900, 1350]));
+      const resizeListeners = () => added.mock.calls.filter(([type]) => type === 'resize').length;
+      const mounted = resizeListeners();
+      for (const patch of [{ gap: 48 }, { zoom: 2 }, { stripWidth: 40 }, { cropBorders: true }]) {
+        await strip.change(patch);
+      }
+      expect(observers).toBe(1);
+      expect(resizeListeners()).toBe(mounted);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('renders no page when an option changes that moves nothing on the strip', async () => {
+    const strip = await mount(repeat(5, [900, 1350]));
+    crops.renders.length = 0;
+    await strip.change({ scrollStep: 40 });
+    await strip.change({ scrollStyle: 'smooth' });
+    await strip.change({ onToggleHud: () => undefined });
+    await strip.change({ onPageChange: () => undefined });
+    expect(crops.renders).toEqual([]);
+    // The filter is drawn by each page.
+    await strip.change({ filter: 'brightness(0.5)' });
+    expect(crops.renders.length).toBeGreaterThan(0);
+    expect(strip.container.querySelector('img')!.style.filter).toBe('brightness(0.5)');
   });
 });
 

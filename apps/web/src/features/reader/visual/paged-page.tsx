@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { memo, useLayoutEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { READER_LABELS } from '../../../constants/labels';
 import { PageFailed } from '../reader-error';
@@ -28,8 +28,22 @@ export interface PagedPageProps {
   onSkip(): void;
 }
 
+function sameSize(a: Size | null, b: Size | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.width === b.width && a.height === b.height;
+}
+
+/** The sizes are computed on every render of the view: compared by value. */
+function sameProps(previous: PagedPageProps, next: PagedPageProps): boolean {
+  return (Object.keys(next) as (keyof PagedPageProps)[]).every((key) =>
+    key === 'size' || key === 'box'
+      ? sameSize(previous[key], next[key])
+      : Object.is(previous[key], next[key]),
+  );
+}
+
 /** One page of the window: its image, or the failed card. */
-export function PagedPage({
+export const PagedPage = memo(function PagedPage({
   source,
   pageIndex,
   total,
@@ -84,4 +98,4 @@ export function PagedPage({
       ) : null}
     </div>
   );
-}
+}, sameProps);

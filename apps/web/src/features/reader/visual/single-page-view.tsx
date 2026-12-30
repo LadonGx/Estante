@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { pageBox, pagedPageSize, type Size } from './page-size';
 import { useReadingArea } from './paged-area';
 import { PagedPage } from './paged-page';
-import { describeShown, usePageReports } from './paged-reports';
+import { describeShown, usePageReports, useSkipPage } from './paged-reports';
 import { PagedStage } from './paged-stage';
 import type { PagedViewProps } from './types';
 
@@ -39,6 +39,7 @@ export function SinglePageView({
 }: SinglePageViewProps): ReactElement {
   const stageRef = useRef<HTMLDivElement>(null);
   const { live, onReport } = usePageReports();
+  const skip = useSkipPage(onAction);
   const area = useReadingArea(stageRef, drawerWidth, `${pageIndex}|${fit}|${zoom}|${cropBorders}`);
   const box = pageBox(area, false);
 
@@ -89,7 +90,7 @@ export function SinglePageView({
           filter={filter}
           cropBorders={cropBorders}
           onReport={onReport}
-          onSkip={() => onAction('next')}
+          onSkip={skip}
         />
       ))}
     </PagedStage>

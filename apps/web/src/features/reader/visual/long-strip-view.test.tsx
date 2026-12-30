@@ -281,7 +281,7 @@ describe('LongStripView', () => {
     expect(onPageChange).toHaveBeenCalledTimes(1);
   });
 
-  it('reports the last page when scrolled within 2 px of the bottom of the document', () => {
+  it('reports the last page when scrolled within 2 px of the bottom of the document', async () => {
     const { source } = makeFakeSource(5);
     const onPageChange = vi.fn();
     const estimatedHeight = estimateDefaultPageHeight(900);
@@ -307,8 +307,12 @@ describe('LongStripView', () => {
       window.dispatchEvent(new Event('scroll'));
       flushRaf();
     });
+    // The last page is only reported once it arrived.
+    const image = await screen.findByAltText(READER_LABELS.pageAlt(5, 5));
+    setNaturalSize(image, 900, estimatedHeight);
+    fireEvent.load(image);
 
-    expect(onPageChange).toHaveBeenCalledWith(4);
+    await waitFor(() => expect(onPageChange).toHaveBeenCalledWith(4));
   });
 
   it('toggles HUD on tap anywhere (including sides), ignores drags, scrolls, and clicks on end card controls', async () => {

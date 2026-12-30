@@ -14,9 +14,12 @@ export type KnownPages = ReadonlyMap<number, Size | 'failed'>;
 export interface SpreadRequest {
   /** Where the steps are counted from. */
   readonly base: 'shown' | 'open' | 'offset' | { readonly jump: number };
-  /** Turns after `base`: negative goes back. */
+  /** Turns after `base`: negative goes back. Never more than there are in that direction. */
   readonly steps: number;
-  /** Asked by a turn or a jump of the person: the saved page moves when it is on screen. */
+  /**
+   * `base` was asked by a jump of the person: the saved page moves even with no turn over it. A
+   * correction is only saved when the turns over it add up to something.
+   */
   readonly report: boolean;
 }
 
@@ -36,7 +39,11 @@ export interface Resolved {
   readonly anchor: number;
   /** Pages whose size still decides `target`. */
   readonly missing: readonly number[];
+  /** `request.steps` cut to the spreads there are that way, as far as the known sizes say. */
+  readonly steps: number;
 }
+
+type Waiting = Omit<Resolved, 'steps'>;
 
 export function isWideKnown(known: KnownPages, page: number): boolean {
   const size = known.get(page);
@@ -52,8 +59,22 @@ export function hasPage(spread: Spread, page: number): boolean {
   return page >= spread.first && page <= spread.last;
 }
 
-export function spreadsFor(anchor: number, total: number, known: KnownPages): Spread[] {
-  return buildSpreads({ total, anchor, isWide: (page) => isWideKnown(known, page) });
+/** `known` is replaced, never changed, when a size is learned: the pairs built for it stay good. */
+const built = new WeakMap<KnownPages, Map<string, readonly Spread[]>>();
+
+export function spreadsFor(anchor: number, total: number, known: KnownPages): readonly Spread[] {
+  let byStart = built.get(known);
+  if (byStart === undefined) {
+    byStart = new Map();
+    built.set(known, byStart);
+  }
+  const key = `${anchor}/${total}`;
+  let spreads = byStart.get(key);
+  if (spreads === undefined) {
+    spreads = buildSpreads({ total, anchor, isWide: (page) => isWideKnown(known, page) });
+    byStart.set(key, spreads);
+  }
+  return spreads;
 }
 
 /** The spread's own pages, and the neighbor that would change it by being wide. */
@@ -76,6 +97,13 @@ export function resolveRequest(request: SpreadRequest, book: Book): Resolved {
     return spreads[spreadIndexOf(spreads, page)] ?? { first: page, last: page };
   };
 
+  const waitingAt = (spread: Spread): Waiting | null => {
+    const missing = missingFor(spread, anchor, book);
+    return missing.length > 0 ? { target: spread, anchor, missing } : null;
+  };
+  /** The first spread on the way whose sizes are not all known: the one to wait for. */
+  let waiting: Waiting | null = null;
+
   let target: Spread;
   const { base } = request;
   if (base === 'shown') {
@@ -93,17 +121,19 @@ export function resolveRequest(request: SpreadRequest, book: Book): Resolved {
     } else {
       // The spread that has the page, then its first page becomes the anchor.
       target = at(base.jump);
-      const missing = missingFor(target, anchor, book);
-      if (missing.length > 0) return { target, anchor, missing };
-      anchor = target.first;
-      target = at(anchor);
+      waiting = waitingAt(target);
+      if (waiting === null) {
+        anchor = target.first;
+        target = at(anchor);
+      }
     }
-    const missing = missingFor(target, anchor, book);
-    if (missing.length > 0) return { target, anchor, missing };
+    waiting ??= waitingAt(target);
   }
 
+  // The walk goes on past a spread it has to wait for, to count how many turns exist.
   const forward = request.steps > 0;
-  for (let step = 0; step < Math.abs(request.steps); step += 1) {
+  let steps = 0;
+  while (steps < Math.abs(request.steps)) {
     const page = forward ? target.last + 1 : target.first - 1;
     if (page < 0 || page >= total) break;
     const next = at(page);
@@ -111,10 +141,10 @@ export function resolveRequest(request: SpreadRequest, book: Book): Resolved {
     target = forward
       ? { first: Math.max(next.first, page), last: next.last }
       : { first: next.first, last: Math.min(next.last, page) };
-    const missing = missingFor(target, anchor, book);
-    if (missing.length > 0) return { target, anchor, missing };
+    steps += 1;
+    waiting ??= waitingAt(target);
   }
-  return { target, anchor, missing: [] };
+  return { ...(waiting ?? { target, anchor, missing: [] }), steps: forward ? steps : 0 - steps };
 }
 
 /**

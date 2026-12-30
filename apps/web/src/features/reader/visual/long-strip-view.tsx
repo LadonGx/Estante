@@ -17,6 +17,7 @@ import {
   anchorAt,
   clampPageIndex,
   computeOverscanCount,
+  isAtDocumentEnd,
   isInteractiveTarget,
   isTapGesture,
   measureDocumentTop,
@@ -231,6 +232,10 @@ export function LongStripView({
 
   const lastReportedPageRef = useRef<number>(clampPageIndex(initialPageIndex, total));
   const readyRef = useRef<boolean | null>(null);
+  /** Reading got to the last page, or to the end, before that page arrived: it is owed it. */
+  const arrivedRef = useRef(false);
+  /** Evaluates the scroll still waiting for its frame, if there is one. */
+  const flushScrollRef = useRef<(measure: boolean) => void>(() => undefined);
   const onPageChangeRef = useRef(onPageChange);
   const onToggleHudRef = useRef(onToggleHud);
   const onReadyChangeRef = useRef(onReadyChange);
@@ -292,26 +297,57 @@ export function LongStripView({
     onReadyChangeRef.current?.(ready);
   }, [pageAtWindow]);
 
+  /**
+   * Reading brought the window to `scrollY`, `movement` px down (negative: up).
+   *
+   * The last page marks the file as read, so reading does not report it before it arrived (loaded
+   * or failed): the page before it is reported, and `handleSettled` owes it. One already reported
+   * stays. Once it arrived, the end of the document stands for it only for a movement down.
+   */
   const report = useCallback(
-    (scrollY: number, height: number, documentHeight: number): void => {
+    (scrollY: number, height: number, documentHeight: number, movement: number): void => {
       if (total <= 0) return;
+      const last = total - 1;
       const { offsets, heights } = layoutRef.current;
       const index = pageAtWindow(scrollY, height / 2);
       const start = scrollMarginRef.current + (offsets[index] ?? 0);
-      const page = resolveCurrentPageIndex({
+      const alreadyLast = lastReportedPageRef.current === last;
+      const lastArrived = settledRef.current.has(last);
+      let page = resolveCurrentPageIndex({
         items: [{ index, start, end: start + (heights[index] ?? 0) }],
         total,
         scrollY,
         viewportHeight: height,
-        documentHeight,
+        // A document of no height has no end: only the middle of the window is left.
+        documentHeight: alreadyLast || (lastArrived && movement > 0) ? documentHeight : 0,
       });
-      if (page !== lastReportedPageRef.current) {
+
+      const held = !lastArrived && !alreadyLast;
+      const atEnd = isAtDocumentEnd(scrollY, height, documentHeight);
+      // Owed to a reading that moved onto the last page or down to the end, for as long as it
+      // stays on either.
+      if (!held || (index !== last && (!atEnd || movement < 0))) arrivedRef.current = false;
+      else if ((index === last && movement !== 0) || (atEnd && movement > 0)) {
+        arrivedRef.current = true;
+      }
+      if (held && page === last) page = last - 1;
+
+      if (page >= 0 && page !== lastReportedPageRef.current) {
         lastReportedPageRef.current = page;
         onPageChangeRef.current(page);
       }
     },
     [pageAtWindow, total],
   );
+
+  /** Whether the window is where the last page is: its middle on it, or at the end. */
+  const isOnLastPage = useCallback((): boolean => {
+    const height = getViewportHeight();
+    return (
+      pageAtWindow(window.scrollY, height / 2) === total - 1 ||
+      isAtDocumentEnd(window.scrollY, height, getDocumentHeight())
+    );
+  }, [pageAtWindow, total]);
 
   /** Makes the anchor the point at the middle of the window, `scrollY` being where the page is. */
   const captureAnchor = useCallback((scrollY: number, height: number): void => {
@@ -387,7 +423,10 @@ export function LongStripView({
     }
     // Already there: writing would only stop a momentum scroll.
     if (Math.abs(Math.max(0, target) - window.scrollY) < 0.5) {
-      lastCodeScrollYRef.current = window.scrollY;
+      // Still where the person left it: it is not the code's, and their next pixel must count.
+      const persons =
+        lastCodeScrollYRef.current === null && window.scrollY === prevScrollYRef.current;
+      if (!persons) lastCodeScrollYRef.current = window.scrollY;
       prevScrollYRef.current = window.scrollY;
       prevDocHeightRef.current = getDocumentHeight();
       // The browser may have got there by itself (a shorter document), before its scroll event.
@@ -429,7 +468,11 @@ export function LongStripView({
 
     // The scroll waiting for its frame will look like one of ours after this: report it now.
     // At the end only when it was the end before the change too.
-    report(scrollY, previousHeight, Math.max(prevDocHeightRef.current, documentHeight));
+    const movement = scrollY - prevScrollYRef.current;
+    report(scrollY, previousHeight, Math.max(prevDocHeightRef.current, documentHeight), movement);
+    // Seen: from here on it is where the person left the window.
+    prevScrollYRef.current = scrollY;
+    lastCodeScrollYRef.current = null;
     return true;
   }, [captureAnchor, isUserScrollActive, report]);
 
@@ -488,6 +531,8 @@ export function LongStripView({
         listRef.current.style.width = `${next.columnWidth}px`;
       }
       if (live) applyCodePosition();
+      // The correction took the window away from the last page: reading is not there anymore.
+      if (arrivedRef.current && !isOnLastPage()) arrivedRef.current = false;
       setLayout(next);
       updateReady();
       return sizesChanged;
@@ -496,6 +541,7 @@ export function LongStripView({
       applyCodePosition,
       captureSide,
       dropGesture,
+      isOnLastPage,
       pageAtWindow,
       renewAnchor,
       total,
@@ -534,8 +580,15 @@ export function LongStripView({
       if (settled) settledRef.current.add(pageIndex);
       else settledRef.current.delete(pageIndex);
       updateReady();
+
+      // The last page reached a reading that was waiting for it. Its size is already applied.
+      if (!settled || pageIndex !== total - 1 || !arrivedRef.current) return;
+      arrivedRef.current = false;
+      if (isOnLastPage()) {
+        report(window.scrollY, getViewportHeight(), getDocumentHeight(), 1);
+      }
     },
-    [updateReady],
+    [isOnLastPage, report, total, updateReady],
   );
 
   const measureLayout = useCallback(
@@ -578,16 +631,19 @@ export function LongStripView({
     sideRef.current = null;
     gestureRef.current = null;
     readingRef.current = null;
+    arrivedRef.current = false;
   }, [source]);
+
+  useLayoutEffect(() => {
+    // The very first measurement only corrects the initial estimate: nothing to re-anchor yet.
+    measureLayout(layoutMountedRef.current);
+    layoutMountedRef.current = true;
+  }, [fit, stripWidth, stretch, gap, cropBorders, zoom, drawerWidth, source, measureLayout]);
 
   useLayoutEffect(() => {
     const stageNode = stageRef.current;
     const columnNode = columnRef.current;
     const listNode = listRef.current;
-
-    // The very first measurement only corrects the initial estimate: nothing to re-anchor yet.
-    measureLayout(layoutMountedRef.current);
-    layoutMountedRef.current = true;
 
     // Outside of React's own cycle: the pages must move in the same frame as the scroll.
     const remeasure = (): void => flushSync(() => measureLayout(true));
@@ -604,7 +660,7 @@ export function LongStripView({
       observer?.disconnect();
       window.removeEventListener('resize', remeasure);
     };
-  }, [fit, stripWidth, stretch, gap, cropBorders, zoom, drawerWidth, source, measureLayout]);
+  }, [measureLayout]);
 
   // Re-apply the held anchor or pinned page once React has drawn the new sizes.
   // Never runs on viewportHeight alone.
@@ -667,14 +723,18 @@ export function LongStripView({
         // Asking to go further down at the end is reading the last page: a late image may have
         // brought the end here by itself. A strip that cannot scroll is only marked by the end card.
         if (end <= 0) return false;
-        // A page still behind its placeholder has not been seen: the caller has to ask again.
-        if (!settledRef.current.has(total - 1)) return true;
+        // A page still behind its placeholder has not been seen: reading is owed it, and the
+        // caller asks again. The pinned page stays, which keeps the window at the end.
+        if (!settledRef.current.has(total - 1)) {
+          report(before, height, getDocumentHeight(), pixels);
+          return true;
+        }
         releaseHold();
         lastCodeScrollYRef.current = before;
         prevScrollYRef.current = before;
         prevDocHeightRef.current = getDocumentHeight();
         captureAnchor(before, height);
-        report(before, height, getDocumentHeight());
+        report(before, height, getDocumentHeight(), pixels);
         return false;
       }
 
@@ -689,7 +749,7 @@ export function LongStripView({
         pointerOriginRef.current = { ...origin, scrollY: origin.scrollY + scrollY - before };
       }
       captureAnchor(scrollY, height);
-      report(scrollY, height, getDocumentHeight());
+      report(scrollY, height, getDocumentHeight(), pixels);
       updateReady();
       return true;
     },
@@ -745,6 +805,7 @@ export function LongStripView({
       anchorRef.current = null;
       gestureRef.current = null;
       readingRef.current = null;
+      arrivedRef.current = false;
 
       if (clamped !== lastReportedPageRef.current) {
         lastReportedPageRef.current = clamped;
@@ -903,7 +964,8 @@ export function LongStripView({
       openUserScrollWindow();
     }
 
-    function evaluateCurrentPage(): void {
+    /** `measure`: whether a change of width found on the way may still be applied. */
+    function evaluateCurrentPage(measure: boolean): void {
       rafId = null;
       if (!didInitialScrollRef.current || total <= 0) return;
 
@@ -933,7 +995,7 @@ export function LongStripView({
 
       if (!activeUser) {
         if (currentWidth !== layoutRef.current.stageWidth) {
-          flushSync(() => measureLayout(true));
+          if (measure) flushSync(() => measureLayout(true));
           return;
         }
         if (currentViewportHeight !== prevViewportHeightRef.current) {
@@ -971,11 +1033,24 @@ export function LongStripView({
       holdingAnchorRef.current = false;
       suppressHeightClampRef.current = false;
       lastCodeScrollYRef.current = null;
+      const movement = window.scrollY - prevScrollYRef.current;
       prevScrollYRef.current = window.scrollY;
       prevDocHeightRef.current = documentHeight;
       captureAnchor(window.scrollY, currentViewportHeight);
-      report(window.scrollY, currentViewportHeight, documentHeight);
+      report(window.scrollY, currentViewportHeight, documentHeight, movement);
     }
+
+    function flushPendingScroll(measure: boolean): void {
+      if (rafId === null) return;
+      window.cancelAnimationFrame(rafId);
+      evaluateCurrentPage(measure);
+    }
+    flushScrollRef.current = flushPendingScroll;
+
+    const flushOnPageHide = (): void => flushPendingScroll(true);
+    const flushOnHidden = (): void => {
+      if (document.visibilityState === 'hidden') flushPendingScroll(true);
+    };
 
     function handleScroll(): void {
       const own = readingRef.current;
@@ -986,7 +1061,7 @@ export function LongStripView({
       updateReady();
       if (isCodeScroll()) return;
       if (rafId !== null) return;
-      rafId = window.requestAnimationFrame(evaluateCurrentPage);
+      rafId = window.requestAnimationFrame(() => evaluateCurrentPage(true));
     }
 
     window.addEventListener('wheel', onWheel, { passive: true });
@@ -999,7 +1074,12 @@ export function LongStripView({
     window.addEventListener('pointerup', onPointerEnd, { passive: true });
     window.addEventListener('pointercancel', onPointerEnd, { passive: true });
     window.addEventListener('scroll', handleScroll, { passive: true });
+    // Capture: before the listeners that write the progress, which are not.
+    window.addEventListener('pagehide', flushOnPageHide, true);
+    window.addEventListener('visibilitychange', flushOnHidden, true);
     return () => {
+      window.removeEventListener('pagehide', flushOnPageHide, true);
+      window.removeEventListener('visibilitychange', flushOnHidden, true);
       window.removeEventListener('wheel', onWheel);
       window.removeEventListener('touchstart', onTouchStart);
       window.removeEventListener('touchmove', onTouchMove);
@@ -1025,6 +1105,10 @@ export function LongStripView({
     updateReady,
     zoomGestures,
   ]);
+
+  // A layout effect: it runs before the pages leave the document, and before the reader's effects
+  // that write the progress are cleaned up.
+  useLayoutEffect(() => () => flushScrollRef.current(false), []);
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const button = event.button ?? 0;

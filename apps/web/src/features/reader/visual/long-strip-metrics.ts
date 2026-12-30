@@ -8,6 +8,8 @@ export const FALLBACK_VIEWPORT_HEIGHT = 800;
 export const TAP_MOVEMENT_THRESHOLD_PX = 10;
 export const BOTTOM_SCROLL_EPSILON_PX = 2;
 export const OVERSCAN_VIEWPORTS = 2;
+/** Per side: a narrow column has very low pages, and each mounted one holds its image. */
+export const MAX_OVERSCAN_PAGES = 12;
 
 const INTERACTIVE_SELECTOR =
   'a, button, input, select, textarea, summary, [role="button"], [role="link"]';
@@ -168,12 +170,25 @@ export function scrollYForViewportAnchor(
   return Math.max(0, pageStart + anchor.fraction * pageHeight - viewportHeight / 2);
 }
 
-/** Computes item overscan count covering approximately 2 viewports above and below. */
+/** Computes item overscan count covering approximately 2 viewports above and below, capped. */
 export function computeOverscanCount(viewportHeight: number, estimatedPageHeight: number): number {
   const safeViewport = viewportHeight > 0 ? viewportHeight : FALLBACK_VIEWPORT_HEIGHT;
   const safeEstimate =
     estimatedPageHeight > 0 ? estimatedPageHeight : estimateDefaultPageHeight(LONG_STRIP_MAX_WIDTH);
-  return Math.max(1, Math.ceil((safeViewport * OVERSCAN_VIEWPORTS) / safeEstimate));
+  const pages = Math.ceil((safeViewport * OVERSCAN_VIEWPORTS) / safeEstimate);
+  return Math.min(MAX_OVERSCAN_PAGES, Math.max(1, pages));
+}
+
+/** Whether a window at `scrollY` is at the end of a document that scrolls (within 2 px). */
+export function isAtDocumentEnd(
+  scrollY: number,
+  viewportHeight: number,
+  documentHeight: number,
+): boolean {
+  return (
+    documentHeight > viewportHeight &&
+    scrollY + viewportHeight >= documentHeight - BOTTOM_SCROLL_EPSILON_PX
+  );
 }
 
 /** Distance from the top of the document, required by `useWindowVirtualizer`'s `scrollMargin`. */
@@ -194,12 +209,7 @@ export function resolveCurrentPageIndex({
 }: CurrentPageInput): number {
   if (total <= 0) return 0;
 
-  if (
-    documentHeight > viewportHeight &&
-    scrollY + viewportHeight >= documentHeight - BOTTOM_SCROLL_EPSILON_PX
-  ) {
-    return total - 1;
-  }
+  if (isAtDocumentEnd(scrollY, viewportHeight, documentHeight)) return total - 1;
 
   const first = items[0];
   if (!first) return 0;
