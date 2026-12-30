@@ -7,6 +7,8 @@ export const END_CARD_ESTIMATED_HEIGHT_PX = 180;
 export const FALLBACK_VIEWPORT_WIDTH = 1024;
 export const FALLBACK_VIEWPORT_HEIGHT = 800;
 export const BOTTOM_SCROLL_EPSILON_PX = 1;
+/** Slack for the end of the scroll: a zoomed display gives fractional positions. */
+export const CLAMP_EPSILON_PX = 2;
 export const INITIAL_JUMP_STABLE_FRAMES = 2;
 export const INITIAL_JUMP_TIMEOUT_MS = 250;
 
@@ -27,27 +29,6 @@ export interface ResolveCurrentPageInput {
   readonly scrollY: number;
   readonly viewportHeight: number;
   readonly scrollHeight: number;
-  readonly listOffsetTop?: number;
-}
-
-export interface ScrollAnchor {
-  /** 1-based page number currently anchored at the viewport center. */
-  readonly pageNumber: number;
-  /** Viewport vertical center offset inside the page as a `[0, 1]` fraction of its height. */
-  readonly ratio: number;
-  /** Viewport horizontal center as a `[0, 1]` fraction of the scrollable content width. */
-  readonly horizontalRatio: number;
-}
-
-export interface CaptureAnchorInput {
-  readonly items: readonly PdfPageSpan[];
-  readonly numPages: number;
-  readonly scrollY: number;
-  readonly scrollX: number;
-  readonly viewportWidth: number;
-  readonly viewportHeight: number;
-  readonly scrollHeight: number;
-  readonly contentWidth: number;
   readonly listOffsetTop?: number;
 }
 
@@ -74,14 +55,14 @@ export function hasPageSizeChanged(previous: PdfPageSize, next: PdfPageSize): bo
   );
 }
 
-/** Computes a page's CSS box size for the current zoom and viewport width. */
+/** Computes a page's CSS box size for the current zoom and width of the reading area. */
 export function computePageCssSize(
   sizeAt1: PdfPageSize,
   zoom: PdfZoom,
-  viewportWidth: number,
+  areaWidth: number,
 ): CssSize {
-  const safeViewport = viewportWidth > 0 ? viewportWidth : FALLBACK_VIEWPORT_WIDTH;
-  const scale = zoomScale(zoom, sizeAt1.width, safeViewport);
+  const safeArea = areaWidth > 0 ? areaWidth : FALLBACK_VIEWPORT_WIDTH;
+  const scale = zoomScale(zoom, sizeAt1.width, safeArea);
   return {
     width: Math.max(1, sizeAt1.width * scale),
     height: Math.max(1, sizeAt1.height * scale),
@@ -98,66 +79,21 @@ export function computePdfOverscan(viewportHeight: number, estimatedPageHeight: 
   return estimatedPageHeight > safeViewport ? 1 : 2;
 }
 
-/** Computes the list-relative `[start, end]` span of `pageNumber` for a given layout. */
-export function computePageSpan(
-  pageNumber: number,
-  numPages: number,
-  pageSizes: ReadonlyMap<number, PdfPageSize>,
-  initialPageSize: PdfPageSize,
-  zoom: PdfZoom,
-  viewportWidth: number,
-  gap: number = PAGE_GAP_PX,
-): PdfPageSpan {
-  const clamped = clampPdfPageNumber(pageNumber, numPages);
-  let start = 0;
-  for (let p = 1; p < clamped; p++) {
-    const sizeAt1 = getPageSizeAt1(pageSizes, p, initialPageSize);
-    start += computePageCssSize(sizeAt1, zoom, viewportWidth).height + gap;
-  }
-  const targetSizeAt1 = getPageSizeAt1(pageSizes, clamped, initialPageSize);
-  const targetHeight = computePageCssSize(targetSizeAt1, zoom, viewportWidth).height;
-  return {
-    pageNumber: clamped,
-    start,
-    end: start + targetHeight,
-  };
-}
-
-/** Builds list-relative `[start, end]` spans for all pages `1..numPages`. */
-export function buildPageSpans(
-  numPages: number,
-  pageSizes: ReadonlyMap<number, PdfPageSize>,
-  initialPageSize: PdfPageSize,
-  zoom: PdfZoom,
-  viewportWidth: number,
-  gap: number = PAGE_GAP_PX,
-): PdfPageSpan[] {
-  const spans: PdfPageSpan[] = [];
-  let start = 0;
-  for (let p = 1; p <= numPages; p++) {
-    const sizeAt1 = getPageSizeAt1(pageSizes, p, initialPageSize);
-    const height = computePageCssSize(sizeAt1, zoom, viewportWidth).height;
-    spans.push({ pageNumber: p, start, end: start + height });
-    start += height + gap;
-  }
-  return spans;
-}
-
 /**
- * Total horizontal width required by the list: at least `viewportWidth`, expanding to
+ * Total horizontal width required by the list: at least the reading area, expanding to
  * `widestPage + 2 * sidePaddingPx` so wide pages trigger document horizontal scroll.
  */
 export function computeContentWidth(
   pageWidths: readonly number[],
-  viewportWidth: number,
+  areaWidth: number,
   sidePaddingPx: number = PAGE_SIDE_PADDING_PX,
 ): number {
-  const safeViewport = viewportWidth > 0 ? viewportWidth : FALLBACK_VIEWPORT_WIDTH;
+  const safeArea = areaWidth > 0 ? areaWidth : FALLBACK_VIEWPORT_WIDTH;
   let widest = 0;
   for (const width of pageWidths) {
     if (width > widest) widest = width;
   }
-  return Math.max(safeViewport, Math.ceil(widest + 2 * sidePaddingPx));
+  return Math.max(safeArea, Math.ceil(widest + 2 * sidePaddingPx));
 }
 
 /**
@@ -206,84 +142,38 @@ export function resolveCurrentPdfPage({
   return first !== null ? clampPdfPageNumber(first.pageNumber, numPages) : 1;
 }
 
-/** Captures the viewport horizontal center as a `[0, 1]` fraction of the scrollable content width. */
-export function captureHorizontalRatio(
+/**
+ * The point of the page at the middle of the reading area, as a fraction of the page width. Pages
+ * are centered in the list, so a list that fits the area gives 0.5.
+ */
+export function computeSideFraction(
   scrollX: number,
-  viewportWidth: number,
+  areaWidth: number,
   contentWidth: number,
+  pageWidth: number,
 ): number {
-  const safeViewport = viewportWidth > 0 ? viewportWidth : FALLBACK_VIEWPORT_WIDTH;
-  const effectiveWidth = Math.max(safeViewport, contentWidth);
-  if (effectiveWidth <= 0) return 0.5;
-  const centerX = Math.max(0, scrollX) + safeViewport / 2;
-  return Math.max(0, Math.min(1, centerX / effectiveWidth));
+  if (!(pageWidth > 0)) return 0.5;
+  return (Math.max(0, scrollX) + areaWidth / 2 - contentWidth / 2) / pageWidth + 0.5;
 }
 
-/** Computes the new `scrollX` that keeps `horizontalRatio` at the viewport horizontal center. */
-export function restoreScrollLeftForAnchor(
-  horizontalRatio: number,
-  newViewportWidth: number,
-  newContentWidth: number,
+/** The `scrollX` that puts `fraction` of the page width back at the middle of the reading area. */
+export function scrollLeftForSide(
+  fraction: number,
+  areaWidth: number,
+  contentWidth: number,
+  pageWidth: number,
 ): number {
-  const safeViewport = newViewportWidth > 0 ? newViewportWidth : FALLBACK_VIEWPORT_WIDTH;
-  const effectiveWidth = Math.max(safeViewport, newContentWidth);
-  const maxScrollLeft = Math.max(0, effectiveWidth - safeViewport);
-  if (maxScrollLeft === 0) return 0;
-  const clampedRatio = Math.max(0, Math.min(1, horizontalRatio));
-  const targetLeft = clampedRatio * effectiveWidth - safeViewport / 2;
-  return Math.max(0, Math.min(maxScrollLeft, Math.round(targetLeft)));
+  const range = Math.max(0, contentWidth - areaWidth);
+  const left = contentWidth / 2 + (fraction - 0.5) * pageWidth - areaWidth / 2;
+  return Math.max(0, Math.min(range, left));
 }
 
-/** Captures the current page, vertical ratio inside it, and horizontal center ratio before re-layout. */
-export function captureScrollAnchor({
-  items,
-  numPages,
-  scrollY,
-  scrollX,
-  viewportWidth,
-  viewportHeight,
-  scrollHeight,
-  contentWidth,
-  listOffsetTop = 0,
-}: CaptureAnchorInput): ScrollAnchor {
-  const pageNumber = resolveCurrentPdfPage({
-    items,
-    numPages,
-    scrollY,
-    viewportHeight,
-    scrollHeight,
-    listOffsetTop,
-  });
-  const center = scrollY + viewportHeight / 2 - listOffsetTop;
-  const span = items.find((item) => item.pageNumber === pageNumber);
-
-  let ratio = 0;
-  if (span) {
-    const height = span.end - span.start;
-    if (height > 0) {
-      ratio = Math.max(0, Math.min(1, (center - span.start) / height));
-    }
-  }
-
-  return {
-    pageNumber,
-    ratio,
-    horizontalRatio: captureHorizontalRatio(scrollX, viewportWidth, contentWidth),
-  };
-}
-
-/** Computes the new `scrollY` that restores `anchor.ratio` of `newPageSpan` to the viewport center. */
-export function restoreScrollTopForAnchor(
-  anchor: Pick<ScrollAnchor, 'ratio'>,
-  newPageSpan: Pick<PdfPageSpan, 'start' | 'end'>,
-  newViewportHeight: number,
-  listOffsetTop: number = 0,
-): number {
-  const clampedRatio = Math.max(0, Math.min(1, anchor.ratio));
-  const height = Math.max(0, newPageSpan.end - newPageSpan.start);
-  const targetCenterInList = newPageSpan.start + clampedRatio * height;
-  const targetScrollY = targetCenterInList + listOffsetTop - newViewportHeight / 2;
-  return Math.max(0, Math.round(targetScrollY));
+/**
+ * Whether a scroll position went back only because the document ends before it now: the browser
+ * pushed it there, nobody scrolled. A person going back from the end could still be where they were.
+ */
+export function isPushedToEnd(previous: number, current: number, max: number): boolean {
+  return previous > max + 1 && current >= max - CLAMP_EPSILON_PX;
 }
 
 /** Distance from the top of the document, used as `useWindowVirtualizer`'s `scrollMargin`. */

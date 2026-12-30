@@ -13,10 +13,17 @@ import { MemoryRouter, useLocation } from 'react-router';
 import { newId, type Progress, type Work, type WorkFile, defaultWorkFields } from '@estante/shared';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { workPath } from '../../../app/routes';
-import { mockViewport } from '../../../app/test-utils';
+import {
+  DESKTOP_QUERY,
+  PHONE_LANDSCAPE_QUERY,
+  READER_DESKTOP_QUERY,
+  type ReaderLayout,
+} from '../../../app/use-media-query';
 import {
   EPUB_LABELS,
   PDF_LABELS,
+  PDF_READER_SHORTCUTS,
+  READER_CONTROLS_LABELS,
   READER_ERROR_LABELS,
   READER_LABELS,
 } from '../../../constants/labels';
@@ -65,14 +72,11 @@ vi.mock('../../import/pdf', () => ({
 }));
 
 import { PdfReader } from './pdf-reader';
-import { effectivePercent, FIT_WIDTH, zoomIn, zoomScale } from './zoom';
 
 const NOW = '2026-01-01T12:00:00.000Z';
 const HASH = '0'.repeat(64);
 const PAGE_WIDTH = 612;
 const PAGE_HEIGHT = 792;
-/** jsdom has no layout: the list falls back to `window.innerWidth`. */
-const VIEWPORT_WIDTH = 1024;
 
 // ---------------------------------------------------------------------------------------------
 // Data
@@ -241,8 +245,30 @@ let scrollY = 0;
 const originalShowModal = HTMLDialogElement.prototype.showModal;
 const originalClose = HTMLDialogElement.prototype.close;
 
+function mockLayout(layout: ReaderLayout): void {
+  const matching: Record<ReaderLayout, string[]> = {
+    desktop: [DESKTOP_QUERY, READER_DESKTOP_QUERY],
+    tablet: [DESKTOP_QUERY],
+    'phone-landscape': [DESKTOP_QUERY, PHONE_LANDSCAPE_QUERY],
+    phone: [],
+  };
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: matching[layout].includes(query),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  );
+}
+
 beforeEach(() => {
-  mockViewport(true);
+  mockLayout('desktop');
   mocks.getDocument.mockReset();
   mocks.ensurePdfWorker.mockReset();
   store = new MemoryFileStore();
@@ -306,7 +332,8 @@ async function openReader(session: ReaderSession, pdf: MockPdf) {
   await seed(session);
   const task = mockOpen(pdf);
   const utils = render(<Harness session={session} />);
-  await screen.findByTestId('pdf-hud-chips');
+  // The tools come once it is known where the progress bar goes.
+  await screen.findByRole('toolbar', { name: READER_CONTROLS_LABELS.tools });
   return { ...utils, task };
 }
 
@@ -315,8 +342,8 @@ async function waitForInitialJump(): Promise<void> {
   await waitFor(() => expect(recordSpy).toHaveBeenCalled());
 }
 
-function chipsHidden(): boolean {
-  return screen.getByTestId('pdf-hud-chips').getAttribute('aria-hidden') === 'true';
+function controlsHidden(): boolean {
+  return screen.getByTestId('reader-controls').getAttribute('aria-hidden') === 'true';
 }
 
 function press(key: string): void {
@@ -429,7 +456,7 @@ describe('opening', () => {
 
     await waitFor(() => expect(mocks.getDocument).toHaveBeenCalled());
     expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
-    expect(screen.queryByTestId('pdf-hud-chips')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('reader-controls')).not.toBeInTheDocument();
   });
 });
 
@@ -440,7 +467,7 @@ describe('error screens', () => {
       'href',
       workPath(session.work.id),
     );
-    expect(screen.queryByTestId('pdf-hud-chips')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('reader-controls')).not.toBeInTheDocument();
   }
 
   it('shows the missing-file screen when the blob is gone (NotFoundError)', async () => {
@@ -517,9 +544,9 @@ describe('outline', () => {
     expect(pdf.getOutline).toHaveBeenCalledTimes(1);
 
     const sheet = openOutline();
-    expect(within(sheet).getByRole('button', { name: 'Parte I' })).toBeDisabled();
-    expect(within(sheet).getByRole('button', { name: 'Capítulo 2' })).toBeEnabled();
-    expect(within(sheet).getByRole('button', { name: 'Capítulo 150' })).toBeEnabled();
+    expect(within(sheet).getByRole('button', { name: /^Parte I\b/ })).toBeDisabled();
+    expect(within(sheet).getByRole('button', { name: /^Capítulo 2\b/ })).toBeEnabled();
+    expect(within(sheet).getByRole('button', { name: /^Capítulo 150\b/ })).toBeEnabled();
     // Nothing is resolved up front.
     expect(pdf.getDestination).not.toHaveBeenCalled();
     expect(pdf.getPageIndex).not.toHaveBeenCalled();
@@ -533,7 +560,7 @@ describe('outline', () => {
     vi.mocked(window.scrollTo).mockClear();
 
     const sheet = openOutline();
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Capítulo 2' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: /^Capítulo 2\b/ }));
 
     await waitFor(() => expect(window.scrollTo).toHaveBeenCalled());
     expect(pdf.getDestination).toHaveBeenCalledWith('cap2');
@@ -613,16 +640,16 @@ describe('outline', () => {
     // Nothing is known before an entry is resolved.
     expect(within(openOutline()).queryByRole('button', { current: true })).not.toBeInTheDocument();
     fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Capítulo 150' }),
+      within(screen.getByRole('dialog')).getByRole('button', { name: /^Capítulo 150\b/ }),
     );
     await waitFor(() => expect(pageIndicator(150)).toBeInTheDocument());
 
     const sheet = openOutline();
-    expect(within(sheet).getByRole('button', { name: 'Capítulo 150' })).toHaveAttribute(
+    expect(within(sheet).getByRole('button', { name: /^Capítulo 150\b/ })).toHaveAttribute(
       'aria-current',
       'true',
     );
-    expect(within(sheet).getByRole('button', { name: 'Capítulo 2' })).not.toHaveAttribute(
+    expect(within(sheet).getByRole('button', { name: /^Capítulo 2\b/ })).not.toHaveAttribute(
       'aria-current',
     );
   });
@@ -633,12 +660,12 @@ describe('outline', () => {
     await screen.findByRole('button', { name: EPUB_LABELS.toc });
 
     const sheet = openOutline();
-    const broken = within(sheet).getByRole('button', { name: 'Destino quebrado' });
+    const broken = within(sheet).getByRole('button', { name: /^Destino quebrado\b/ });
     expect(broken).toBeEnabled();
     fireEvent.click(broken);
 
     await waitFor(() =>
-      expect(within(sheet).getByRole('button', { name: 'Destino quebrado' })).toBeDisabled(),
+      expect(within(sheet).getByRole('button', { name: /^Destino quebrado\b/ })).toBeDisabled(),
     );
     // The panel stays open: nothing was reached.
     expect(screen.getByRole('dialog', { name: EPUB_LABELS.toc })).toBeInTheDocument();
@@ -696,17 +723,17 @@ describe('outline', () => {
   });
 });
 
-describe('HUD', () => {
+describe('controls', () => {
   it('toggles on a click on the page area', async () => {
     await openReader(makeSession(), makePdf(3));
     const stage = screen.getByRole('region', { name: PDF_LABELS.document });
-    expect(chipsHidden()).toBe(false);
+    expect(controlsHidden()).toBe(false);
 
     fireEvent.click(stage);
-    expect(chipsHidden()).toBe(true);
+    expect(controlsHidden()).toBe(true);
 
     fireEvent.click(stage);
-    expect(chipsHidden()).toBe(false);
+    expect(controlsHidden()).toBe(false);
   });
 
   it('does not toggle while text is selected', async () => {
@@ -718,11 +745,11 @@ describe('HUD', () => {
     } as unknown as Selection);
 
     fireEvent.click(stage);
-    expect(chipsHidden()).toBe(false);
+    expect(controlsHidden()).toBe(false);
 
     getSelection.mockReturnValue({ isCollapsed: true, toString: () => '' } as unknown as Selection);
     fireEvent.click(stage);
-    expect(chipsHidden()).toBe(true);
+    expect(controlsHidden()).toBe(true);
   });
 
   it('does not toggle when the click lands on a button inside the page area', async () => {
@@ -734,16 +761,16 @@ describe('HUD', () => {
 
     fireEvent.click(button);
 
-    expect(chipsHidden()).toBe(false);
+    expect(controlsHidden()).toBe(false);
   });
 
   it('toggles with X', async () => {
     await openReader(makeSession(), makePdf(3));
 
     press('x');
-    expect(chipsHidden()).toBe(true);
+    expect(controlsHidden()).toBe(true);
     press('X');
-    expect(chipsHidden()).toBe(false);
+    expect(controlsHidden()).toBe(false);
   });
 
   it('has no controls for features the PDF reader does not have', async () => {
@@ -753,58 +780,22 @@ describe('HUD', () => {
   });
 });
 
+const zoomValue = (percent: number): HTMLElement =>
+  screen.getByRole('button', { name: PDF_LABELS.zoomValueFull(percent) });
+
 describe('keyboard', () => {
-  const fitPercent = effectivePercent(zoomScale(FIT_WIDTH, PAGE_WIDTH, VIEWPORT_WIDTH));
-
-  function zoomedInPercent(): number {
-    const next = zoomIn(FIT_WIDTH, fitPercent);
-    if (next.mode !== 'percent') throw new Error('zoomIn must leave fit-width');
-    return next.percent;
-  }
-
-  it('+ zooms in and 0 goes back to "Ajustar à largura"', async () => {
+  it('+ and − walk the steps and 0 goes back to 100 %', async () => {
     await openReader(makeSession(), makePdf(3));
     await waitForInitialJump();
-    expect(screen.getByRole('button', { name: PDF_LABELS.fitWidthFull })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(zoomValue(100)).toHaveTextContent('100%');
 
     press('+');
-    const percent = zoomedInPercent();
-    expect(screen.getByRole('button', { name: PDF_LABELS.zoomReset(percent) })).toBeInTheDocument();
-
-    press('0');
-    expect(screen.getByRole('button', { name: PDF_LABELS.fitWidthFull })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-  });
-
-  it('− zooms out from the fit-width size', async () => {
-    await openReader(makeSession(), makePdf(3));
-    await waitForInitialJump();
-
+    expect(zoomValue(125)).toBeInTheDocument();
     press('-');
-
-    const labelled = screen.getAllByRole('button', { name: /^Zoom em \d+ %/ });
-    expect(labelled).toHaveLength(1);
-    const percent = Number(/(\d+) %/.exec(labelled[0]!.getAttribute('aria-label') ?? '')?.[1]);
-    expect(percent).toBeLessThan(fitPercent);
-  });
-
-  it('the zoom buttons and the label do the same as the keys', async () => {
-    await openReader(makeSession(), makePdf(3));
-    await waitForInitialJump();
-
-    fireEvent.click(screen.getByRole('button', { name: PDF_LABELS.zoomIn }));
-    const percent = zoomedInPercent();
-    fireEvent.click(screen.getByRole('button', { name: PDF_LABELS.zoomReset(percent) }));
-
-    expect(screen.getByRole('button', { name: PDF_LABELS.fitWidthFull })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    press('-');
+    expect(zoomValue(75)).toBeInTheDocument();
+    press('0');
+    expect(zoomValue(100)).toBeInTheDocument();
   });
 
   it('PageDown, PageUp, End and Home move between pages', async () => {
@@ -860,8 +851,13 @@ describe('keyboard', () => {
     press('c');
     expect(screen.getByRole('dialog', { name: READER_LABELS.files })).toBeInTheDocument();
 
+    // With a panel open, only its own key acts.
     press('t');
+    expect(screen.queryByRole('dialog', { name: EPUB_LABELS.toc })).not.toBeInTheDocument();
+    press('c');
     expect(screen.queryByRole('dialog', { name: READER_LABELS.files })).not.toBeInTheDocument();
+
+    press('t');
     expect(screen.getByRole('dialog', { name: EPUB_LABELS.toc })).toBeInTheDocument();
 
     press('t');
@@ -881,7 +877,7 @@ describe('keyboard', () => {
 
     fireEvent.keyDown(document.body, { key: 'x', ctrlKey: true });
 
-    expect(chipsHidden()).toBe(false);
+    expect(controlsHidden()).toBe(false);
   });
 
   it('ignores every key typed in the page input, Esc included', async () => {
@@ -893,8 +889,8 @@ describe('keyboard', () => {
     expect(input).toHaveFocus();
 
     for (const key of ['x', '+', '0', 'PageDown', 'End', 'f']) fireEvent.keyDown(input, { key });
-    expect(chipsHidden()).toBe(false);
-    expect(screen.getByRole('button', { name: PDF_LABELS.fitWidthFull })).toBeInTheDocument();
+    expect(controlsHidden()).toBe(false);
+    expect(zoomValue(100)).toBeInTheDocument();
 
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(pathOf()).toBe('/ler/atual');
@@ -962,7 +958,7 @@ describe('fullscreen', () => {
     await Promise.resolve();
 
     expect(requestFullscreen).toHaveBeenCalledTimes(1);
-    expect(chipsHidden()).toBe(false);
+    expect(controlsHidden()).toBe(false);
   });
 
   it('is hidden, and F does nothing, when the browser does not support it', async () => {
@@ -1015,7 +1011,7 @@ describe('switching files', () => {
     mockOpen(makePdf(300));
 
     const view = render(<Harness session={sessionA} />);
-    await screen.findByTestId('pdf-hud-chips');
+    await screen.findByTestId('reader-controls');
     await waitForInitialJump();
     expect(savedCalls()).toEqual([{ workFileId: files[0]!.id, pageNumber: 1 }]);
 
@@ -1060,5 +1056,403 @@ describe('switching files', () => {
       const own = call.workFileId === files[0]!.id;
       expect(own ? [1, 3] : [3]).toContain(call.pageNumber);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The saved position
+// ---------------------------------------------------------------------------------------------
+
+/** A document as tall as the list says, whose scroll never stays beyond its end. */
+function likeABrowser(): void {
+  const height = (): number =>
+    Math.max(
+      window.innerHeight,
+      Number.parseFloat(
+        document.querySelector<HTMLElement>('[role="region"]')?.style.height ?? '',
+      ) || 0,
+    );
+  Object.defineProperty(document.documentElement, 'scrollHeight', {
+    configurable: true,
+    get: height,
+  });
+  Object.defineProperty(window, 'scrollY', {
+    configurable: true,
+    get: () => {
+      scrollY = Math.max(0, Math.min(scrollY, height() - window.innerHeight));
+      return scrollY;
+    },
+  });
+  vi.spyOn(window, 'scrollTo').mockImplementation((arg?: ScrollToOptions | number) => {
+    if (typeof arg === 'object' && arg.top !== undefined) scrollY = arg.top;
+  });
+}
+
+function scrollEvent(): void {
+  act(() => {
+    window.dispatchEvent(new Event('scroll'));
+  });
+}
+
+interface Saved {
+  pageNumber: number;
+  reachedEnd: boolean;
+}
+
+function savedPositions(): Saved[] {
+  return recordSpy.mock.calls.map(([input]) => {
+    const { locator, reachedEnd } = input as {
+      locator: { pageNumber: number };
+      reachedEnd: boolean;
+    };
+    return { pageNumber: locator.pageNumber, reachedEnd };
+  });
+}
+
+/** Past the 1 s debounce. */
+async function debounce(): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1500);
+  });
+}
+
+describe('the saved position', () => {
+  async function openAt(page: number) {
+    likeABrowser();
+    await openReader(
+      makeSession({ savedPages: { 0: page } }),
+      makePdf(300, { outline: OUTLINE, destinations: DESTINATIONS }),
+    );
+    await waitForInitialJump();
+    await screen.findByRole('button', { name: EPUB_LABELS.toc });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  }
+
+  it('is not moved by zoom, drawer or window size, on a middle page', async () => {
+    await openAt(150);
+
+    for (const key of ['+', '+', '+', '-', '0', '-', '-']) press(key);
+    scrollEvent();
+    for (let time = 0; time < 10; time += 1) {
+      press('t');
+      press('t');
+    }
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    scrollEvent();
+    await debounce();
+
+    expect(savedPositions()).toEqual([{ pageNumber: 150, reachedEnd: false }]);
+  });
+
+  it.each([299, 300])(
+    'is not moved by zoom at the end of the document, on page %i',
+    async (page) => {
+      await openAt(page);
+
+      for (const key of ['-', '-', '+', '+', '+', '0']) {
+        press(key);
+        scrollEvent();
+      }
+      await debounce();
+
+      expect(savedPositions()).toEqual([{ pageNumber: page, reachedEnd: page === 300 }]);
+    },
+  );
+
+  it('keeps a save that is waiting as it is when a correction reaches the end', async () => {
+    await openAt(298);
+
+    press('PageDown');
+    press('-');
+    press('-');
+    scrollEvent();
+    await debounce();
+
+    expect(savedPositions()).toEqual([
+      { pageNumber: 298, reachedEnd: false },
+      { pageNumber: 299, reachedEnd: false },
+    ]);
+  });
+
+  it('follows the person scrolling', async () => {
+    await openAt(150);
+
+    scrollY += 3 * window.innerHeight;
+    scrollEvent();
+    await debounce();
+
+    expect(savedPositions()).toHaveLength(2);
+    expect(savedPositions()[1]!.pageNumber).toBeGreaterThan(150);
+  });
+
+  it('records the last page on End, also when the window is already at the bottom', async () => {
+    await openAt(299);
+    press('-');
+    press('-');
+    scrollEvent();
+
+    press('End');
+    await debounce();
+
+    expect(savedPositions().at(-1)).toEqual({ pageNumber: 300, reachedEnd: true });
+  });
+});
+
+describe('zoom', () => {
+  it('is a group whose value returns to 100 %, with ends at 50 and 300', async () => {
+    await openReader(makeSession(), makePdf(3));
+    const group = screen.getByRole('group', { name: PDF_LABELS.zoomGroup });
+    const out = within(group).getByRole('button', { name: PDF_LABELS.zoomOut });
+    const into = within(group).getByRole('button', { name: PDF_LABELS.zoomIn });
+
+    for (let time = 0; time < 8; time += 1) fireEvent.click(out);
+    expect(zoomValue(50)).toHaveTextContent('50%');
+    expect(out).toBeDisabled();
+    expect(into).toBeEnabled();
+
+    for (let time = 0; time < 9; time += 1) fireEvent.click(into);
+    expect(zoomValue(300)).toHaveTextContent('300%');
+    expect(into).toBeDisabled();
+    expect(out).toBeEnabled();
+
+    fireEvent.click(zoomValue(300));
+    expect(zoomValue(100)).toBeInTheDocument();
+  });
+});
+
+describe('page field', () => {
+  async function openField(page = 14) {
+    await openReader(makeSession({ savedPages: { 0: page } }), makePdf(300));
+    await waitForInitialJump();
+    fireEvent.click(pageIndicator(page));
+    return screen.getByRole<HTMLInputElement>('textbox', { name: PDF_LABELS.pageInput });
+  }
+
+  it('shows "14 / 300" and turns into a prefilled, selected field', async () => {
+    await openReader(makeSession({ savedPages: { 0: 14 } }), makePdf(300));
+    expect(pageIndicator(14)).toHaveTextContent('14 / 300');
+
+    fireEvent.click(pageIndicator(14));
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: PDF_LABELS.pageInput });
+    expect(input).toHaveAttribute('inputmode', 'numeric');
+    expect(input).toHaveValue('14');
+    expect(input).toHaveFocus();
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 2]);
+    expect(screen.getByText(PDF_LABELS.pageOf(300))).toBeInTheDocument();
+  });
+
+  it.each(['0', '301', 'abc', '12.5', ''])('changes nothing on Enter with "%s"', async (value) => {
+    const input = await openField();
+    vi.mocked(window.scrollTo).mockClear();
+
+    fireEvent.change(input, { target: { value } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(window.scrollTo).not.toHaveBeenCalled();
+    expect(pageIndicator(14)).toHaveFocus();
+  });
+
+  it.each(['1', '300'])('goes to the limit %s', async (value) => {
+    const input = await openField();
+
+    fireEvent.change(input, { target: { value } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(pageIndicator(Number(value))).toHaveFocus();
+  });
+
+  it('gives up on Esc, which stays in the field, and on leaving', async () => {
+    const input = await openField();
+    const windowKeyDown = vi.fn();
+    window.addEventListener('keydown', windowKeyDown);
+    fireEvent.change(input, { target: { value: '99' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    window.removeEventListener('keydown', windowKeyDown);
+    expect(windowKeyDown).not.toHaveBeenCalled();
+    expect(pageIndicator(14)).toHaveFocus();
+
+    fireEvent.click(pageIndicator(14));
+    const again = screen.getByRole('textbox', { name: PDF_LABELS.pageInput });
+    fireEvent.change(again, { target: { value: '75' } });
+    fireEvent.blur(again);
+    expect(screen.queryByRole('textbox', { name: PDF_LABELS.pageInput })).toBeNull();
+    expect(pageIndicator(14)).toBeInTheDocument();
+  });
+});
+
+describe('top arrows and tools', () => {
+  const arrow = (name: string): HTMLElement => screen.getByRole('button', { name });
+  const toolNames = (): Array<string | null> =>
+    Array.from(
+      screen
+        .getByRole('toolbar', { name: READER_CONTROLS_LABELS.tools })
+        .querySelectorAll('button, a'),
+    ).map((control) => control.getAttribute('aria-label'));
+
+  it('the arrows turn pages, never files, and stop at the ends', async () => {
+    await openReader(makeSession(), makePdf(3));
+    await waitForInitialJump();
+    expect(arrow(READER_CONTROLS_LABELS.previousPage)).toBeDisabled();
+
+    fireEvent.click(arrow(READER_CONTROLS_LABELS.nextPage));
+    fireEvent.click(arrow(READER_CONTROLS_LABELS.nextPage));
+    expect(pageIndicator(3, 3)).toBeInTheDocument();
+    expect(arrow(READER_CONTROLS_LABELS.nextPage)).toBeDisabled();
+    expect(pathOf()).toBe('/ler/atual');
+
+    fireEvent.click(arrow(READER_CONTROLS_LABELS.previousPage));
+    expect(pageIndicator(2, 3)).toBeInTheDocument();
+  });
+
+  it('has Arquivos only with two files or more', async () => {
+    await openReader(makeSession({ fileCount: 2 }), makePdf(3));
+    fireEvent.click(screen.getByRole('button', { name: READER_CONTROLS_LABELS.files }));
+    const panel = screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.files });
+    expect(panel).toHaveTextContent(READER_CONTROLS_LABELS.pageShort(1, 3));
+  });
+
+  it('has no Arquivos with a single file, and no Sumário without an outline', async () => {
+    await openReader(makeSession({ fileCount: 1 }), makePdf(3));
+    await waitForInitialJump();
+
+    expect(toolNames()).toEqual([READER_CONTROLS_LABELS.shortcuts]);
+    press('c');
+    press('t');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('puts the tools in order on a wide screen', async () => {
+    await openReader(makeSession(), makePdf(300, { outline: OUTLINE }));
+    await screen.findByRole('button', { name: EPUB_LABELS.toc });
+
+    expect(toolNames()).toEqual([
+      READER_CONTROLS_LABELS.contents,
+      READER_CONTROLS_LABELS.files,
+      READER_CONTROLS_LABELS.shortcuts,
+    ]);
+  });
+
+  it('on a standing phone: zoom in the tool row, no arrows and no Atalhos', async () => {
+    mockLayout('phone');
+    await openReader(makeSession(), makePdf(300, { outline: OUTLINE }));
+    await screen.findByRole('button', { name: EPUB_LABELS.toc });
+
+    const toolbar = screen.getByRole('toolbar', { name: READER_CONTROLS_LABELS.tools });
+    expect(within(toolbar).getByRole('group', { name: PDF_LABELS.zoomGroup })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: READER_CONTROLS_LABELS.nextPage })).toBeNull();
+    expect(screen.queryByRole('button', { name: READER_CONTROLS_LABELS.shortcuts })).toBeNull();
+    expect(pageIndicator(1)).toBeInTheDocument();
+  });
+
+  it.each(['tablet', 'phone-landscape'] as const)('on a %s the zoom floats', async (layout) => {
+    mockLayout(layout);
+    await openReader(makeSession(), makePdf(3));
+
+    const toolbar = screen.getByRole('toolbar', { name: READER_CONTROLS_LABELS.tools });
+    const group = screen.getByRole('group', { name: PDF_LABELS.zoomGroup });
+    expect(toolbar.contains(group)).toBe(false);
+  });
+
+  it('lists only the shortcuts that exist here', async () => {
+    await openReader(makeSession({ fileCount: 1 }), makePdf(3));
+
+    press('?');
+    const dialog = screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.shortcutsTitle });
+    for (const row of PDF_READER_SHORTCUTS) {
+      const listed = within(dialog.querySelector('dl')!).queryByText(row.description);
+      if (row.action === 'contents' || row.action === 'files') expect(listed).toBeNull();
+      else expect(listed).toBeInTheDocument();
+    }
+  });
+});
+
+describe('selection against click', () => {
+  const nothing = { isCollapsed: true, toString: () => '' } as unknown as Selection;
+  const word = { isCollapsed: false, toString: () => 'malha' } as unknown as Selection;
+
+  async function open() {
+    await openReader(makeSession(), makePdf(3));
+    const stage = screen.getByRole('region', { name: PDF_LABELS.document });
+    const selection = vi.spyOn(window, 'getSelection').mockReturnValue(nothing);
+    const click = (detail: number): void => {
+      fireEvent.pointerDown(stage);
+      fireEvent.click(stage, { detail });
+    };
+    return { stage, selection, click };
+  }
+
+  it('the click that only clears a selection does not toggle', async () => {
+    const { stage, selection } = await open();
+
+    selection.mockReturnValue(word);
+    fireEvent.pointerDown(stage);
+    selection.mockReturnValue(nothing);
+    fireEvent.click(stage, { detail: 1 });
+    expect(controlsHidden()).toBe(false);
+
+    fireEvent.pointerDown(stage);
+    fireEvent.click(stage, { detail: 1 });
+    expect(controlsHidden()).toBe(true);
+  });
+
+  it.each([2, 3])('%i clicks that take a word leave the controls as they were', async (clicks) => {
+    const { selection, click } = await open();
+
+    click(1);
+    expect(controlsHidden()).toBe(true);
+    selection.mockReturnValue(word);
+    for (let detail = 2; detail <= clicks; detail += 1) click(detail);
+
+    expect(controlsHidden()).toBe(false);
+  });
+});
+
+describe('keys with a panel open', () => {
+  async function openWithContents() {
+    await openReader(makeSession(), makePdf(300, { outline: OUTLINE, destinations: DESTINATIONS }));
+    await waitForInitialJump();
+    await screen.findByRole('button', { name: EPUB_LABELS.toc });
+    press('t');
+  }
+
+  it('answers only Esc and the key of the panel', async () => {
+    await openWithContents();
+    vi.mocked(window.scrollTo).mockClear();
+
+    for (const key of ['x', '+', 'c', '?', 'PageDown', 'End']) press(key);
+
+    expect(screen.getByRole('dialog', { name: EPUB_LABELS.toc })).toBeInTheDocument();
+    expect(controlsHidden()).toBe(false);
+    expect(zoomValue(100)).toBeInTheDocument();
+    expect(window.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('does not toggle panels or controls on a repeating key, but keeps turning pages', async () => {
+    await openReader(makeSession(), makePdf(300));
+    await waitForInitialJump();
+
+    for (const key of ['x', 'c', '?']) fireEvent.keyDown(document.body, { key, repeat: true });
+    expect(controlsHidden()).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    press('PageDown');
+    fireEvent.keyDown(document.body, { key: 'PageDown', repeat: true });
+    fireEvent.keyDown(document.body, { key: 'PageDown', repeat: true });
+    expect(pageIndicator(4)).toBeInTheDocument();
+  });
+
+  it('leaves Esc alone in full screen', async () => {
+    await openWithContents();
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => document.documentElement,
+    });
+
+    press('Escape');
+    Reflect.deleteProperty(document, 'fullscreenElement');
+
+    expect(screen.getByRole('dialog', { name: EPUB_LABELS.toc })).toBeInTheDocument();
   });
 });

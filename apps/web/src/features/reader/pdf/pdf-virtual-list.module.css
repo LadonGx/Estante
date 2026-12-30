@@ -4,6 +4,13 @@
   margin: 0 auto;
   padding: 0;
   background: transparent;
+  /* The list alone places the document; the browser's own anchoring would read as a scroll. */
+  overflow-anchor: none;
+  /*
+   * A page keeps its old size until it is drawn again. It must not widen the document meanwhile: a
+   * classic scrollbar would take height while the place is computed. `min-width` fits wide pages.
+   */
+  overflow-x: clip;
 }
 
 .pageItem {
@@ -27,4 +34,14 @@
   justify-content: center;
   box-sizing: border-box;
   padding: 32px 24px 64px;
+}
+
+/*
+ * The document is scrolled in the same task that sizes it. Under reduced motion the global rule
+ * gives every property a 0.01 ms transition, so a new size would only apply on the next frame.
+ */
+.list,
+.pageItem,
+.endCardItem {
+  transition: none !important;
 }

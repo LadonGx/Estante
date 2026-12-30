@@ -1,12 +1,16 @@
 /*
  * The page scrolls the document (vertically and, with wide pages, horizontally): no overflow
- * clipping anywhere, and the HUD is fixed. `width: max-content` lets the background follow a list
- * that is wider than the viewport.
+ * clipping anywhere, and the controls are fixed. `width: max-content` lets the background follow a
+ * list that is wider than the viewport. The padding keeps the drawer off the pages, also off the
+ * right end of wide ones.
  */
 .root {
   min-height: 100dvh;
   min-width: 100%;
   width: max-content;
+  padding-right: var(--drawer-width, 0px);
+  /* The drawer's padding must apply at once: see `pdf-virtual-list.module.css`. */
+  transition: none !important;
   background: var(--reader-bg);
   color: var(--text);
 }
