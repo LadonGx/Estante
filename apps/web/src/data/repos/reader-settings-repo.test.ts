@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_READER_SETTINGS, effectiveDirection, type ReaderSettings } from '@estante/shared';
+import {
+  DEFAULT_READER_SETTINGS,
+  effectiveDirection,
+  newId,
+  type ReaderSettings,
+} from '@estante/shared';
 import { db, resetDbForTests } from '../db';
 import { readerSettingsRepo } from './reader-settings-repo';
 import { workRepo } from './work-repo';
@@ -231,6 +236,47 @@ describe('readerSettingsRepo.updateFields', () => {
     const deleted = await storedRows();
     await readerSettingsRepo.updateFields(workId, {});
     expect(await storedRows()).toEqual(deleted);
+  });
+
+  it('writes nothing when the work does not exist', async () => {
+    const missingWorkId = newId();
+    const rawBefore = await storedRows();
+
+    const result = await readerSettingsRepo.updateFields(missingWorkId, {
+      visual: { mode: 'longStrip' },
+    });
+
+    expect(result).toEqual({
+      before: {
+        visual: DEFAULT_READER_SETTINGS.visual,
+        text: DEFAULT_READER_SETTINGS.text,
+      },
+      after: {
+        visual: DEFAULT_READER_SETTINGS.visual,
+        text: DEFAULT_READER_SETTINGS.text,
+      },
+    });
+    expect(await storedRows()).toEqual(rawBefore);
+  });
+
+  it('writes nothing after the work is deleted: "Desfazer" of a restore neither revives nor changes the row', async () => {
+    const { workId, row } = await workWithRow();
+    const defaults = DEFAULT_READER_SETTINGS;
+    await readerSettingsRepo.updateFields(workId, {
+      visual: { ...defaults.visual },
+    });
+    await workRepo.softDeleteWork(workId);
+    const rawBefore = await storedRows();
+    expect(rawBefore).toHaveLength(1);
+    expect(rawBefore[0]!.deletedAt).not.toBeNull();
+
+    const result = await readerSettingsRepo.updateFields(workId, () => ({
+      visual: { ...row.visual },
+    }));
+
+    expect(result.before).toEqual({ visual: defaults.visual, text: defaults.text });
+    expect(result.after).toEqual(result.before);
+    expect(await storedRows()).toEqual(rawBefore);
   });
 
   it('fills the fields that a row of an old version lacks', async () => {
