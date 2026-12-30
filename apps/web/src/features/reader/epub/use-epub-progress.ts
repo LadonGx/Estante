@@ -30,6 +30,11 @@ export interface EpubRelocation {
   fraction: number | null | undefined;
   /** `detail.section.current`; `null` when foliate has no section progress. */
   sectionIndex: number | null;
+  /**
+   * Given only when the place does not say it by itself; read from the probe otherwise.
+   * `false`: a saved position just opened, which nobody has read on to its end.
+   */
+  reachedEnd?: boolean;
 }
 
 export function lastLinearIndex(sections: ReadonlyArray<{ linear?: string }>): number {
@@ -81,20 +86,22 @@ interface PendingSave {
   workFileId: string;
   cfi: string;
   fraction: number;
-  sectionIndex: number | null;
+  /** Read at the turn: a layout that changes before the write must not answer for it. */
+  reachedEnd: boolean;
 }
 
 interface SaverState {
   /** The first valid `report` of this file was saved already (opening counts as reading). */
   opened: boolean;
-  /** The CFI the last save wrote. */
+  /** What the last save wrote. */
   savedCfi: string | null;
+  savedReachedEnd: boolean;
   pending: PendingSave | null;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
 function freshState(): SaverState {
-  return { opened: false, savedCfi: null, pending: null, timer: null };
+  return { opened: false, savedCfi: null, savedReachedEnd: false, pending: null, timer: null };
 }
 
 function evaluateReachedEnd(
@@ -110,20 +117,14 @@ function evaluateReachedEnd(
   }
 }
 
-/**
- * `reachedEnd` is read at the first run of the write and kept: a retry may happen after the view is
- * gone, when it can no longer say.
- */
-function writeOf(save: PendingSave, getReachedEnd: () => boolean): ProgressWrite {
-  let reachedEnd: boolean | undefined;
+function writeOf(save: PendingSave): ProgressWrite {
   return async () => {
-    reachedEnd ??= getReachedEnd();
     try {
       await progressRepo.recordReadingSession({
         workFileId: save.workFileId,
         locator: { type: 'epub', cfi: save.cfi, fraction: save.fraction },
         fraction: save.fraction,
-        reachedEnd,
+        reachedEnd: save.reachedEnd,
       });
     } catch (error) {
       console.error('Could not save the reading progress', error);
@@ -133,11 +134,15 @@ function writeOf(save: PendingSave, getReachedEnd: () => boolean): ProgressWrite
 }
 
 /**
- * Saves the EPUB reading position through `progressRepo.recordReadingSession` only. The first
- * `report` saves at once; later ones are debounced ~1 s. Everything pending is flushed on unmount,
- * when `workFileId` changes (with the old id) and on `pagehide` / `visibilitychange: hidden`.
- * `reachedEnd` is read from `getEndProbe()` at the moment the save happens. A failed save is told
- * to the person by `progress-saver` and is not considered saved.
+ * Saves the EPUB reading position through `progressRepo.recordReadingSession` only. Call it only
+ * for what the person read: the reader keeps corrections of the layout away from here.
+ * The first `report` saves at once; later ones are debounced ~1 s. One made while a jump is still
+ * `settling` is not written by itself: it waits for the next report or for `release`, so a layout
+ * that is not final never marks the book as read. Everything pending, that one too, is flushed on
+ * unmount, when `workFileId` changes (with the old id) and on `pagehide` / `visibilitychange:
+ * hidden`. `reachedEnd` is read from `getEndProbe()` when `report` is called and travels with the
+ * save, also into a retry. `reportEnd` is the person asking to go past the end: the place is saved
+ * as read at once. A failed save is told by `progress-saver` and is not considered saved.
  */
 export function useEpubProgress({
   workFileId,
@@ -145,7 +150,12 @@ export function useEpubProgress({
 }: {
   workFileId: string;
   getEndProbe: () => EndProbe | null;
-}): { report(relocation: EpubRelocation): void } {
+}): {
+  report(relocation: EpubRelocation, options?: { settling?: boolean }): void;
+  reportEnd(relocation: EpubRelocation): void;
+  /** The jump is over and nothing replaced what it reported. */
+  release(): void;
+} {
   const stateRef = useRef<SaverState>(freshState());
   const probeRef = useRef(getEndProbe);
   useLayoutEffect(() => {
@@ -154,20 +164,14 @@ export function useEpubProgress({
 
   const toast = useToast();
 
-  const writeFor = useCallback(
-    (pending: PendingSave): ProgressWrite =>
-      writeOf(pending, () => evaluateReachedEnd(probeRef.current, pending.sectionIndex)),
-    [],
-  );
-
   const save = useCallback(
     (pending: PendingSave): void => {
       const state = stateRef.current;
-      saveProgress(pending.workFileId, writeFor(pending), toast, () => {
+      saveProgress(pending.workFileId, writeOf(pending), toast, () => {
         if (state.savedCfi === pending.cfi) state.savedCfi = null;
       });
     },
-    [toast, writeFor],
+    [toast],
   );
 
   const flush = useCallback((): void => {
@@ -180,8 +184,18 @@ export function useEpubProgress({
     if (!pending) return;
     state.pending = null;
     state.savedCfi = pending.cfi;
+    state.savedReachedEnd = pending.reachedEnd;
     save(pending);
   }, [save]);
+
+  const arm = useCallback((): void => {
+    stateRef.current.timer = setTimeout(flush, EPUB_PROGRESS_DEBOUNCE_MS);
+  }, [flush]);
+
+  const release = useCallback((): void => {
+    const { pending, timer } = stateRef.current;
+    if (pending && timer === null) arm();
+  }, [arm]);
 
   useEffect(() => openProgress(workFileId), [workFileId]);
 
@@ -200,40 +214,47 @@ export function useEpubProgress({
     };
   }, [workFileId, flush]);
 
-  const report = useCallback(
-    ({ cfi, fraction, sectionIndex }: EpubRelocation): void => {
+  const note = useCallback(
+    (
+      { cfi, fraction, sectionIndex, reachedEnd }: EpubRelocation,
+      when: 'later' | 'now' | 'settling',
+    ): void => {
       if (!cfi) return;
       const state = stateRef.current;
       const next: PendingSave = {
         workFileId,
         cfi,
         fraction: clampFraction(fraction),
-        sectionIndex,
+        reachedEnd: reachedEnd ?? evaluateReachedEnd(probeRef.current, sectionIndex),
       };
+      const isSaved = cfi === state.savedCfi && next.reachedEnd === state.savedReachedEnd;
+      const first = !state.opened;
+      state.opened = true;
+      if (!first) noteProgress(workFileId, writeOf(next));
 
-      if (!state.opened) {
-        state.opened = true;
-        state.savedCfi = cfi;
-        save(next);
-        return;
-      }
-
-      noteProgress(workFileId, writeFor(next));
-
-      if (cfi === state.savedCfi) {
-        // Back on the saved position: whatever was waiting for another one is moot.
-        if (state.timer !== null) clearTimeout(state.timer);
-        state.timer = null;
-        state.pending = null;
-        return;
-      }
+      // Back on the saved position: whatever was waiting for another one is moot.
+      if (state.timer !== null) clearTimeout(state.timer);
+      state.timer = null;
+      state.pending = null;
+      if (isSaved) return;
 
       state.pending = next;
-      if (state.timer !== null) clearTimeout(state.timer);
-      state.timer = setTimeout(flush, EPUB_PROGRESS_DEBOUNCE_MS);
+      if (when === 'settling') return;
+      if (first || when === 'now') flush();
+      else arm();
     },
-    [workFileId, flush, save, writeFor],
+    [workFileId, flush, arm],
   );
 
-  return { report };
+  const report = useCallback(
+    (relocation: EpubRelocation, options?: { settling?: boolean }): void =>
+      note(relocation, options?.settling ? 'settling' : 'later'),
+    [note],
+  );
+  const reportEnd = useCallback(
+    (relocation: EpubRelocation): void => note({ ...relocation, reachedEnd: true }, 'now'),
+    [note],
+  );
+
+  return { report, reportEnd, release };
 }

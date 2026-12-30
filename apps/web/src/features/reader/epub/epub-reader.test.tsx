@@ -28,16 +28,19 @@ import { mockViewport } from '../../../app/test-utils';
 import {
   EPUB_LABELS,
   FEEDBACK_LABELS,
+  READER_CONTROLS_LABELS,
   READER_ERROR_LABELS,
   READER_LABELS,
 } from '../../../constants/labels';
+import { initAppSettings } from '../../../data/app-settings-init';
 import { setFileStore } from '../../../data/file-store';
 import { MemoryFileStore } from '../../../data/file-store/memory-file-store';
-import { progressRepo, type ReaderSession } from '../../../data/repos';
+import { appSettingsRepo, progressRepo, type ReaderSession } from '../../../data/repos';
 import type { View } from '../../../vendor/foliate-js/view.js';
 import { EpubReader } from './epub-reader';
 import { createBookView } from './open-book';
 import { columnWidthPx } from './text-styles';
+import { EPUB_PROGRESS_DEBOUNCE_MS } from './use-epub-progress';
 
 /** The reader tells failures through toasts. */
 const render = (ui: ReactElement) => renderBare(ui, { wrapper: ToastProvider });
@@ -74,7 +77,9 @@ const CFI = 'epubcfi(/6/4[chap01]!/4/2/1:0)';
 function makeFakeView(opts: { fixed?: boolean } = {}) {
   const atEndRead = vi.fn();
   let atEnd = false;
-  const renderer = {
+  // An event target: the reader hears why the book moved from the renderer.
+  const renderer = Object.assign(new EventTarget(), {
+    scrollToAnchor: vi.fn<(anchor: unknown) => Promise<void>>(async () => undefined),
     setStyles: vi.fn(),
     setAttribute: vi.fn(),
     firstSection: vi.fn(async () => undefined),
@@ -82,23 +87,30 @@ function makeFakeView(opts: { fixed?: boolean } = {}) {
     goTo: vi.fn<(target: { index: number; anchor?: unknown }) => Promise<void>>(
       async () => undefined,
     ),
-    get atEnd(): boolean {
+  });
+  // Defined here: `Object.assign` would copy the value of a getter, not the getter.
+  Object.defineProperty(renderer, 'atEnd', {
+    get: () => {
       atEndRead();
       return atEnd;
     },
-    set atEnd(value: boolean) {
+    set: (value: boolean) => {
       atEnd = value;
     },
-  };
+  });
   const element = document.createElement('div');
   const fake = Object.assign(element, {
-    renderer,
+    renderer: renderer as typeof renderer & { atEnd: boolean },
+    lastLocation: null as Record<string, unknown> | null,
+    getSectionFractions: vi.fn(() => [0, 0.5, 1]),
+    goToFraction: vi.fn<(fraction: number) => Promise<void>>(async () => undefined),
     isFixedLayout: opts.fixed ?? false,
     atEndRead,
     open: vi.fn<(book: unknown) => Promise<void>>(async () => undefined),
     init: vi.fn<(options: { lastLocation?: string }) => Promise<void>>(async () => undefined),
     close: vi.fn(),
-    goTo: vi.fn<(target: string | number) => Promise<void>>(async () => undefined),
+    // The view answers with what it resolved, and `undefined` when the jump failed.
+    goTo: vi.fn<(target: string | number) => Promise<unknown>>(async () => ({ index: 0 })),
     goLeft: vi.fn(async () => undefined),
     goRight: vi.fn(async () => undefined),
     next: vi.fn(async () => undefined),
@@ -282,7 +294,7 @@ async function openReader(
   await store.put(session.file.storageKey, opts.blob ?? importFixture('book.epub'));
   opts.setup?.(fake);
   const utils = render(<Harness session={session} />);
-  await screen.findByTestId('epub-hud-chips');
+  await screen.findByRole('toolbar', { name: READER_CONTROLS_LABELS.tools });
   return {
     ...utils,
     rerenderWith: (next: ReaderSession) => utils.rerender(<Harness session={next} />),
@@ -290,7 +302,7 @@ async function openReader(
 }
 
 function chipsHidden(): boolean {
-  return screen.getByTestId('epub-hud-chips').getAttribute('aria-hidden') === 'true';
+  return screen.getByTestId('reader-controls').getAttribute('aria-hidden') === 'true';
 }
 
 /** A section document from another realm (a real iframe), announced by the view's `load` event. */
@@ -332,11 +344,17 @@ function clickInBook(doc: Document, xRatio: number, target?: Element): void {
   });
 }
 
-function relocate(detail: Record<string, unknown>): void {
+/** As `view.js` does: `lastLocation` first, then the renderer's event, which says why. */
+function relocate(detail: Record<string, unknown>, reason = 'page'): void {
   act(() => {
-    fake.dispatchEvent(new CustomEvent('relocate', { detail }));
+    fake.lastLocation = detail;
+    fake.renderer.dispatchEvent(new CustomEvent('relocate', { detail: { reason } }));
   });
 }
+
+/** The accessible name of a contents row goes on after its title. */
+const startsWith = (label: string): RegExp =>
+  new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
 
 const pathOf = (): string => screen.getByTestId('path').textContent ?? '';
 
@@ -399,7 +417,7 @@ describe('opening and restoring', () => {
     expect(fake.init).toHaveBeenCalledTimes(1);
     expect(fake.init).toHaveBeenCalledWith({});
     expect(screen.queryByText(READER_ERROR_LABELS.corruptTitle)).not.toBeInTheDocument();
-    expect(screen.getByTestId('epub-hud-chips')).toBeInTheDocument();
+    expect(screen.getByTestId('reader-controls')).toBeInTheDocument();
   });
 
   it('opens at the start, with no error, when resolving the saved CFI throws', async () => {
@@ -412,7 +430,7 @@ describe('opening and restoring', () => {
     expect(fake.init).toHaveBeenCalledTimes(1);
     expect(fake.init).toHaveBeenCalledWith({});
     expect(screen.queryByText(READER_ERROR_LABELS.corruptTitle)).not.toBeInTheDocument();
-    expect(screen.getByTestId('epub-hud-chips')).toBeInTheDocument();
+    expect(screen.getByTestId('reader-controls')).toBeInTheDocument();
   });
 
   it('falls back to the first section, with no error, when restoring throws', async () => {
@@ -426,7 +444,7 @@ describe('opening and restoring', () => {
     expect(fake.goTo).toHaveBeenCalledWith(0);
     expect(warn).toHaveBeenCalled();
     expect(screen.queryByText(READER_ERROR_LABELS.corruptTitle)).not.toBeInTheDocument();
-    expect(screen.getByTestId('epub-hud-chips')).toBeInTheDocument();
+    expect(screen.getByTestId('reader-controls')).toBeInTheDocument();
   });
 
   it('shows the HUD on open', async () => {
@@ -451,39 +469,51 @@ describe('opening and restoring', () => {
 
     pressInApp('t');
     const drawer = screen.getByRole('navigation', { name: EPUB_LABELS.toc });
-    fireEvent.click(within(drawer).getByRole('button', { name: first!.label }));
+    fireEvent.click(within(drawer).getByRole('button', { name: startsWith(first!.label) }));
 
     expect(fake.goTo).toHaveBeenCalledWith(first!.href);
-    expect(screen.queryByRole('navigation', { name: EPUB_LABELS.toc })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('navigation', { name: EPUB_LABELS.toc })).not.toBeInTheDocument(),
+    );
   });
 
-  it('shows the empty message for a book without a TOC', async () => {
+  it('has no contents button for a book without a TOC: T does nothing, the top says the percent', async () => {
     await openReader(makeSession(), { blob: fixture('no-toc.epub') });
 
+    relocate({ cfi: CFI, fraction: 0.42, section: { current: 0, total: 2 } });
+    // With the bar up the rail is up too: the missing button is not a missing rail.
+    await screen.findByRole('slider', { name: READER_CONTROLS_LABELS.bookBar });
     pressInApp('t');
 
-    expect(screen.getByText(EPUB_LABELS.emptyToc)).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: EPUB_LABELS.toc })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: EPUB_LABELS.toc })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: READER_CONTROLS_LABELS.nextEntry }),
+    ).not.toBeInTheDocument();
+    // In the pill of the top and in the label of the bar.
+    expect(screen.getAllByText('42%').length).toBeGreaterThan(0);
   });
 
-  it('highlights the current chapter and shows the progress chip from the relocate event', async () => {
+  it('marks the current chapter and shows where the reader is from the relocate event', async () => {
     await openReader(makeSession());
-    const [first] = bookOpenedByTheView().toc ?? [];
+    const toc = bookOpenedByTheView().toc ?? [];
+    const [first] = toc;
 
-    relocate({
-      cfi: CFI,
-      fraction: 0.42,
-      section: { current: 0, total: 2 },
-      tocItem: { label: first!.label, href: first!.href },
-    });
-    // (The chip splits the chapter and the percentage into spans: match the text of the layer.)
-    expect(screen.getByTestId('epub-hud-chips')).toHaveTextContent(
-      EPUB_LABELS.progressChip(first!.label, 42),
-    );
+    relocate({ cfi: CFI, fraction: 0.42, section: { current: 0, total: 2 }, tocItem: first });
+
+    expect(
+      screen.getByRole('button', {
+        name: READER_CONTROLS_LABELS.openContents({ position: 1, title: first!.label }, toc.length),
+      }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole('slider', { name: READER_CONTROLS_LABELS.bookBar }),
+    ).toHaveAttribute('aria-valuenow', '42');
 
     pressInApp('t');
     expect(
       within(screen.getByRole('navigation', { name: EPUB_LABELS.toc })).getByRole('button', {
-        name: first!.label,
+        name: startsWith(first!.label),
       }),
     ).toHaveAttribute('aria-current', 'true');
   });
@@ -522,7 +552,7 @@ describe('a section that does not open (spec 12)', () => {
     const { unmount } = await openWithBrokenSection();
 
     expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
-    expect(screen.getByTestId('epub-hud-chips')).toBeInTheDocument();
+    expect(screen.getByTestId('reader-controls')).toBeInTheDocument();
     unmount();
 
     const locators = recordSpy.mock.calls.map(([input]) => JSON.stringify(input));
@@ -1089,8 +1119,8 @@ describe('input inside the book', () => {
       await openReader(makeSession());
       stageElement();
 
-      fireEvent.click(screen.getByRole('button', { name: EPUB_LABELS.toc }), { clientX: 1300 });
       fireEvent.click(screen.getByText('Caderno do Farol'), { clientX: 100 });
+      fireEvent.click(screen.getByRole('button', { name: EPUB_LABELS.toc }), { clientX: 1300 });
 
       expect(fake.goLeft).not.toHaveBeenCalled();
       expect(fake.goRight).not.toHaveBeenCalled();
@@ -1466,5 +1496,724 @@ describe('progress', () => {
 
     unmount();
     expect(dispatchDrag('dragover', ['Files']).event.defaultPrevented).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Only the person moves the saved position: the renderer says why the book moved (spec 19).
+// ---------------------------------------------------------------------------------------------
+
+const at = (n: number, fraction: number, section = 0, tocItem?: unknown) => ({
+  cfi: `epubcfi(/6/4!/4/${n})`,
+  fraction,
+  section: { current: section, total: 2 },
+  tocItem,
+});
+
+/** The last pages of the book: the second section of the two of the fixture. */
+const lastPage = (n: number) => at(n, 0.95, 1);
+
+const savedCalls = () =>
+  recordSpy.mock.calls.map(
+    ([input]) => input as { locator: { cfi: string } | null; reachedEnd: boolean },
+  );
+
+/** Leaving flushes whatever waits for the debounce. */
+function leaveAndListSaves(unmount: () => void) {
+  unmount();
+  return savedCalls().map(({ locator, reachedEnd }) => [locator?.cfi, reachedEnd]);
+}
+
+const endCard = () => screen.queryByRole('heading', { name: READER_LABELS.nextUp('Vol. 2') });
+
+describe('corrections of the layout are not reading', () => {
+  it('saves nothing for an anchor relocation, and updates what the controls show', async () => {
+    const { unmount } = await openReader(makeSession());
+    relocate(at(1, 0.2));
+
+    relocate(at(2, 0.6), 'anchor');
+
+    // The bar mounts only once the app settings are read, which opening does not wait for.
+    expect(
+      await screen.findByRole('slider', { name: READER_CONTROLS_LABELS.bookBar }),
+    ).toHaveAttribute('aria-valuenow', '60');
+    expect(leaveAndListSaves(unmount)).toEqual([[at(1, 0.2).cfi, false]]);
+  });
+
+  it('does not touch a turn that waits to be saved', async () => {
+    const { unmount } = await openReader(makeSession());
+    relocate(at(1, 0.2));
+    relocate(at(2, 0.3));
+    fake.renderer.atEnd = true;
+
+    relocate(at(3, 0.95, 1), 'anchor');
+
+    expect(leaveAndListSaves(unmount)).toEqual([
+      [at(1, 0.2).cfi, false],
+      [at(2, 0.3).cfi, false],
+    ]);
+  });
+
+  it('a tap after a correction on the last page neither saves nor marks as read', async () => {
+    const { unmount } = await openReader(makeSession());
+    const doc = loadBookDocument();
+    relocate(at(1, 0.2));
+    fake.renderer.atEnd = true;
+    relocate(lastPage(7), 'anchor');
+
+    // The paginator snaps back to the page it is on after any touch.
+    clickInBook(doc, 0.5);
+    relocate(lastPage(7), 'snap');
+
+    expect(leaveAndListSaves(unmount)).toEqual([[at(1, 0.2).cfi, false]]);
+  });
+
+  it('a swipe to another page is reading', async () => {
+    const { unmount } = await openReader(makeSession());
+    relocate(at(1, 0.2));
+    relocate(at(2, 0.3), 'anchor');
+
+    relocate(at(3, 0.4), 'snap');
+
+    expect(leaveAndListSaves(unmount)).toEqual([
+      [at(1, 0.2).cfi, false],
+      [at(3, 0.4).cfi, false],
+    ]);
+  });
+
+  it.each([
+    ['the key', (doc: Document) => pressInBook(doc, 'ArrowRight')],
+    ['a tap', (doc: Document) => clickInBook(doc, 0.9)],
+  ])(
+    'asking to go past an end brought on screen by a correction reads it: %s',
+    async (_name, ask) => {
+      await openReader(makeSession());
+      const doc = loadBookDocument();
+      relocate(at(1, 0.2));
+      fake.renderer.atEnd = true;
+      relocate(lastPage(7), 'anchor');
+      recordSpy.mockClear();
+
+      ask(doc);
+
+      expect(endCard()).toBeInTheDocument();
+      expect(savedCalls()).toEqual([
+        expect.objectContaining({ locator: expect.anything(), reachedEnd: true }),
+      ]);
+    },
+  );
+
+  it('reachedEnd is what the page was at the turn, whatever the layout does before the write', async () => {
+    const { unmount } = await openReader(makeSession());
+    relocate(at(1, 0.2));
+    relocate(at(2, 0.9, 1));
+
+    fake.renderer.atEnd = true;
+    relocate(at(2, 0.9, 1), 'anchor');
+
+    expect(leaveAndListSaves(unmount)).toEqual([
+      [at(1, 0.2).cfi, false],
+      [at(2, 0.9).cfi, false],
+    ]);
+  });
+
+  it('opening a saved position that now is the last page does not mark the book as read', async () => {
+    const session = makeSession({ locator: { type: 'epub', cfi: CFI, fraction: 0.9 } });
+    await openReader(session, {
+      setup: (view) =>
+        view.init.mockImplementation(async () => {
+          view.renderer.atEnd = true;
+          relocate(lastPage(7), 'navigation');
+        }),
+    });
+
+    expect(savedCalls()).toEqual([
+      expect.objectContaining({
+        locator: { type: 'epub', cfi: CFI, fraction: 0.9 },
+        reachedEnd: false,
+      }),
+    ]);
+  });
+});
+
+describe('the same passage after a jump', () => {
+  const range = { startContainer: document.body };
+  const frames = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 80)));
+
+  it('gives the paginator the visible range after a jump, and saves nothing for that', async () => {
+    const { unmount } = await openReader(makeSession());
+    relocate(at(1, 0.2));
+    fake.renderer.scrollToAnchor.mockImplementation(async () => {
+      relocate({ ...at(9, 0.5), range }, 'navigation');
+    });
+
+    relocate({ ...at(2, 0.5), range }, 'navigation');
+    await frames();
+
+    expect(fake.renderer.scrollToAnchor).toHaveBeenCalledTimes(1);
+    expect(fake.renderer.scrollToAnchor).toHaveBeenCalledWith(range);
+    expect(leaveAndListSaves(unmount)).toEqual([
+      [at(1, 0.2).cfi, false],
+      [at(2, 0.5).cfi, false],
+    ]);
+  });
+
+  it('does not move a book the person turned meanwhile', async () => {
+    await openReader(makeSession());
+    relocate(at(1, 0.2));
+
+    relocate({ ...at(2, 0.5), range }, 'navigation');
+    relocate({ ...at(3, 0.6), range }, 'page');
+    await frames();
+
+    expect(fake.renderer.scrollToAnchor).not.toHaveBeenCalled();
+  });
+});
+
+describe('where a jump settles', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+
+  const pass = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+
+  /**
+   * A jump into a section whose font is still loading: it first shows `from`. `arrive` brings the
+   * font, the paginator lays out again (a correction) and the place on screen becomes `to`.
+   */
+  async function jumpWithLateFont(
+    opts: { from?: ReturnType<typeof at>; session?: ReaderSession } = {},
+  ) {
+    let load!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      load = resolve;
+    });
+    const range = { startContainer: { ownerDocument: { fonts: { ready } } } };
+    let size = { width: 800, height: 600 };
+    fake.getBoundingClientRect = () => size as DOMRect;
+    const session = opts.session ?? makeSession();
+    const utils = await openReader(session);
+    relocate(at(1, 0.2));
+    recordSpy.mockClear();
+    vi.useFakeTimers();
+    relocate({ ...(opts.from ?? at(2, 0.5)), range }, 'navigation');
+
+    return {
+      ...utils,
+      session,
+      resize: (width: number) => {
+        size = { ...size, width };
+      },
+      arrive: async (to: Record<string, unknown> = at(3, 0.55)) => {
+        relocate({ ...to, range }, 'anchor');
+        load();
+        await pass(100);
+      },
+    };
+  }
+
+  const written = () => savedCalls().map(({ locator, reachedEnd }) => [locator?.cfi, reachedEnd]);
+
+  it('saves the place on screen once the font has arrived, not the one it passed through', async () => {
+    const jump = await jumpWithLateFont();
+    await pass(3 * EPUB_PROGRESS_DEBOUNCE_MS);
+    expect(written()).toEqual([]);
+
+    await jump.arrive();
+    await pass(EPUB_PROGRESS_DEBOUNCE_MS);
+
+    expect(written()).toEqual([[at(3, 0.55).cfi, false]]);
+  });
+
+  it('keeps the first report when the stage changed its size in between', async () => {
+    const jump = await jumpWithLateFont();
+
+    jump.resize(500);
+    await jump.arrive();
+    await pass(EPUB_PROGRESS_DEBOUNCE_MS);
+
+    expect(written()).toEqual([[at(2, 0.5).cfi, false]]);
+  });
+
+  it('keeps the first report when a text setting changed in between', async () => {
+    const jump = await jumpWithLateFont();
+
+    const settings = makeSettings(jump.session.work.id, { fontSize: 150 });
+    jump.rerenderWith({ ...jump.session, readerSettings: settings });
+    await jump.arrive();
+    await pass(EPUB_PROGRESS_DEBOUNCE_MS);
+
+    expect(written()).toEqual([[at(2, 0.5).cfi, false]]);
+  });
+
+  it('keeps the first report when the settled place is not laid out (NaN)', async () => {
+    const jump = await jumpWithLateFont();
+
+    await jump.arrive(at(3, Number.NaN));
+    await pass(EPUB_PROGRESS_DEBOUNCE_MS);
+
+    expect(written()).toEqual([[at(2, 0.5).cfi, false]]);
+  });
+
+  it('writes the first report when the page is hidden before settling, then the settled one', async () => {
+    const jump = await jumpWithLateFont();
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    fireEvent(document, new Event('visibilitychange'));
+    expect(written()).toEqual([[at(2, 0.5).cfi, false]]);
+
+    await jump.arrive();
+    await pass(EPUB_PROGRESS_DEBOUNCE_MS);
+    expect(written()).toEqual([
+      [at(2, 0.5).cfi, false],
+      [at(3, 0.55).cfi, false],
+    ]);
+  });
+
+  it('writes the first report when the reader is left before settling', async () => {
+    const jump = await jumpWithLateFont();
+
+    expect(leaveAndListSaves(jump.unmount)).toEqual([[at(2, 0.5).cfi, false]]);
+  });
+
+  it.each([
+    ['the same place', at(2, 0.95, 1)],
+    ['another place', at(3, 0.9, 1)],
+  ])(
+    'a jump that looked like the last page and settles before it does not mark as read: %s',
+    async (_name, to) => {
+      fake.renderer.atEnd = true;
+      const jump = await jumpWithLateFont({ from: at(2, 0.95, 1) });
+      await pass(3 * EPUB_PROGRESS_DEBOUNCE_MS);
+      expect(written()).toEqual([]);
+
+      fake.renderer.atEnd = false;
+      await jump.arrive(to);
+      await pass(EPUB_PROGRESS_DEBOUNCE_MS);
+
+      expect(written()).toEqual([[to.cfi, false]]);
+    },
+  );
+
+  it.each([
+    ['the same place', at(2, 0.95, 1)],
+    ['another place', at(3, 0.97, 1)],
+  ])('a jump that settles on the last page marks it as read: %s', async (_name, to) => {
+    const jump = await jumpWithLateFont({ from: at(2, 0.95, 1) });
+
+    fake.renderer.atEnd = true;
+    await jump.arrive(to);
+    await pass(EPUB_PROGRESS_DEBOUNCE_MS);
+
+    expect(written()).toEqual([[to.cfi, true]]);
+  });
+
+  it('saves nothing of a jump the person turned away from', async () => {
+    const jump = await jumpWithLateFont();
+
+    relocate(at(4, 0.6), 'page');
+    await jump.arrive();
+    await pass(EPUB_PROGRESS_DEBOUNCE_MS);
+
+    expect(written()).toEqual([[at(4, 0.6).cfi, false]]);
+  });
+
+  it('still writes the first report when the next move goes nowhere', async () => {
+    const jump = await jumpWithLateFont();
+
+    // The turn answers, and the book does not move.
+    pressInApp('ArrowLeft');
+    await jump.arrive();
+    await pass(EPUB_PROGRESS_DEBOUNCE_MS);
+
+    expect(fake.goLeft).toHaveBeenCalled();
+    expect(written()).toEqual([[at(2, 0.5).cfi, false]]);
+  });
+});
+
+describe('the entries of the contents', () => {
+  const stepper = (name: string) => screen.getByRole('button', { name });
+  const next = () => stepper(READER_CONTROLS_LABELS.nextEntry);
+  const previous = () => stepper(READER_CONTROLS_LABELS.previousEntry);
+
+  /** Two entries in each section, the second of the first one with the same page as the first. */
+  async function openWithEntries() {
+    const toc = [
+      { label: 'Um', href: 'EPUB/a.xhtml' },
+      { label: 'Dois', href: 'EPUB/a.xhtml' },
+      { label: 'Três', href: 'EPUB/b.xhtml' },
+      { label: 'Sem destino', href: null },
+    ];
+    const utils = await openReader(makeSession(), {
+      // A book of two sections.
+      blob: fixture('no-toc.epub'),
+      setup: (view) =>
+        view.open.mockImplementation(async (book) => {
+          Object.assign(book as object, {
+            toc,
+            resolveHref: (href: string) => ({ index: href.endsWith('a.xhtml') ? 0 : 1 }),
+          });
+        }),
+    });
+    return { ...utils, toc };
+  }
+
+  const current = (position: number, title: string) =>
+    screen.queryByRole('button', {
+      name: READER_CONTROLS_LABELS.openContents({ position, title }, 3),
+    });
+
+  it('two quick presses of › move two entries, also when both are on the same page', async () => {
+    const { toc } = await openWithEntries();
+    relocate(at(1, 0.1, 0, toc[0]));
+    expect(previous()).toBeDisabled();
+
+    fireEvent.click(next());
+    fireEvent.click(next());
+
+    expect(current(3, 'Três')).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+    await waitFor(() => expect(fake.goTo).toHaveBeenLastCalledWith('EPUB/b.xhtml'));
+  });
+
+  it('keeps the entry asked for through what the engine says and through corrections', async () => {
+    const { toc } = await openWithEntries();
+    relocate(at(1, 0.1, 0, toc[0]));
+    fake.goTo.mockImplementation(async () => {
+      relocate(at(1, 0.1, 0, toc[0]), 'navigation');
+      return { index: 0 };
+    });
+
+    await act(async () => {
+      fireEvent.click(next());
+    });
+    relocate(at(1, 0.1, 0, toc[0]), 'anchor');
+    relocate(at(1, 0.1, 0, toc[0]), 'snap');
+
+    expect(current(2, 'Dois')).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(previous());
+    });
+    expect(current(1, 'Um')).toBeInTheDocument();
+  });
+
+  it('keeps the entry asked for when the jump settles', async () => {
+    const { toc } = await openWithEntries();
+    relocate(at(1, 0.1, 0, toc[0]));
+    const range = { startContainer: document.body };
+    fake.goTo.mockImplementation(async () => {
+      relocate({ ...at(1, 0.1, 0, toc[0]), range }, 'navigation');
+      return { index: 0 };
+    });
+
+    await act(async () => {
+      fireEvent.click(next());
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+
+    expect(fake.renderer.scrollToAnchor).toHaveBeenCalledWith(range);
+    expect(current(2, 'Dois')).toBeInTheDocument();
+  });
+
+  it('a turn of the person gives the current entry back to the engine', async () => {
+    const { toc } = await openWithEntries();
+    relocate(at(1, 0.1, 0, toc[0]));
+    await act(async () => {
+      fireEvent.click(next());
+    });
+
+    relocate(at(2, 0.2, 0, toc[0]));
+
+    expect(current(1, 'Um')).toBeInTheDocument();
+  });
+
+  it('goes back to the real entry when the jump fails', async () => {
+    const { toc } = await openWithEntries();
+    relocate(at(1, 0.1, 0, toc[0]));
+    fake.goTo.mockResolvedValue(undefined);
+
+    await act(async () => {
+      fireEvent.click(next());
+    });
+
+    expect(current(1, 'Um')).toBeInTheDocument();
+  });
+
+  it('before the first entry only the total shows, and › goes to the first', async () => {
+    await openWithEntries();
+    relocate(at(1, 0.01, 0, undefined));
+
+    expect(
+      screen.getByRole('button', { name: READER_CONTROLS_LABELS.openContents(null, 3) }),
+    ).toHaveTextContent('/ 3');
+    expect(previous()).toBeDisabled();
+    await act(async () => {
+      fireEvent.click(next());
+    });
+    expect(current(1, 'Um')).toBeInTheDocument();
+  });
+
+  it('numbers only the first entry of each section, and disables one that leads nowhere', async () => {
+    await openWithEntries();
+    relocate(at(1, 0.1));
+    pressInApp('t');
+    const rows = within(screen.getByRole('navigation', { name: EPUB_LABELS.toc })).getAllByRole(
+      'button',
+    );
+
+    expect(rows.map((row) => row.textContent?.match(/\d+%/)?.[0] ?? null)).toEqual([
+      '0%',
+      null,
+      '50%',
+      null,
+    ]);
+    expect(rows[3]).toBeDisabled();
+  });
+});
+
+describe('the progress bar', () => {
+  const slider = () => screen.getByRole('slider', { name: READER_CONTROLS_LABELS.bookBar });
+
+  async function openAt(fraction: number) {
+    const utils = await openReader(makeSession());
+    relocate(at(1, fraction));
+    await waitFor(() => expect(slider()).toBeInTheDocument());
+    return utils;
+  }
+
+  it('a key that leaves the book on the same page turns one page', async () => {
+    await openAt(0.4);
+
+    await act(async () => {
+      fireEvent.keyDown(slider(), { key: 'ArrowRight' });
+    });
+    expect(fake.goToFraction).toHaveBeenCalledWith(0.41);
+    expect(fake.next).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      fireEvent.keyDown(slider(), { key: 'ArrowLeft' });
+    });
+    expect(fake.prev).toHaveBeenCalledTimes(1);
+  });
+
+  it('turns nothing when the jump itself moved', async () => {
+    await openAt(0.4);
+    fake.goToFraction.mockImplementation(async () => relocate(at(2, 0.41), 'navigation'));
+
+    await act(async () => {
+      fireEvent.keyDown(slider(), { key: 'ArrowRight' });
+    });
+
+    expect(fake.next).not.toHaveBeenCalled();
+  });
+
+  it('a key that lands the other way comes back and turns one page', async () => {
+    await openAt(0.4);
+    // Asked back to 39%, the nearest page is one ahead.
+    fake.goToFraction.mockImplementation(async () => relocate(at(2, 0.45), 'navigation'));
+
+    await act(async () => {
+      fireEvent.keyDown(slider(), { key: 'ArrowLeft' });
+    });
+
+    expect(fake.goTo).toHaveBeenCalledWith(at(1, 0.4).cfi);
+    expect(fake.prev).toHaveBeenCalledTimes(1);
+    expect(fake.next).not.toHaveBeenCalled();
+  });
+
+  it('a click does what it says, with no page turned after it', async () => {
+    await openAt(0.4);
+    slider().getBoundingClientRect = () =>
+      ({ left: 0, right: 1000, width: 1000, top: 0, bottom: 24, height: 24 }) as DOMRect;
+
+    await act(async () => {
+      for (const type of ['pointerDown', 'pointerUp'] as const) {
+        fireEvent[type](slider(), { clientX: 400, button: 0, isPrimary: true, pointerId: 1 });
+      }
+    });
+
+    expect(fake.next).not.toHaveBeenCalled();
+    expect(fake.prev).not.toHaveBeenCalled();
+  });
+
+  it('goes to the edges of the book at 0 and 100%', async () => {
+    await openAt(0.4);
+
+    await act(async () => {
+      fireEvent.keyDown(slider(), { key: 'Home' });
+    });
+    expect(fake.renderer.firstSection).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      fireEvent.keyDown(slider(), { key: 'End' });
+    });
+    expect(fake.renderer.goTo).toHaveBeenCalledTimes(1);
+    expect(fake.goToFraction).not.toHaveBeenCalled();
+  });
+
+  it('closes the end card on a jump', async () => {
+    await openAt(0.4);
+    fake.renderer.atEnd = true;
+    pressInApp(' ');
+    expect(endCard()).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.keyDown(slider(), { key: 'ArrowLeft' });
+    });
+
+    expect(endCard()).not.toBeInTheDocument();
+  });
+
+  it('sits where the text setting of the work says, not where the images one does', async () => {
+    const session = makeSession();
+    const settings = makeSettings(session.work.id, { progressBar: 'left' });
+    settings.visual.progressBar = 'top';
+    await openReader({ ...session, readerSettings: settings });
+
+    relocate(at(1, 0.4));
+
+    await waitFor(() => expect(slider()).toHaveAttribute('aria-orientation', 'vertical'));
+  });
+
+  it('follows only the app setting in a fixed layout', async () => {
+    fake = makeFakeView({ fixed: true });
+    const session = makeSession();
+    await openReader(
+      { ...session, readerSettings: makeSettings(session.work.id, { progressBar: 'left' }) },
+      { blob: fixture('fixed-layout.epub') },
+    );
+
+    relocate(at(1, 0.4));
+
+    await waitFor(() => expect(slider()).toHaveAttribute('aria-orientation', 'horizontal'));
+  });
+
+  it('is not there for a book with no progress to show', async () => {
+    await openReader(makeSession());
+
+    relocate({ cfi: CFI, fraction: Number.NaN, section: { current: 0, total: 2 } });
+
+    expect(
+      screen.queryByRole('slider', { name: READER_CONTROLS_LABELS.bookBar }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('0%')).not.toBeInTheDocument();
+  });
+});
+
+describe('keys of the panels', () => {
+  it('a held key does not switch a panel, the controls or anything else on and off', async () => {
+    await openReader(makeSession());
+
+    for (const key of ['t', 'x', '?', 's', 'c']) {
+      fireEvent.keyDown(document.body, { key, repeat: true });
+    }
+
+    expect(chipsHidden()).toBe(false);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('with a panel open only Esc and its own key act, also from the book frame', async () => {
+    await openReader(makeSession());
+    const doc = loadBookDocument();
+    pressInApp('t');
+
+    expect(pressInBook(doc, ' ').defaultPrevented).toBe(true);
+    pressInApp('s');
+    pressInApp('ArrowRight');
+
+    expect(fake.next).not.toHaveBeenCalled();
+    expect(fake.goRight).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: EPUB_LABELS.appearance })).not.toBeInTheDocument();
+    pressInBook(doc, 't');
+    expect(screen.queryByRole('navigation', { name: EPUB_LABELS.toc })).not.toBeInTheDocument();
+  });
+
+  it('C does nothing in a work of one file, which has no Arquivos', async () => {
+    await openReader(makeSession({ fileCount: 1 }));
+
+    pressInApp('c');
+
+    expect(
+      screen.queryByRole('button', { name: READER_CONTROLS_LABELS.files }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('in full screen Esc only leaves it, also from the book frame', async () => {
+    await openReader(makeSession());
+    const doc = loadBookDocument();
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      value: document.documentElement,
+    });
+    try {
+      pressInBook(doc, 'Escape');
+      pressInApp('Escape');
+      expect(pathOf()).toBe('/ler/atual');
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement');
+    }
+  });
+
+  it('with the drawer of the desktop open a tap on the page still turns it', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query.startsWith('(min-width'),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    await openReader(makeSession());
+    const doc = loadBookDocument();
+    pressInApp('t');
+
+    clickInBook(doc, 0.9);
+
+    expect(fake.goRight).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('navigation', { name: EPUB_LABELS.toc })).toBeInTheDocument();
+  });
+});
+
+describe('the controls over a light page', () => {
+  const themeOfControls = () =>
+    screen.getByTestId('reader-controls').closest('[data-theme]')?.getAttribute('data-theme');
+
+  it.each([
+    ['light', 'paper', 'matte'],
+    ['light', 'sepia', 'matte'],
+    ['light', 'dark', undefined],
+    ['matte', 'paper', undefined],
+  ] as const)('app %s, page %s: %s', async (app, page, expected) => {
+    await initAppSettings();
+    await appSettingsRepo.update({ theme: app });
+    await openReader(makeSession({ text: { theme: page } }));
+
+    await waitFor(() => expect(themeOfControls()).toBe(expected));
+  });
+});
+
+describe('the debounce', () => {
+  it('writes a turn about a second later', async () => {
+    await openReader(makeSession());
+    relocate(at(1, 0.2));
+    recordSpy.mockClear();
+    vi.useFakeTimers();
+    try {
+      relocate(at(2, 0.3));
+      expect(recordSpy).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(EPUB_PROGRESS_DEBOUNCE_MS);
+      });
+      expect(recordSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

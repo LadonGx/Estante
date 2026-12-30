@@ -40,6 +40,8 @@ declare module '*vendor/foliate-js/epub.js' {
     rendition?: { layout?: string; spread?: string };
     /** Page progression: `'rtl'` or `'ltr'` (or undefined). */
     dir?: string;
+    /** Section an `href` of the book leads to; `null` when it is no file of it. */
+    resolveHref(href: string): { index: number } | null;
   }
 }
 
@@ -74,6 +76,8 @@ declare module '*vendor/foliate-js/view.js' {
     lastSection?(): Promise<void>;
     /** Both renderers: `anchor` is a fraction (0..1), a Range/Element or a `(doc) => …` function. */
     goTo?(target: { index: number; anchor?: unknown }): Promise<void>;
+    /** Paginator only: shows the anchor and holds it through later layouts. */
+    scrollToAnchor?(anchor: Range | number): Promise<void>;
     /** Fixed layout only: the spread (and side) a section is shown in. */
     getSpreadOf?(section: FoliateViewSection): { index: number; side: string } | undefined;
     /** Fixed layout only: `rendition:spread` of the book (`none`, `landscape`, `portrait`, `both`…). */
@@ -110,9 +114,15 @@ declare module '*vendor/foliate-js/view.js' {
     book?: FoliateViewBook;
     renderer: FoliateRenderer;
     isFixedLayout: boolean;
+    /** The detail of the last relocation, set before the renderer's own listeners run. */
+    lastLocation?: FoliateRelocateDetail | null;
+    /** Where each section starts, from 0 to 1, with one more entry for the end of the book. */
+    getSectionFractions(): number[];
+    goToFraction(fraction: number): Promise<void>;
     open(book: FoliateViewBook): Promise<void>;
     close(): void;
     init(options: { lastLocation?: string; showTextStart?: boolean }): Promise<void>;
+    /** `undefined` when the jump failed. */
     goTo(target: string | number): Promise<unknown>;
     goLeft(): Promise<void>;
     goRight(): Promise<void>;

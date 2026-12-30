@@ -13,6 +13,8 @@
 }
 
 .item {
+  /* Keeps the visually hidden texts of a row inside it: loose, they would scroll the whole sheet. */
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;

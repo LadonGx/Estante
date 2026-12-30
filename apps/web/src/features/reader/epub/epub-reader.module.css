@@ -1,4 +1,4 @@
-/* The stage fills the viewport; the page itself (column, margins) is laid out by foliate. */
+/* The stage is the reading area; the page itself (column, margins) is laid out by foliate. */
 .root {
   position: relative;
   height: 100dvh;
@@ -9,6 +9,20 @@
 .stage {
   position: absolute;
   inset: 0;
+  right: var(--drawer-width, 0px);
+  /* The first line never sits under the pills of the top. Constant: it does not follow the controls
+     being shown. The paginator adds its own 48px margin. */
+  padding-top: calc(20px + env(safe-area-inset-top, 0px));
+}
+
+/* With the bar on top the row of pills goes down (reader-top-bar.module.css). */
+.stage[data-bar='top'] {
+  padding-top: calc(64px + env(safe-area-inset-top, 0px));
+}
+
+/* A fixed page is scaled as a whole: it keeps the whole area. */
+.stage[data-fixed='true'] {
+  padding-top: 0;
 }
 
 /* `foliate-view` is a custom element: it needs a definite box for the paginator inside it. */
@@ -18,10 +32,11 @@
   height: 100%;
 }
 
-/* The end-of-file card: centered over the page, above the book, below the HUD panels. */
+/* The end-of-file card: centered over the reading area, above the book, below the panels. */
 .endOverlay {
   position: absolute;
   inset: 0;
+  right: var(--drawer-width, 0px);
   z-index: 10;
   display: flex;
   align-items: center;
@@ -38,6 +53,7 @@
 .sectionFailed {
   position: absolute;
   inset: 0;
+  right: var(--drawer-width, 0px);
   z-index: 10;
   display: flex;
   align-items: center;

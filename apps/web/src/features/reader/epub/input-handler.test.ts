@@ -217,6 +217,20 @@ describe('tapPosition', () => {
     expect(mapEpubTap(x, width)).toBe('right');
   });
 
+  it('scales the click on a fixed layout page drawn smaller than it is', () => {
+    const { frame, doc } = makeBookFrame();
+    const stage = track(document.createElement('div'));
+    stage.getBoundingClientRect = () => rect(0, 390);
+    // A 1200 px page drawn at 390 px.
+    Object.defineProperty(frame, 'offsetWidth', { value: 1200 });
+    frame.getBoundingClientRect = () => rect(0, 390);
+
+    const { x, width } = tapPosition(clickOn(doc.body, { clientX: 600 }), doc, stage);
+
+    expect(x).toBe(195);
+    expect(mapEpubTap(x, width)).toBe('toggleHud');
+  });
+
   it('accounts for the stage offset', () => {
     const { frame, doc } = makeBookFrame();
     const stage = track(document.createElement('div'));

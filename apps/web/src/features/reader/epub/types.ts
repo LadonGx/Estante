@@ -1,5 +1,4 @@
-// Shared contract of the EPUB reader (spec 08). Owned by the coordinator: workers import it,
-// never edit it.
+// Shared contract of the EPUB reader (spec 08).
 
 /** `blob:` URLs of the four woff2 files used inside the book iframe (`book-fonts.ts`). */
 export interface BookFontUrls {
@@ -12,14 +11,12 @@ export interface BookFontUrls {
 /** One entry of foliate's `book.toc` (nested through `subitems`). */
 export interface EpubTocItem {
   label: string;
-  href: string;
+  /** Missing in an entry that is only a heading. */
+  href?: string | null;
   subitems?: EpubTocItem[] | null;
 }
 
 export type EpubStatus = 'loading' | 'ready' | 'missing' | 'corrupt';
-
-/** Panels of the EPUB HUD; at most one is open. */
-export type EpubPanel = 'none' | 'toc' | 'files' | 'appearance' | 'shortcuts';
 
 /** What a key or a tap asks the reader to do (`input-handler.ts`). */
 export type EpubAction =
