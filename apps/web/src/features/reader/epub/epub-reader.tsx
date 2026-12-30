@@ -33,7 +33,7 @@ import { ExternalLinkDialog } from './hud/external-link-dialog';
 import { mapEpubKey, mapEpubTap, shouldIgnoreBookClick, tapPosition } from './input-handler';
 import { createBookView, openEpub, type OpenedEpub } from './open-book';
 import { createPassagePin, type PassagePin } from './same-passage';
-import { turnInsideSpread } from './spread-jump';
+import { orderSpreadMoves } from './spread-jump';
 import { adjacentSection, guardSections, type SectionGuard } from './section-guard';
 import { BOOK_THEMES, columnWidthPx, textSettingsToCss, type BookText } from './text-styles';
 import type { BookFontUrls, EpubAction, EpubStatus } from './types';
@@ -327,6 +327,11 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
     if (isJumping()) clearAsked();
   };
 
+  /** A jump of the contents or of a link: a bar key still on its way has no page left to turn. */
+  const dropBarTurn = (): void => {
+    barJumpRef.current += 1;
+  };
+
   /** True when the book is at its end and the card took the place of a turn. */
   const askedPastTheEnd = (): boolean => {
     const probe = getEndProbe();
@@ -418,11 +423,13 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
     const target = contents.entries[from + step];
     if (!target) return;
     setEndCardOpen(false);
+    dropBarTurn();
     ask(target.id);
   };
 
   const selectEntry = (id: string): void => {
     setEndCardOpen(false);
+    dropBarTurn();
     ask(id);
   };
 
@@ -706,11 +713,14 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
         engineRef.current = engine;
         element.addEventListener('load', onLoad);
         element.addEventListener('external-link', onExternalLink);
+        element.addEventListener('link', () => {
+          barJumpRef.current += 1;
+        });
         stage.append(element);
 
         await element.open(book);
         if (abandoned()) return;
-        turnInsideSpread(element);
+        orderSpreadMoves(element);
         element.renderer.addEventListener('relocate', onRelocate);
 
         setContents(buildContents(book.toc, book, element.getSectionFractions()));

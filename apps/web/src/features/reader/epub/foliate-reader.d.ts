@@ -76,6 +76,8 @@ declare module '*vendor/foliate-js/view.js' {
     lastSection?(): Promise<void>;
     /** Both renderers: `anchor` is a fraction (0..1), a Range/Element or a `(doc) => …` function. */
     goTo?(target: { index: number; anchor?: unknown }): Promise<void>;
+    next?(distance?: number): Promise<void>;
+    prev?(distance?: number): Promise<void>;
     /** Paginator only: shows the anchor and holds it through later layouts. */
     scrollToAnchor?(anchor: Range | number): Promise<void>;
     /** Fixed layout only: the spread (and side) a section is shown in. */
