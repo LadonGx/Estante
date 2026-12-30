@@ -58,7 +58,7 @@ describe('usePageImage', () => {
     const { source, calls } = makeSource();
     const { result } = renderImage({ source, pageIndex: 3, enabled: true });
 
-    expect(result.current).toEqual({ url: null, failed: false });
+    expect(result.current).toEqual({ url: null, failed: false, crop: null });
     expect(calls).toHaveLength(1);
     expect(calls[0]!.pageIndex).toBe(3);
     expect(createObjectURL).not.toHaveBeenCalled();
@@ -68,7 +68,7 @@ describe('usePageImage', () => {
 
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(createObjectURL).toHaveBeenCalledWith(blob);
-    expect(result.current).toEqual({ url: 'blob:page-1', failed: false });
+    expect(result.current).toEqual({ url: 'blob:page-1', failed: false, crop: null });
   });
 
   it('does nothing while disabled or without a source', () => {
@@ -77,8 +77,8 @@ describe('usePageImage', () => {
     const noSource = renderImage({ source: null, pageIndex: 0, enabled: true });
 
     expect(calls).toHaveLength(0);
-    expect(disabled.result.current).toEqual({ url: null, failed: false });
-    expect(noSource.result.current).toEqual({ url: null, failed: false });
+    expect(disabled.result.current).toEqual({ url: null, failed: false, crop: null });
+    expect(noSource.result.current).toEqual({ url: null, failed: false, crop: null });
     expect(createObjectURL).not.toHaveBeenCalled();
   });
 
@@ -92,11 +92,11 @@ describe('usePageImage', () => {
 
     expect(revokeObjectURL).toHaveBeenCalledTimes(1);
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:page-1');
-    expect(result.current).toEqual({ url: null, failed: false });
+    expect(result.current).toEqual({ url: null, failed: false, crop: null });
 
     rerender({ source, pageIndex: 2, enabled: true });
     // The revoked URL is never handed out again while the new extraction runs.
-    expect(result.current).toEqual({ url: null, failed: false });
+    expect(result.current).toEqual({ url: null, failed: false, crop: null });
     expect(calls).toHaveLength(2);
     await act(async () => calls[1]!.resolve(new Blob(['a'])));
     expect(result.current.url).toBe('blob:page-2');
@@ -113,7 +113,7 @@ describe('usePageImage', () => {
     // Even a source that still delivers the bytes afterwards must not produce a URL.
     await act(async () => calls[0]!.resolve(new Blob(['late'])));
     expect(createObjectURL).not.toHaveBeenCalled();
-    expect(result.current).toEqual({ url: null, failed: false });
+    expect(result.current).toEqual({ url: null, failed: false, crop: null });
   });
 
   it('treats an abort as neither a failure nor a URL', async () => {
@@ -124,7 +124,7 @@ describe('usePageImage', () => {
     await act(async () => Promise.resolve());
 
     expect(calls[0]!.signal.aborted).toBe(true);
-    expect(result.current).toEqual({ url: null, failed: false });
+    expect(result.current).toEqual({ url: null, failed: false, crop: null });
     expect(createObjectURL).not.toHaveBeenCalled();
   });
 
@@ -136,7 +136,7 @@ describe('usePageImage', () => {
 
     rerender({ source, pageIndex: 2, enabled: true });
 
-    expect(result.current).toEqual({ url: null, failed: false });
+    expect(result.current).toEqual({ url: null, failed: false, crop: null });
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:page-1');
     expect(calls[1]!.pageIndex).toBe(2);
     await act(async () => calls[1]!.resolve(new Blob(['two'])));
@@ -152,7 +152,7 @@ describe('usePageImage', () => {
 
     await act(async () => calls[0]!.resolve(new Blob(['stale'])));
     expect(createObjectURL).not.toHaveBeenCalled();
-    expect(result.current).toEqual({ url: null, failed: false });
+    expect(result.current).toEqual({ url: null, failed: false, crop: null });
   });
 
   it('revokes the URL when the source changes', async () => {
@@ -165,7 +165,7 @@ describe('usePageImage', () => {
     rerender({ source: second.source, pageIndex: 0, enabled: true });
 
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:page-1');
-    expect(result.current).toEqual({ url: null, failed: false });
+    expect(result.current).toEqual({ url: null, failed: false, crop: null });
     expect(second.calls).toHaveLength(1);
   });
 
@@ -199,7 +199,7 @@ describe('usePageImage', () => {
 
     await act(async () => calls[0]!.reject(new Error('corrupt entry')));
 
-    await waitFor(() => expect(result.current).toEqual({ url: null, failed: true }));
+    await waitFor(() => expect(result.current).toEqual({ url: null, failed: true, crop: null }));
     expect(createObjectURL).not.toHaveBeenCalled();
   });
 
@@ -212,7 +212,7 @@ describe('usePageImage', () => {
 
     await act(async () => calls[0]!.resolve(new Blob(['a'])));
 
-    expect(result.current).toEqual({ url: null, failed: true });
+    expect(result.current).toEqual({ url: null, failed: true, crop: null });
   });
 
   it('forgets a failure when the page index changes', async () => {
@@ -223,6 +223,6 @@ describe('usePageImage', () => {
 
     rerender({ source, pageIndex: 5, enabled: true });
 
-    expect(result.current).toEqual({ url: null, failed: false });
+    expect(result.current).toEqual({ url: null, failed: false, crop: null });
   });
 });

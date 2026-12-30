@@ -26,7 +26,7 @@ import styles from './reader-tool-rail.module.css';
 export type ReaderControlsPanel = 'none' | 'files' | 'settings' | 'shortcuts';
 
 export interface ReaderModeTool {
-  current: 'single' | 'longStrip';
+  current: 'single' | 'double' | 'longStrip';
   label: string;
   onCycle: () => void;
 }

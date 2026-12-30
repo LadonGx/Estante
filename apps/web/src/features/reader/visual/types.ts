@@ -1,8 +1,11 @@
-// Shared contract of the visual reader (spec 07). Types only: the coordinator owns this file.
+// Shared contract of the visual reader (specs 07 and 18). Types only: the coordinator owns this file.
+import type { ReactNode, Ref } from 'react';
+import type { ReaderSettings } from '@estante/shared';
+import type { CropRect } from './page-size';
 
-export type ReaderMode = 'single' | 'longStrip';
+export type ReaderMode = ReaderSettings['visual']['mode'];
 export type ReaderDirection = 'rtl' | 'ltr';
-export type ReaderFit = 'screen' | 'width';
+export type ReaderFit = ReaderSettings['visual']['fit'];
 
 /** What an input (key, tap, swipe) asks the reader to do; `null` = leave it to the browser. */
 export type ReaderAction =
@@ -54,9 +57,83 @@ export interface PageImageState {
   url: string | null;
   /** The page could not be extracted or decoded: show the failed-page card. */
   failed: boolean;
+  /** Plain margins to cut, once found; `null` with `cropBorders` off, before that, or without any. */
+  crop: CropRect | null;
 }
 
-/** Imperative handle of `LongStripView` (jumps from the slider, Home/End and mode switches). */
+/** What every view receives. Changing any of these is never reading. */
+export interface PageViewOptions {
+  fit: ReaderFit;
+  /** `Esticar imagens pequenas`. */
+  stretch: boolean;
+  cropBorders: boolean;
+  /** CSS filter of each image; `undefined` = none. */
+  filter?: string;
+  zoom: number;
+  /** A gesture on the pages asks for another zoom. */
+  onZoomChange(zoom: number): void;
+  /** Width of the desktop drawer currently open (0 when closed); triggers synchronous re-anchoring. */
+  drawerWidth?: number;
+  /** Whether what is on screen is loaded (or failed) and is what was asked for. */
+  onReadyChange?(ready: boolean): void;
+}
+
+export interface PagedViewProps extends PageViewOptions {
+  source: PageSource;
+  total: number;
+  /** The saved page. */
+  pageIndex: number;
+  direction: ReaderDirection;
+  swipeToTurn: boolean;
+  onAction(action: Exclude<ReaderAction, null>): void;
+}
+
+export interface DoublePageViewProps extends PagedViewProps {
+  /** `Deslocar página dupla`. */
+  offset: boolean;
+  /** Reading only: a turn or a jump whose spread is now on screen. The last spread is `total - 1`. */
+  onPageChange(pageIndex: number): void;
+  ref?: Ref<DoublePageHandle>;
+}
+
+export interface DoublePageHandle {
+  /** `false` when there is nothing further that way. */
+  turn(direction: 1 | -1): boolean;
+  /** Bar, Home and End. */
+  goTo(pageIndex: number): void;
+}
+
+export interface LongStripViewProps extends PageViewOptions {
+  source: PageSource;
+  total: number;
+  initialPageIndex: number;
+  /** % of the stage; `null` = automatic. */
+  stripWidth: number | null;
+  /** Space between pages, in px. */
+  gap: number;
+  /** `Passo de rolagem`, % of the height of the window. */
+  scrollStep: number;
+  /** Already `instant` with reduced motion. */
+  scrollStyle: 'smooth' | 'instant';
+  onPageChange(pageIndex: number): void;
+  onToggleHud(): void;
+  /** The person scrolled the page by hand; never for a scroll made by the code. */
+  onUserScroll?(): void;
+  endCard: ReactNode;
+  ref?: Ref<LongStripHandle>;
+}
+
+/** Imperative handle of `LongStripView`. */
 export interface LongStripHandle {
+  /** Jump: bar, Home, End and mode switches. */
   scrollToPage(pageIndex: number): void;
+  /** One `Passo de rolagem`. `held`: the key repeats, no animation. */
+  scrollStep(direction: 1 | -1, held?: boolean): void;
+  /**
+   * Automatic scroll: whole pixels down. `false` means stop: the end was read (the last page is
+   * reported by then), or the strip has nothing to scroll (nothing is reported), or there is no
+   * page. `true` means go on: it moved, or `pixels` was 0, or the strip is at the end and the last
+   * page is still loading, so nothing moved or was reported and the next call asks again.
+   */
+  autoScrollBy(pixels: number): boolean;
 }

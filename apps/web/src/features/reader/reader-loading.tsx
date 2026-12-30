@@ -7,7 +7,7 @@ import type { CSSProperties, ReactElement } from 'react';
 import { Link } from 'react-router';
 import { DEFAULT_READER_SETTINGS } from '@estante/shared';
 import { workPath } from '../../app/routes';
-import { useReaderLayout } from '../../app/use-media-query';
+import { LANDSCAPE_QUERY, useMediaQuery, useReaderLayout } from '../../app/use-media-query';
 import { LOADING_LABELS, READER_ERROR_LABELS } from '../../constants/labels';
 import { useAppSettings, type ReaderSession } from '../../data/repos';
 import { IconArrowLeft, Skeleton, SkeletonScreen } from '../../ui';
@@ -16,7 +16,8 @@ import styles from './reader-loading.module.css';
 import { knownProgressBar } from './shared/controls-placement';
 import { IconChevronLeft } from './shared/reader-icons';
 import { PROGRESS_BAR_BOTTOM_INSET, PROGRESS_BAR_HIT_SIZE } from './shared/use-reader-chrome';
-import { supportedVisual } from './visual/supported-visual';
+import { SPREAD_GAP_PX } from './visual/page-size';
+import { shownMode } from './visual/reader-options';
 
 const MINIMUM_SHAPE_MS = 300;
 
@@ -76,16 +77,54 @@ function TextShape({ session }: { session: ReaderSession }): ReactElement {
   );
 }
 
-/** The class of the page panel: the same box the reader will give the real page. */
-function pageClassOf(session: ReaderSession): string | undefined {
-  if (session.file.format === 'pdf') return styles.pagePdf;
-  const settings = supportedVisual(
-    session.readerSettings?.visual ?? DEFAULT_READER_SETTINGS.visual,
+function PageShape({
+  className,
+  width,
+}: {
+  className: string | undefined;
+  /** The column width the person chose for the long strip. */
+  width?: string;
+}): ReactElement {
+  return (
+    <div
+      className={`${styles.page} ${className}`}
+      style={width === undefined ? undefined : { width, maxWidth: 'none' }}
+      data-testid="page-shape"
+    >
+      <PageBlocks />
+    </div>
   );
-  if (settings.mode === 'longStrip') {
-    return settings.fit === 'screen' ? styles.pageStripScreen : styles.pageStripWidth;
+}
+
+/** The page panels: the same boxes the reader will give the real pages. */
+function PageShapes({ session }: { session: ReaderSession }): ReactElement {
+  const canShowDouble = useMediaQuery(LANDSCAPE_QUERY);
+  if (session.file.format === 'pdf') return <PageShape className={styles.pagePdf} />;
+
+  const visual = session.readerSettings?.visual ?? DEFAULT_READER_SETTINGS.visual;
+  const mode = shownMode(visual.mode, canShowDouble);
+  // The size of the image is not known yet: `original` takes the shape of `screen`.
+  const fitsWidth = visual.fit === 'width';
+
+  if (mode === 'longStrip') {
+    const chosen = visual.fit === 'original' ? null : visual.stripWidth;
+    return (
+      <PageShape
+        className={fitsWidth ? styles.pageStripWidth : styles.pageStripScreen}
+        width={chosen === null ? undefined : `${chosen}%`}
+      />
+    );
   }
-  return settings.fit === 'screen' ? styles.pageScreen : styles.pageWidth;
+  if (mode === 'double') {
+    const className = fitsWidth ? styles.pageDoubleWidth : styles.pageDoubleScreen;
+    return (
+      <>
+        <PageShape className={className} />
+        <PageShape className={className} />
+      </>
+    );
+  }
+  return <PageShape className={fitsWidth ? styles.pageWidth : styles.pageScreen} />;
 }
 
 export interface ReaderLoadingProps {
@@ -157,16 +196,15 @@ export function ReaderLoading({ session, show }: ReaderLoadingProps): ReactEleme
               <span className={styles.chipText}>{label}</span>
             </p>
             {session ? (
-              <div className={styles.shape} data-theme={backdrop.theme}>
+              <div
+                className={styles.shape}
+                style={{ columnGap: SPREAD_GAP_PX }}
+                data-theme={backdrop.theme}
+              >
                 {session.file.format === 'epub' ? (
                   <TextShape session={session} />
                 ) : (
-                  <div
-                    className={`${styles.page} ${pageClassOf(session)}`}
-                    data-testid="page-shape"
-                  >
-                    <PageBlocks />
-                  </div>
+                  <PageShapes session={session} />
                 )}
               </div>
             ) : null}

@@ -1,6 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { KeyboardEvent, ReactElement } from 'react';
 import { DEFAULT_APP_SETTINGS, DEFAULT_READER_SETTINGS } from '@estante/shared';
+import {
+  LANDSCAPE_QUERY,
+  TOUCH_ONLY_QUERY,
+  TOUCH_QUERY,
+  useMediaQuery,
+} from '../../../app/use-media-query';
 import {
   PROGRESS_BAR_LABELS,
   READER_CONTROLS_LABELS,
@@ -10,7 +16,11 @@ import {
 import { useAppSettings, type ReaderSettingsValues } from '../../../data/repos';
 import { Button, useToast } from '../../../ui';
 import { ProgressBarPicker } from '../shared/progress-bar-picker';
-import { supportedVisual } from '../visual/supported-visual';
+import { FALLBACK_VIEWPORT_WIDTH } from '../visual/long-strip-metrics';
+import { stripBaseWidth, type Fit } from '../visual/page-size';
+import { shownMode, visibleOptions } from '../visual/reader-options';
+import { MAX_ZOOM, MIN_ZOOM, ZOOM_SLIDER_STEP } from '../visual/zoom';
+import { SliderRow, SwitchRow } from './option-rows';
 import {
   restoreReaderSettings,
   saveReaderSettings,
@@ -19,6 +29,8 @@ import {
   type ReaderSettingsSection,
 } from './save-reader-settings';
 import { SegmentedControl, type SegmentedOption } from './segmented-control';
+import type { SliderWriter } from './slider-writer';
+import { useSliderWriter } from './use-slider-writer';
 import styles from './reader-settings-form.module.css';
 
 export type { ReaderSettingsSection };
@@ -31,6 +43,10 @@ export interface ReaderSettingsFormProps {
   onDone: () => void;
   /** Says at the top that the settings belong to this work. Off where the host already says it. */
   hint?: boolean;
+  /** Only the reader gives it. Without it, `Zoom` is not shown. Never saved. */
+  zoom?: { value: number; onChange(zoom: number): void };
+  /** What a slider shows while it moves, before it is written; `null` when nothing is moving. */
+  onDraft?(patch: Partial<ReaderSettingsValues['visual']> | null): void;
 }
 
 type Visual = ReaderSettingsValues['visual'];
@@ -138,8 +154,12 @@ function ChoiceRadioGroup<T extends string>({
 
 const MODE_OPTIONS: SegmentedOption<Visual['mode']>[] = [
   { value: 'single', label: READER_OPTIONS_LABELS.modeSingle },
+  { value: 'double', label: READER_OPTIONS_LABELS.modeDouble },
   { value: 'longStrip', label: READER_OPTIONS_LABELS.modeLongStrip },
 ];
+
+/** A window that is not wider than tall has no double page. */
+const NARROW_MODE_OPTIONS = MODE_OPTIONS.filter((option) => option.value !== 'double');
 
 const DIRECTION_OPTIONS: SegmentedOption<DirectionChoice>[] = [
   { value: 'auto', label: READER_OPTIONS_LABELS.directionAuto },
@@ -158,6 +178,17 @@ const DIRECTION_OPTIONS: SegmentedOption<DirectionChoice>[] = [
 const FIT_OPTIONS: SegmentedOption<Visual['fit']>[] = [
   { value: 'screen', label: READER_OPTIONS_LABELS.sizeScreen },
   { value: 'width', label: READER_OPTIONS_LABELS.sizeWidth },
+  { value: 'original', label: READER_OPTIONS_LABELS.sizeOriginal },
+];
+
+const AUTO_SCROLL_OPTIONS: SegmentedOption<Visual['autoScrollMode']>[] = [
+  { value: 'continuous', label: READER_OPTIONS_LABELS.autoScrollContinuous },
+  { value: 'step', label: READER_OPTIONS_LABELS.autoScrollStep },
+];
+
+const SCROLL_STYLE_OPTIONS: SegmentedOption<Visual['scrollStyle']>[] = [
+  { value: 'smooth', label: READER_OPTIONS_LABELS.scrollStyleSmooth },
+  { value: 'instant', label: READER_OPTIONS_LABELS.scrollStyleInstant },
 ];
 
 const BACKGROUND_OPTIONS: ChoiceOption<Visual['background']>[] = [
@@ -228,25 +259,115 @@ function useShownSettings(workId: string, value: ReaderSettingsValues) {
   };
 }
 
-export function ReaderSettingsForm({
+/** The zoom slider: the thumb follows at once, the reader hears it once per frame. */
+function useZoomSlider(zoom: ReaderSettingsFormProps['zoom']) {
+  const [moving, setMoving] = useState<number | null>(null);
+  const target = useRef(zoom);
+  const waiting = useRef<number | null>(null);
+  const frame = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    target.current = zoom;
+  });
+
+  function cancel(): number | null {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+    const value = waiting.current;
+    waiting.current = null;
+    return value;
+  }
+
+  function send(): void {
+    const value = cancel();
+    if (value === null) return;
+    target.current?.onChange(value);
+    setMoving(null);
+  }
+
+  // Closing the panel in the middle of a drag keeps the last position.
+  const sendRef = useRef(send);
+  useLayoutEffect(() => {
+    sendRef.current = send;
+  });
+  useEffect(() => () => sendRef.current(), []);
+
+  return {
+    value: moving ?? zoom?.value ?? MIN_ZOOM,
+    move(value: number): void {
+      setMoving(value);
+      waiting.current = value;
+      frame.current ??= requestAnimationFrame(() => sendRef.current());
+    },
+    reset(): void {
+      cancel();
+      setMoving(null);
+      target.current?.onChange(MIN_ZOOM);
+    },
+  };
+}
+
+function subscribeResize(onChange: () => void): () => void {
+  window.addEventListener('resize', onChange);
+  return () => window.removeEventListener('resize', onChange);
+}
+
+/** The width of the strip while it is automatic, as a % of the window. */
+function useAutomaticStripWidth(fit: Fit): number {
+  const windowWidth = useSyncExternalStore(subscribeResize, () => window.innerWidth);
+  const stageWidth = windowWidth || FALLBACK_VIEWPORT_WIDTH;
+  const width = stripBaseWidth({ stageWidth, fit, stripWidth: null, stretch: false, zoom: 1 });
+  return Math.round(Math.min(100, Math.max(10, (width / stageWidth) * 100)));
+}
+
+export function ReaderSettingsForm(props: ReaderSettingsFormProps): ReactElement {
+  const writer = useSliderWriter(props.workId, props.value.visual, props.onDraft);
+  return <ReaderSettingsFields {...props} writer={writer} />;
+}
+
+/**
+ * The form with a slider writer of the caller, for a host that outlives it: the panel of the reader
+ * keeps the draft of a slider until the stored value arrives, also after it closed.
+ */
+export function ReaderSettingsFields({
   workId,
   sections,
   value,
   onDone,
   hint = true,
-}: ReaderSettingsFormProps): ReactElement {
+  zoom,
+  writer,
+}: ReaderSettingsFormProps & { writer: SliderWriter }): ReactElement {
   const columnWidthId = useId();
   const barLabelId = useId();
   const barHintId = useId();
+  const modeHintId = useId();
   const toast = useToast();
   const appSettings = useAppSettings();
   const showVisual = sections.includes('visual');
   const showText = sections.includes('text');
   const { shown, showWhileWriting } = useShownSettings(workId, value);
 
-  // For display only: a stored `double` or `original` stays stored unless the person chooses.
-  const visual = supportedVisual(shown.visual);
+  const draft = useSyncExternalStore(writer.subscribe, writer.getDraft);
+  const visual = { ...shown.visual, ...draft };
   const text = shown.text;
+  const canShowDouble = useMediaQuery(LANDSCAPE_QUERY);
+  const touch = useMediaQuery(TOUCH_QUERY);
+  const touchOnly = useMediaQuery(TOUCH_ONLY_QUERY);
+  // For display only: a stored `double` stays stored unless the person chooses.
+  const mode = shownMode(visual.mode, canShowDouble);
+  const options = visibleOptions({
+    mode,
+    fit: visual.fit,
+    stripWidth: visual.stripWidth,
+    autoScrollMode: visual.autoScrollMode,
+    inReader: zoom !== undefined,
+    touch,
+  });
+  const automaticWidth = useAutomaticStripWidth(visual.fit);
+  const zoomSlider = useZoomSlider(zoom);
+
+  // Closing the panel, or changing its frame, writes what a slider left waiting.
+  useEffect(() => () => writer.flushNow(), [writer]);
   // A work without a choice follows the app; until that is read, nothing is selected.
   const barPosition =
     shown.visual.progressBar ??
@@ -267,12 +388,20 @@ export function ReaderSettingsForm({
   }
 
   function restoreDefaults(): void {
+    // Queued before the restore: nothing late is written over the defaults, and "Desfazer" gives
+    // back what the sliders showed.
+    writer.flushNow();
+    const restoring = restoreReaderSettings(workId, sections, toast);
+    if (showVisual) {
+      writer.reset(DEFAULT_READER_SETTINGS.visual, restoring);
+      zoomSlider.reset();
+    }
     showWhileWriting(
       {
         visual: showVisual ? { ...DEFAULT_READER_SETTINGS.visual } : undefined,
         text: showText ? { ...DEFAULT_READER_SETTINGS.text } : undefined,
       },
-      restoreReaderSettings(workId, sections, toast),
+      restoring,
     );
   }
 
@@ -299,23 +428,65 @@ export function ReaderSettingsForm({
                 <SegmentedControl
                   variant="pill"
                   label={READER_OPTIONS_LABELS.readingMode}
-                  options={MODE_OPTIONS}
-                  value={visual.mode}
-                  onChange={(mode) => saveVisual({ mode })}
+                  describedBy={canShowDouble ? undefined : modeHintId}
+                  options={canShowDouble ? MODE_OPTIONS : NARROW_MODE_OPTIONS}
+                  value={mode}
+                  onChange={(next) => saveVisual({ mode: next })}
                 />
+                {canShowDouble ? null : (
+                  <p id={modeHintId} className={styles.hint}>
+                    {READER_OPTIONS_LABELS.doubleNeedsLandscape}
+                  </p>
+                )}
               </div>
-              <div className={styles.row}>
-                <span className={styles.blockLabel}>{READER_OPTIONS_LABELS.direction}</span>
-                <SegmentedControl
-                  variant="pill"
-                  label={READER_OPTIONS_LABELS.direction}
-                  options={DIRECTION_OPTIONS}
-                  value={visual.direction ?? 'auto'}
-                  onChange={(choice) =>
-                    saveVisual({ direction: choice === 'auto' ? null : choice })
+              {options.has('doubleOffset') ? (
+                <SwitchRow
+                  title={READER_OPTIONS_LABELS.doubleOffset}
+                  hint={READER_OPTIONS_LABELS.doubleOffsetHint}
+                  checked={visual.doubleOffset}
+                  onChange={(doubleOffset) => saveVisual({ doubleOffset })}
+                />
+              ) : null}
+              {options.has('stripWidth') ? (
+                <SliderRow
+                  title={READER_OPTIONS_LABELS.stripWidth}
+                  valueText={
+                    visual.stripWidth === null
+                      ? READER_OPTIONS_LABELS.stripWidthAuto
+                      : READER_OPTIONS_LABELS.percentValue(visual.stripWidth)
                   }
+                  value={visual.stripWidth ?? automaticWidth}
+                  min={10}
+                  max={100}
+                  step={1}
+                  onChange={(next) => writer.move('stripWidth', next)}
                 />
-              </div>
+              ) : null}
+              {options.has('stripGap') ? (
+                <SliderRow
+                  title={READER_OPTIONS_LABELS.stripGap}
+                  valueText={READER_OPTIONS_LABELS.gapValue(visual.stripGap)}
+                  value={visual.stripGap}
+                  min={0}
+                  max={48}
+                  step={1}
+                  onChange={(next) => writer.move('stripGap', next)}
+                />
+              ) : null}
+              {options.has('direction') ? (
+                <div className={styles.row}>
+                  <span className={styles.blockLabel}>{READER_OPTIONS_LABELS.direction}</span>
+                  <SegmentedControl
+                    variant="pill"
+                    label={READER_OPTIONS_LABELS.direction}
+                    options={DIRECTION_OPTIONS}
+                    value={visual.direction ?? 'auto'}
+                    onChange={(choice) =>
+                      saveVisual({ direction: choice === 'auto' ? null : choice })
+                    }
+                  />
+                </div>
+              ) : null}
               <div className={styles.row}>
                 <span className={styles.blockLabel}>{READER_OPTIONS_LABELS.imageSize}</span>
                 <SegmentedControl
@@ -326,11 +497,57 @@ export function ReaderSettingsForm({
                   onChange={(fit) => saveVisual({ fit })}
                 />
               </div>
+              {options.has('zoom') ? (
+                <SliderRow
+                  title={READER_OPTIONS_LABELS.zoom}
+                  valueText={READER_OPTIONS_LABELS.zoomValue(zoomSlider.value)}
+                  value={zoomSlider.value}
+                  min={MIN_ZOOM}
+                  max={MAX_ZOOM}
+                  step={ZOOM_SLIDER_STEP}
+                  onChange={zoomSlider.move}
+                />
+              ) : null}
+              {options.has('stretchSmall') ? (
+                <SwitchRow
+                  title={READER_OPTIONS_LABELS.stretchSmall}
+                  hint={READER_OPTIONS_LABELS.stretchSmallHint}
+                  checked={visual.stretchSmall}
+                  onChange={(stretchSmall) => saveVisual({ stretchSmall })}
+                />
+              ) : null}
+              <SwitchRow
+                title={READER_OPTIONS_LABELS.cropBorders}
+                hint={READER_OPTIONS_LABELS.cropBordersHint}
+                checked={visual.cropBorders}
+                onChange={(cropBorders) => saveVisual({ cropBorders })}
+              />
             </div>
 
             <div className={styles.group}>
               <h3 className={styles.sectionTitle}>{READER_OPTIONS_LABELS.groups.display}</h3>
               <div className={styles.card}>
+                <SliderRow
+                  title={READER_OPTIONS_LABELS.brightness}
+                  valueText={READER_OPTIONS_LABELS.percentValue(visual.brightness)}
+                  value={visual.brightness}
+                  min={30}
+                  max={100}
+                  step={1}
+                  onChange={(next) => writer.move('brightness', next)}
+                />
+                <SwitchRow
+                  title={READER_OPTIONS_LABELS.warmFilter}
+                  hint={READER_OPTIONS_LABELS.warmFilterHint}
+                  checked={visual.warmFilter}
+                  onChange={(warmFilter) => saveVisual({ warmFilter })}
+                />
+                <SwitchRow
+                  title={READER_OPTIONS_LABELS.grayscale}
+                  hint={READER_OPTIONS_LABELS.grayscaleHint}
+                  checked={visual.grayscale}
+                  onChange={(grayscale) => saveVisual({ grayscale })}
+                />
                 <div className={styles.row}>
                   <span className={styles.blockLabel}>{READER_OPTIONS_LABELS.background}</span>
                   <ChoiceRadioGroup
@@ -341,6 +558,54 @@ export function ReaderSettingsForm({
                     onChange={(background) => saveVisual({ background })}
                   />
                 </div>
+              </div>
+            </div>
+
+            <div className={styles.group}>
+              <h3 className={styles.sectionTitle}>
+                {touchOnly
+                  ? READER_OPTIONS_LABELS.groups.autoReadingTouch
+                  : READER_OPTIONS_LABELS.groups.autoReading}
+              </h3>
+              <div className={styles.card}>
+                {options.has('autoScrollMode') ? (
+                  <div className={styles.row}>
+                    <span className={styles.blockLabel}>{READER_OPTIONS_LABELS.autoScroll}</span>
+                    <SegmentedControl
+                      variant="pill"
+                      label={READER_OPTIONS_LABELS.autoScroll}
+                      options={AUTO_SCROLL_OPTIONS}
+                      value={visual.autoScrollMode}
+                      onChange={(autoScrollMode) => saveVisual({ autoScrollMode })}
+                    />
+                  </div>
+                ) : null}
+                {options.has('autoScrollSpeed') ? (
+                  <SliderRow
+                    title={READER_OPTIONS_LABELS.autoScrollSpeed}
+                    valueText={READER_OPTIONS_LABELS.speedValue(visual.autoScrollSpeed)}
+                    value={visual.autoScrollSpeed}
+                    min={20}
+                    max={500}
+                    step={5}
+                    onChange={(next) => writer.move('autoScrollSpeed', next)}
+                  />
+                ) : null}
+                {options.has('autoTurnSeconds') ? (
+                  <SliderRow
+                    title={
+                      mode === 'longStrip'
+                        ? READER_OPTIONS_LABELS.autoStep
+                        : READER_OPTIONS_LABELS.autoTurn
+                    }
+                    valueText={READER_OPTIONS_LABELS.secondsValue(visual.autoTurnSeconds)}
+                    value={visual.autoTurnSeconds}
+                    min={3}
+                    max={60}
+                    step={1}
+                    onChange={(next) => writer.move('autoTurnSeconds', next)}
+                  />
+                ) : null}
               </div>
             </div>
 
@@ -366,9 +631,40 @@ export function ReaderSettingsForm({
                     className={styles.barPicker}
                   />
                   <p id={barHintId} className={styles.hint}>
-                    {PROGRESS_BAR_LABELS.workHint}
+                    {touchOnly ? PROGRESS_BAR_LABELS.workHintTouch : PROGRESS_BAR_LABELS.workHint}
                   </p>
                 </div>
+                {options.has('scrollStep') ? (
+                  <SliderRow
+                    title={READER_OPTIONS_LABELS.scrollStep}
+                    valueText={READER_OPTIONS_LABELS.scrollStepValue(visual.scrollStep)}
+                    value={visual.scrollStep}
+                    min={25}
+                    max={100}
+                    step={1}
+                    onChange={(next) => writer.move('scrollStep', next)}
+                  />
+                ) : null}
+                {options.has('scrollStyle') ? (
+                  <div className={styles.row}>
+                    <span className={styles.blockLabel}>{READER_OPTIONS_LABELS.scrollStyle}</span>
+                    <SegmentedControl
+                      variant="pill"
+                      label={READER_OPTIONS_LABELS.scrollStyle}
+                      options={SCROLL_STYLE_OPTIONS}
+                      value={visual.scrollStyle}
+                      onChange={(scrollStyle) => saveVisual({ scrollStyle })}
+                    />
+                  </div>
+                ) : null}
+                {options.has('swipeToTurn') ? (
+                  <SwitchRow
+                    title={READER_OPTIONS_LABELS.swipeToTurn}
+                    hint={READER_OPTIONS_LABELS.swipeToTurnHint}
+                    checked={visual.swipeToTurn}
+                    onChange={(swipeToTurn) => saveVisual({ swipeToTurn })}
+                  />
+                ) : null}
               </div>
             </div>
           </div>

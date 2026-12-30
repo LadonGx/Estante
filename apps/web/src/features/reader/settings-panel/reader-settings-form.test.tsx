@@ -155,8 +155,9 @@ describe('ReaderSettingsForm', () => {
     const props = formProps(workId, ['visual'], await readerSettingsRepo.getForWork(workId));
     render(<ReaderSettingsForm {...props} />);
 
-    fireEvent.click(radio('Rolagem'));
+    // Before the mode: the strip has no direction.
     fireEvent.click(radio('Para a esquerda'));
+    fireEvent.click(radio('Rolagem'));
     fireEvent.click(radio('OLED'));
     fireEvent.click(radio('Largura'));
     fireEvent.click(radio('Topo'));
@@ -237,6 +238,7 @@ describe('ReaderSettingsForm', () => {
 
     expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
       'Exibição',
+      'Leitura automática, começa no ▶ ou na tecla P',
       'Controles',
     ]);
     expect(screen.getAllByRole('radiogroup').map((group) => accessibleName(group))).toEqual([
@@ -247,7 +249,10 @@ describe('ReaderSettingsForm', () => {
       'Barra de progresso',
     ]);
     expect(screen.getByText('Clique em um trecho para ir até a página.')).toBeInTheDocument();
-    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('slider').map((slider) => accessibleName(slider))).toEqual([
+      'Brilho',
+      'Virar a página a cada',
+    ]);
 
     result.rerender(<ReaderSettingsForm {...props} sections={['text']} />);
 
@@ -259,24 +264,24 @@ describe('ReaderSettingsForm', () => {
     expect(screen.getByRole('slider', { name: 'Largura da coluna' })).toBeInTheDocument();
   });
 
-  it('offers no option of spec 18', async () => {
-    const workId = await createWork();
-    render(<ReaderSettingsForm {...formProps(workId, ['visual'])} />);
-
-    for (const name of ['Página dupla', 'Original']) {
-      expect(screen.queryByRole('radio', { name })).not.toBeInTheDocument();
-    }
-    expect(screen.queryByText(/Zoom|Brilho|Escala de cinza|Esticar/)).not.toBeInTheDocument();
-  });
-
-  it('shows a stored double and original as today, and writes over them only when chosen', async () => {
+  it('shows a stored double as one page where it does not fit, and writes over it only when chosen', async () => {
+    // A window that is not wider than tall: no query matches.
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (media) =>
+        ({
+          media,
+          matches: false,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }) as unknown as MediaQueryList,
+    );
     const workId = await createWork();
     await readerSettingsRepo.save(workId, values({ mode: 'double', fit: 'original' }));
     const props = formProps(workId, ['visual'], await readerSettingsRepo.getForWork(workId));
     render(<ReaderSettingsForm {...props} />);
 
     expectChecked('Página única');
-    expectChecked('Tela');
+    expectChecked('Original');
 
     fireEvent.click(radio('OLED'));
     await waitForStored(workId, values({ mode: 'double', fit: 'original', background: 'oled' }));

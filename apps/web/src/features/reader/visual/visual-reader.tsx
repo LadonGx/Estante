@@ -3,7 +3,12 @@ import type { CSSProperties, ReactElement } from 'react';
 import { useNavigate } from 'react-router';
 import { DEFAULT_READER_SETTINGS, effectiveDirection } from '@estante/shared';
 import { readerPath, workPath } from '../../../app/routes';
-import { useReaderLayout } from '../../../app/use-media-query';
+import {
+  LANDSCAPE_QUERY,
+  REDUCED_MOTION_QUERY,
+  useMediaQuery,
+  useReaderLayout,
+} from '../../../app/use-media-query';
 import { READER_CONTROLS_LABELS } from '../../../constants/labels';
 import { useAppSettings, type ReaderSession, type ReaderSettingsValues } from '../../../data/repos';
 import { isFullscreenEscape, useToast } from '../../../ui';
@@ -28,30 +33,27 @@ import {
   useReaderChrome,
 } from '../shared/use-reader-chrome';
 import { EndOfFileCard } from './end-of-file-card';
+import { DoublePageView } from './double-page-view';
 import { mapKey } from './input-map';
 import { LongStripView } from './long-strip-view';
+import { nextMode, shownMode } from './reader-options';
 import { SinglePageView } from './single-page-view';
-import { supportedVisual } from './supported-visual';
 import type {
+  DoublePageHandle,
   LongStripHandle,
+  PageViewOptions,
   PageSource,
   ReaderAction,
   ReaderDirection,
-  ReaderFit,
-  ReaderMode,
   ReaderPanel,
 } from './types';
 import { useCbzDocument } from './use-cbz-document';
 import { useReadingProgress } from './use-reading-progress';
 import styles from './visual-reader.module.css';
+import { MIN_ZOOM } from './zoom';
 
-type ReaderBackground = 'default' | 'oled' | 'white';
-
-interface VisualSettings {
-  mode: ReaderMode;
-  background: ReaderBackground;
-  fit: ReaderFit;
-}
+type VisualSettings = ReaderSettingsValues['visual'];
+type ReaderBackground = VisualSettings['background'];
 
 const MAX_DRAWER_WIDTH = 420;
 const DRAWER_VIEWPORT_FRACTION = 0.45;
@@ -242,6 +244,7 @@ interface ReadyReaderProps {
   session: ReaderSession;
   source: PageSource;
   total: number;
+  /** As stored: `mode` may be a `double` that this window cannot show. */
   settings: VisualSettings;
   direction: ReaderDirection;
 }
@@ -251,15 +254,22 @@ function ReadyReader({
   session,
   source,
   total,
-  settings,
+  settings: stored,
   direction,
 }: ReadyReaderProps): ReactElement {
-  const { mode, background, fit } = settings;
+  /** What a slider shows before it is written: only for the screen. */
+  const [draft, setDraft] = useState<Partial<VisualSettings> | null>(null);
+  const settings = draft === null ? stored : { ...stored, ...draft };
+  const { background, fit } = settings;
+  const canShowDouble = useMediaQuery(LANDSCAPE_QUERY);
+  const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
+  const mode = shownMode(settings.mode, canShowDouble);
   const navigate = useNavigate();
   const toast = useToast();
   const layout = useReaderLayout();
   const appSettings = useAppSettings();
   const stripRef = useRef<LongStripHandle>(null);
+  const doubleRef = useRef<DoublePageHandle>(null);
   const chromeControlsRef = useRef<HTMLDivElement>(null);
 
   // Computed once, when the document became ready (this component mounts at that moment).
@@ -267,10 +277,12 @@ function ReadyReader({
   const [hudVisible, setHudVisible] = useState(true);
   const [panel, setPanel] = useState<ReaderPanel>('none');
   const [endCardOpen, setEndCardOpen] = useState(false);
+  /** Never stored: 1.0× on every open. */
+  const [zoom, setZoom] = useState(MIN_ZOOM);
   const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
   const [viewportWidth, setViewportWidth] = useState(readViewportWidth);
 
-  // The end card belongs to the single-page view: leaving it closes the card.
+  // The end card belongs to the paged views: changing the mode closes the card.
   const [previousMode, setPreviousMode] = useState(mode);
   if (previousMode !== mode) {
     setPreviousMode(mode);
@@ -341,8 +353,15 @@ function ReadyReader({
 
   const jumpTo = useCallback(
     (index: number): void => {
-      if (mode === 'longStrip') stripRef.current?.scrollToPage(clampPage(index, total));
-      else goToPage(index);
+      const page = clampPage(index, total);
+      if (mode === 'longStrip') {
+        stripRef.current?.scrollToPage(page);
+      } else if (mode === 'double') {
+        setEndCardOpen(false);
+        doubleRef.current?.goTo(page);
+      } else {
+        goToPage(page);
+      }
     },
     [mode, total, goToPage],
   );
@@ -362,12 +381,12 @@ function ReadyReader({
       session.work.id,
       (current) => ({
         visual: {
-          mode: supportedVisual(current.visual).mode === 'single' ? 'longStrip' : 'single',
+          mode: nextMode(shownMode(current.visual.mode, canShowDouble), canShowDouble),
         },
       }),
       toast,
     );
-  }, [session.work.id, toast]);
+  }, [session.work.id, toast, canShowDouble]);
 
   const runAction = (action: Exclude<ReaderAction, null>): void => {
     switch (action) {
@@ -389,19 +408,22 @@ function ReadyReader({
         jumpTo(total - 1);
         return;
       case 'next':
-        if (mode !== 'single') return;
-        if (pageIndex >= total - 1) setEndCardOpen(true);
+        if (mode === 'longStrip') return;
+        if (mode === 'double') {
+          if (doubleRef.current?.turn(1) === false) setEndCardOpen(true);
+        } else if (pageIndex >= total - 1) setEndCardOpen(true);
         else goToPage(pageIndex + 1);
         return;
       case 'prev':
-        if (mode !== 'single') return;
+        if (mode === 'longStrip') return;
         if (endCardOpen) setEndCardOpen(false);
+        else if (mode === 'double') doubleRef.current?.turn(-1);
         else if (pageIndex > 0) goToPage(pageIndex - 1);
         return;
       case 'escape': {
         const target = escapeTarget({
           panelOpen: activePanel !== 'none',
-          endCardOpen: mode === 'single' && endCardOpen,
+          endCardOpen: mode !== 'longStrip' && endCardOpen,
         });
         if (target === 'panel') setPanel('none');
         else if (target === 'endCard') setEndCardOpen(false);
@@ -483,14 +505,26 @@ function ReadyReader({
   const modeTool = useMemo(
     () => ({
       current: mode,
-      label:
-        mode === 'single'
-          ? READER_CONTROLS_LABELS.modeSingle
-          : READER_CONTROLS_LABELS.modeLongStrip,
+      label: {
+        single: READER_CONTROLS_LABELS.modeSingle,
+        double: READER_CONTROLS_LABELS.modeDouble,
+        longStrip: READER_CONTROLS_LABELS.modeLongStrip,
+      }[mode],
       onCycle: cycleReadingMode,
     }),
     [mode, cycleReadingMode],
   );
+
+  const zoomTool = useMemo(() => ({ value: zoom, onChange: setZoom }), [zoom]);
+
+  const viewOptions: PageViewOptions = {
+    fit,
+    stretch: settings.stretchSmall,
+    cropBorders: settings.cropBorders,
+    zoom,
+    onZoomChange: setZoom,
+    drawerWidth,
+  };
 
   const canFullscreen = typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
   const rootStyle = { '--drawer-width': `${drawerWidth}px` } as CSSProperties;
@@ -506,31 +540,17 @@ function ReadyReader({
       data-testid="visual-reader"
     >
       <div className={styles.area}>
-        {mode === 'single' ? (
-          <>
-            <SinglePageView
-              source={source}
-              total={total}
-              pageIndex={pageIndex}
-              fit={fit}
-              direction={direction}
-              drawerWidth={drawerWidth}
-              onAction={runAction}
-            />
-            {endCardOpen ? (
-              <div className={styles.endOverlay}>
-                <EndOfFileCard nextFile={nextFile} workId={session.work.id} autoFocus />
-              </div>
-            ) : null}
-          </>
-        ) : (
+        {mode === 'longStrip' ? (
           <LongStripView
+            {...viewOptions}
             ref={stripRef}
             source={source}
             total={total}
             initialPageIndex={pageIndex}
-            fit={fit}
-            drawerWidth={drawerWidth}
+            stripWidth={settings.stripWidth}
+            gap={settings.stripGap}
+            scrollStep={settings.scrollStep}
+            scrollStyle={reducedMotion ? 'instant' : settings.scrollStyle}
             onPageChange={setPageIndex}
             onToggleHud={() => setHudVisible((visible) => !visible)}
             endCard={
@@ -541,6 +561,38 @@ function ReadyReader({
               />
             }
           />
+        ) : (
+          <>
+            {mode === 'double' ? (
+              <DoublePageView
+                {...viewOptions}
+                ref={doubleRef}
+                source={source}
+                total={total}
+                pageIndex={pageIndex}
+                direction={direction}
+                offset={settings.doubleOffset}
+                swipeToTurn={settings.swipeToTurn}
+                onAction={runAction}
+                onPageChange={goToPage}
+              />
+            ) : (
+              <SinglePageView
+                {...viewOptions}
+                source={source}
+                total={total}
+                pageIndex={pageIndex}
+                direction={direction}
+                swipeToTurn={settings.swipeToTurn}
+                onAction={runAction}
+              />
+            )}
+            {endCardOpen ? (
+              <div className={styles.endOverlay}>
+                <EndOfFileCard nextFile={nextFile} workId={session.work.id} autoFocus />
+              </div>
+            ) : null}
+          </>
         )}
 
         {/* Fixed chrome aligned with the reading area while the document scrolls. */}
@@ -618,6 +670,8 @@ function ReadyReader({
         workId={session.work.id}
         sections={['visual']}
         value={settingsValue}
+        zoom={zoomTool}
+        onDraft={setDraft}
         onClose={closePanel}
       />
 
@@ -633,9 +687,7 @@ function ReadyReader({
 
 export function VisualReader({ session }: ReaderEngineProps): ReactElement {
   const cbz = useCbzDocument(session.file);
-  const settings: VisualSettings = supportedVisual(
-    session.readerSettings?.visual ?? DEFAULT_READER_SETTINGS.visual,
-  );
+  const settings: VisualSettings = session.readerSettings?.visual ?? DEFAULT_READER_SETTINGS.visual;
   const direction = effectiveDirection(session.readerSettings, session.work.kind);
   const { retry } = useReaderShell();
   // A ready document is still waiting for its first page: the views report that one.

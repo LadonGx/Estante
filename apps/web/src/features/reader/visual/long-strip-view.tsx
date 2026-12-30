@@ -6,56 +6,88 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode, Ref } from 'react';
-import { useWindowVirtualizer, windowScroll } from '@tanstack/react-virtual';
-import { LOADING_LABELS, READER_LABELS } from '../../../constants/labels';
-import { Skeleton, useDelayedLoading } from '../../../ui';
-import { PageFailed } from '../reader-error';
-import { useReaderSettled } from '../reader-shell';
+import type { PointerEvent as ReactPointerEvent, ReactElement } from 'react';
+import { flushSync } from 'react-dom';
+import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import {
   BOTTOM_SCROLL_EPSILON_PX,
   FALLBACK_VIEWPORT_HEIGHT,
   FALLBACK_VIEWPORT_WIDTH,
-  LONG_STRIP_MAX_WIDTH,
   TAP_MOVEMENT_THRESHOLD_PX,
-  captureViewportAnchor,
+  anchorAt,
   clampPageIndex,
-  computeColumnWidth,
   computeOverscanCount,
-  estimateDefaultPageHeight,
-  getEstimatedPageHeight,
   isInteractiveTarget,
   isTapGesture,
   measureDocumentTop,
-  readElementHeight,
-  recordMeasuredHeight,
+  offsetForAnchor,
+  pageIndexAt,
   resolveCurrentPageIndex,
-  scrollYForViewportAnchor,
-  syncHeightMapForWidth,
 } from './long-strip-metrics';
-import type { PageSpan, PointerOrigin, ViewportAnchor } from './long-strip-metrics';
-import { usePageImage } from './use-page-image';
-import type { LongStripHandle, PageSource, ReaderFit } from './types';
+import type { PointerOrigin, ViewportAnchor } from './long-strip-metrics';
+import { computeStripLayout, sameCrop, sameSizes } from './long-strip-view.layout';
+import type { KnownPage, StripLayout, StripOptions } from './long-strip-view.layout';
+import { LongStripPage } from './long-strip-view.page';
+import type { CropRect, Size } from './page-size';
+import type { LongStripViewProps, PageSource } from './types';
+import { useZoomGestures } from './use-zoom-gestures';
 import styles from './long-strip-view.module.css';
 
-export interface LongStripViewProps {
-  source: PageSource;
-  total: number;
-  initialPageIndex: number;
-  fit: ReaderFit;
-  /** Width of the desktop drawer currently open (0 when closed); triggers synchronous re-anchoring. */
-  drawerWidth?: number;
-  onPageChange(pageIndex: number): void;
-  onToggleHud(): void;
-  endCard: ReactNode;
-  ref?: Ref<LongStripHandle>;
-}
+export type { LongStripViewProps } from './types';
 
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', ' ']);
 /** Window during which momentum/autoscroll events after user input still count as active scroll. */
 const USER_SCROLL_ACTIVE_MS = 300;
+const STEP_ANIMATION_MS = 200;
+/** A wheel zoom after this pause, or this far from the last one, starts a new gesture. */
+const GESTURE_IDLE_MS = 300;
+const GESTURE_MOVE_PX = 10;
 const NON_PAGE_SCROLL_SELECTOR =
   '[role="dialog"], dialog, [data-reader-chrome], [role="toolbar"], [role="slider"]';
+
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** The point of the strip that stays where it is. */
+interface HeldAnchor extends ViewportAnchor {
+  /** Where in the window it goes; `null` = the middle. */
+  readonly y: number | null;
+}
+
+/** The same across the strip, when it is wider than the stage. */
+interface SideAnchor {
+  readonly pageIndex: number;
+  readonly fraction: number;
+  /** Where in the stage it goes; `null` = the middle. */
+  readonly x: number | null;
+}
+
+interface ZoomGesture {
+  readonly zoom: number;
+  readonly at: number;
+  readonly point: Point;
+  readonly pinch: boolean;
+  ended: boolean;
+}
+
+interface StepAnimation {
+  readonly total: number;
+  readonly start: number;
+  moved: number;
+  frame: number;
+}
+
+interface Drag {
+  readonly pointerId: number;
+  x: number;
+  y: number;
+  active: boolean;
+  /** Where the drag wants the column, and where the browser said it is: it may round. */
+  left: number;
+  seen: number;
+}
 
 function isNonPageScrollTarget(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(NON_PAGE_SCROLL_SELECTOR) !== null;
@@ -107,104 +139,10 @@ function getViewportHeight(): number {
   return FALLBACK_VIEWPORT_HEIGHT;
 }
 
-function readColumnWidth(
-  columnNode: HTMLElement | null,
-  stageNode: HTMLElement | null,
-  fit: ReaderFit,
-): number {
-  if (columnNode && columnNode.clientWidth > 0) {
-    return columnNode.clientWidth;
-  }
-  if (stageNode && stageNode.clientWidth > 0) {
-    return computeColumnWidth(stageNode.clientWidth, fit);
-  }
-  return computeColumnWidth(getFallbackWidth(), fit);
-}
-
-interface LongStripPageItemProps {
-  source: PageSource;
-  pageIndex: number;
-  total: number;
-  estimatedHeight: number;
-  offsetY: number;
-  measureElement: (node: HTMLDivElement | null) => void;
-  onSkip(pageIndex: number): void;
-}
-
-function LongStripPageItem({
-  source,
-  pageIndex,
-  total,
-  estimatedHeight,
-  offsetY,
-  measureElement,
-  onSkip,
-}: LongStripPageItemProps): ReactElement {
-  const [attempt, setAttempt] = useState(0);
-  const { url, failed } = usePageImage(source, pageIndex, true, attempt);
-  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
-  const [errorUrl, setErrorUrl] = useState<string | null>(null);
-  const wrapperRef = useRef<HTMLDivElement | null>(null);
-
-  const isFailed = failed || (url !== null && errorUrl === url);
-  const imageReady = url !== null && !isFailed && loadedUrl === url;
-  const placeholder = useDelayedLoading(!imageReady && !isFailed) && !isFailed;
-  // The page takes its real height only once the placeholder is allowed to leave.
-  const isLoaded = imageReady && !placeholder;
-  useReaderSettled(url !== null || isFailed);
-
-  const setWrapperRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      wrapperRef.current = node;
-      measureElement(node);
-    },
-    [measureElement],
-  );
-
-  useLayoutEffect(() => {
-    if (isLoaded && wrapperRef.current) {
-      measureElement(wrapperRef.current);
-    }
-  }, [isLoaded, measureElement]);
-
-  return (
-    <div
-      ref={setWrapperRef}
-      data-index={pageIndex}
-      data-loaded={isLoaded ? 'true' : 'false'}
-      className={styles.pageItem}
-      style={{
-        transform: `translateY(${offsetY}px)`,
-        height: isLoaded ? undefined : `${estimatedHeight}px`,
-      }}
-      aria-busy={placeholder || undefined}
-    >
-      {placeholder ? (
-        <>
-          <span className="visually-hidden">{LOADING_LABELS.page(pageIndex + 1)}</span>
-          <Skeleton className={styles.pagePlaceholder} radius={0} />
-        </>
-      ) : null}
-      {isFailed ? (
-        <PageFailed
-          className={styles.pageFailed}
-          pageNumber={pageIndex + 1}
-          onRetry={() => setAttempt((current) => current + 1)}
-          onSkip={() => onSkip(pageIndex)}
-        />
-      ) : url !== null ? (
-        <img
-          src={url}
-          alt={READER_LABELS.pageAlt(pageIndex + 1, total)}
-          className={isLoaded ? styles.pageImage : styles.pageImagePending}
-          decoding="async"
-          draggable={false}
-          onLoad={() => setLoadedUrl(url)}
-          onError={() => setErrorUrl(url)}
-        />
-      ) : null}
-    </div>
-  );
+function readStageWidth(column: HTMLElement | null, stage: HTMLElement | null): number {
+  if (column && column.clientWidth > 0) return column.clientWidth;
+  if (stage && stage.clientWidth > 0) return stage.clientWidth;
+  return getFallbackWidth();
 }
 
 export function LongStripView({
@@ -212,48 +150,76 @@ export function LongStripView({
   total,
   initialPageIndex,
   fit,
+  stretch,
+  stripWidth,
+  gap,
+  cropBorders,
+  filter,
+  zoom,
+  onZoomChange,
+  scrollStep,
+  scrollStyle,
   drawerWidth = 0,
   onPageChange,
   onToggleHud,
+  onReadyChange,
+  onUserScroll,
   endCard,
   ref,
 }: LongStripViewProps): ReactElement {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const columnRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const endCardRef = useRef<HTMLDivElement | null>(null);
 
-  const [columnWidth, setColumnWidth] = useState<number>(() =>
-    computeColumnWidth(getFallbackWidth(), fit),
+  const options: StripOptions = { fit, stripWidth, stretch, zoom, gap, cropBorders };
+  const [layout, setLayout] = useState<StripLayout>(() =>
+    computeStripLayout(total, new Map(), getFallbackWidth(), options),
   );
   const [viewportHeight, setViewportHeight] = useState<number>(getViewportHeight);
   const [scrollMargin, setScrollMargin] = useState<number>(0);
+  /** Renders again after a jump made by the code, without waiting for its scroll event. */
+  const [, setJumps] = useState(0);
 
-  const measuredHeightsRef = useRef<Map<number, number>>(new Map());
-  const columnWidthRef = useRef<number>(columnWidth);
-  const prevWidthRef = useRef<number>(columnWidth);
+  const layoutRef = useRef<StripLayout>(layout);
+  const optionsRef = useRef<StripOptions>(options);
+  const stepOptionsRef = useRef({ scrollStep, scrollStyle });
+  const scrollMarginRef = useRef(0);
+  /** Numbers only: a long file costs no memory here. */
+  const knownRef = useRef<Map<number, KnownPage>>(new Map());
+  const settledRef = useRef<Set<number>>(new Set());
   const prevViewportHeightRef = useRef<number>(viewportHeight);
   const prevDocHeightRef = useRef<number>(0);
   const prevScrollYRef = useRef<number>(0);
-  const lastMeasuredWidthRef = useRef<number>(columnWidth);
   const prevSourceRef = useRef<PageSource>(source);
   const didInitialScrollRef = useRef<boolean>(false);
   const layoutMountedRef = useRef<boolean>(false);
 
   // One rule for who owns the scroll:
-  // - `pinnedPageRef`: mount or imperative jump (`scrollToPage`); real image heights re-align the
+  // - `pinnedPageRef`: mount or imperative jump (`scrollToPage`); real image sizes re-align the
   //   page's start without reporting any page change until the person scrolls.
-  // - `holdingAnchorRef`: column width changed; the user's middle-of-window anchor is held across
-  //   re-measurements until the person scrolls. Outside of that an old `anchorRef` is stale: every
-  //   new sequence of width changes captures what is on screen at that moment.
+  // - `holdingAnchorRef`: the sizes of the pages changed (width, gap, zoom, crop, late image); the
+  //   point at the middle of the window (or under the pointer of a zoom gesture) is held across
+  //   further changes until the person scrolls. Outside of that an old `anchorRef` is stale: every
+  //   new sequence of changes captures what is on screen at that moment.
   // - `suppressHeightClampRef`: a height-only resize happened while the person was not scrolling,
   //   so a browser clamp at the bottom must not report.
-  // - `lastCodeScrollYRef`: exact scrollY landed on by our code / virtualizer.
+  // - `lastCodeScrollYRef`: exact scrollY landed on by our code.
   const pinnedPageRef = useRef<number | null>(null);
-  const anchorRef = useRef<ViewportAnchor | null>(null);
+  const anchorRef = useRef<HeldAnchor | null>(null);
   const holdingAnchorRef = useRef<boolean>(false);
   const suppressHeightClampRef = useRef<boolean>(false);
   const lastCodeScrollYRef = useRef<number | null>(null);
-  const reanchorQueuedRef = useRef<boolean>(false);
+  const sideRef = useRef<SideAnchor | null>(null);
+  const lastCodeXRef = useRef(0);
+  const gestureRef = useRef<ZoomGesture | null>(null);
+  /**
+   * Where reading by our code wants to be, and where the browser said it is: it may round, and the
+   * next pixel must add to the first, not to the second.
+   */
+  const readingRef = useRef<{ wanted: number; seen: number } | null>(null);
+  const stepRef = useRef<StepAnimation | null>(null);
+  const dragRef = useRef<Drag | null>(null);
 
   // Active person-initiated scroll tracking (wheel, touch drag + momentum, scroll keys, scrollbar
   // drag, middle-click autoscroll) outside controls and panels. Opening this window never clears
@@ -264,147 +230,181 @@ export function LongStripView({
   const userScrollActiveUntilRef = useRef<number>(Number.NEGATIVE_INFINITY);
 
   const lastReportedPageRef = useRef<number>(clampPageIndex(initialPageIndex, total));
+  const readyRef = useRef<boolean | null>(null);
   const onPageChangeRef = useRef(onPageChange);
   const onToggleHudRef = useRef(onToggleHud);
+  const onReadyChangeRef = useRef(onReadyChange);
+  const onUserScrollRef = useRef(onUserScroll);
+  const onZoomChangeRef = useRef(onZoomChange);
   const pointerOriginRef = useRef<PointerOrigin | null>(null);
   const activePointersRef = useRef<Set<number>>(new Set());
   const scrolledDuringGestureRef = useRef<boolean>(false);
-  const applyCodePositionRef = useRef<() => void>(() => undefined);
 
+  // Declared before every other effect: the ones below read these.
   useLayoutEffect(() => {
     onPageChangeRef.current = onPageChange;
     onToggleHudRef.current = onToggleHud;
-  }, [onPageChange, onToggleHud]);
+    onReadyChangeRef.current = onReadyChange;
+    onUserScrollRef.current = onUserScroll;
+    onZoomChangeRef.current = onZoomChange;
+    optionsRef.current = { fit, stripWidth, stretch, zoom, gap, cropBorders };
+    stepOptionsRef.current = { scrollStep, scrollStyle };
+  });
+
+  const handleZoomRef = useRef<(next: number, point: Point) => void>(() => undefined);
+  const zoomGestures = useZoomGestures({
+    areaRef: columnRef,
+    zoom,
+    onZoom: (next, point) => handleZoomRef.current(next, point),
+  });
 
   const isUserScrollActive = useCallback((): boolean => {
     if (touchActiveRef.current || scrollbarDragRef.current) return true;
     return performance.now() <= userScrollActiveUntilRef.current;
   }, []);
 
-  const defaultPageHeight = estimateDefaultPageHeight(Math.min(columnWidth, LONG_STRIP_MAX_WIDTH));
-  const overscan = computeOverscanCount(viewportHeight, defaultPageHeight);
-
   const estimateSize = useCallback(
     (pageIndex: number) =>
-      getEstimatedPageHeight(measuredHeightsRef.current, pageIndex, columnWidthRef.current),
+      layoutRef.current.heights[pageIndex] ?? layoutRef.current.estimatedHeight,
     [],
   );
-
-  const scheduleCodePosition = useCallback(() => {
-    if (reanchorQueuedRef.current) return;
-    reanchorQueuedRef.current = true;
-    queueMicrotask(() => {
-      reanchorQueuedRef.current = false;
-      if (holdingAnchorRef.current || pinnedPageRef.current !== null) {
-        applyCodePositionRef.current();
-      }
-    });
-  }, []);
-
-  const scrollToFn = useCallback<typeof windowScroll>((offset, options, instance) => {
-    const beforeY = window.scrollY;
-    windowScroll(offset, options, instance);
-    if (window.scrollY !== beforeY || pinnedPageRef.current !== null || holdingAnchorRef.current) {
-      lastCodeScrollYRef.current = window.scrollY;
-    }
-  }, []);
 
   const virtualizer = useWindowVirtualizer<HTMLDivElement>({
     count: total,
     estimateSize,
-    overscan,
+    gap: layout.gap,
+    overscan: computeOverscanCount(viewportHeight, layout.estimatedHeight),
     scrollMargin,
-    scrollToFn,
-    initialRect: { width: columnWidth, height: viewportHeight },
-    measureElement: (element, entry, instance) => {
-      const index = instance.indexFromElement(element);
-      const measured = readElementHeight(element, entry);
-      if (measured > 0) {
-        if (element.dataset.loaded === 'true') {
-          const changed = recordMeasuredHeight(measuredHeightsRef.current, index, measured);
-          if (changed && (holdingAnchorRef.current || pinnedPageRef.current !== null)) {
-            scheduleCodePosition();
-          }
-        }
-        return measured;
-      }
-      return getEstimatedPageHeight(measuredHeightsRef.current, index, columnWidthRef.current);
-    },
+    initialRect: { width: layout.stageWidth, height: viewportHeight },
   });
 
-  const locatePage = useCallback(
-    (pageIndex: number, width: number): { start: number; height: number } => {
-      const clampedPage = clampPageIndex(pageIndex, total);
-      const hit = virtualizer.getVirtualItems().find((item) => item.index === clampedPage);
-      if (hit) {
-        return { start: hit.start, height: hit.size };
-      }
-      const offset = virtualizer.getOffsetForIndex(clampedPage, 'start')?.[0];
-      const height = getEstimatedPageHeight(measuredHeightsRef.current, clampedPage, width);
-      if (offset !== undefined) {
-        return { start: offset, height };
-      }
-      let start = scrollMargin;
-      for (let i = 0; i < clampedPage; i += 1) {
-        start += getEstimatedPageHeight(measuredHeightsRef.current, i, width);
-      }
-      return { start, height };
-    },
-    [scrollMargin, total, virtualizer],
+  /** The page at `y` of the window, with the window at `scrollY`. */
+  const pageAtWindow = useCallback(
+    (scrollY: number, y: number): number =>
+      pageIndexAt(layoutRef.current, scrollY + y - scrollMarginRef.current),
+    [],
   );
 
-  const codeScrollTo = useCallback(
-    (targetY: number): void => {
-      window.scrollTo({ top: Math.max(0, targetY), behavior: 'instant' as ScrollBehavior });
-      lastCodeScrollYRef.current = window.scrollY;
-      prevScrollYRef.current = window.scrollY;
-      syncVirtualizerScrollOffset(virtualizer, window.scrollY);
-      prevDocHeightRef.current = getDocumentHeight();
+  const updateReady = useCallback((): void => {
+    const ready = settledRef.current.has(pageAtWindow(window.scrollY, getViewportHeight() / 2));
+    if (ready === readyRef.current) return;
+    readyRef.current = ready;
+    onReadyChangeRef.current?.(ready);
+  }, [pageAtWindow]);
+
+  const report = useCallback(
+    (scrollY: number, height: number, documentHeight: number): void => {
+      if (total <= 0) return;
+      const { offsets, heights } = layoutRef.current;
+      const index = pageAtWindow(scrollY, height / 2);
+      const start = scrollMarginRef.current + (offsets[index] ?? 0);
+      const page = resolveCurrentPageIndex({
+        items: [{ index, start, end: start + (heights[index] ?? 0) }],
+        total,
+        scrollY,
+        viewportHeight: height,
+        documentHeight,
+      });
+      if (page !== lastReportedPageRef.current) {
+        lastReportedPageRef.current = page;
+        onPageChangeRef.current(page);
+      }
     },
-    [virtualizer],
+    [pageAtWindow, total],
   );
-
-  const applyCodePosition = useCallback(() => {
-    if (total <= 0) return;
-    if (holdingAnchorRef.current && anchorRef.current !== null) {
-      const clampedPage = clampPageIndex(anchorRef.current.pageIndex, total);
-      const { start, height } = locatePage(clampedPage, columnWidthRef.current);
-      const targetY = scrollYForViewportAnchor(
-        { pageIndex: clampedPage, fraction: anchorRef.current.fraction },
-        start,
-        height,
-        getViewportHeight(),
-      );
-      codeScrollTo(targetY);
-      return;
-    }
-    if (pinnedPageRef.current !== null) {
-      const { start } = locatePage(pinnedPageRef.current, columnWidthRef.current);
-      codeScrollTo(start);
-    }
-  }, [codeScrollTo, locatePage, total]);
-
-  useLayoutEffect(() => {
-    applyCodePositionRef.current = applyCodePosition;
-  }, [applyCodePosition]);
 
   /** Makes the anchor the point at the middle of the window, `scrollY` being where the page is. */
-  const captureAnchor = useCallback(
-    (scrollY: number, height: number): readonly PageSpan[] => {
-      // A scroll whose event has not arrived yet: the items must be the ones around it.
-      syncVirtualizerScrollOffset(virtualizer, scrollY);
-      const items = virtualizer.getVirtualItems();
-      anchorRef.current = captureViewportAnchor(items, scrollY, height) ?? {
-        pageIndex: lastReportedPageRef.current,
-        fraction: 0,
-      };
-      return items;
+  const captureAnchor = useCallback((scrollY: number, height: number): void => {
+    const y = scrollY + height / 2 - scrollMarginRef.current;
+    anchorRef.current = { ...anchorAt(layoutRef.current, y), y: null };
+  }, []);
+
+  /** Keeps the sideways point, unless the person moved away from where the code left the strip. */
+  const captureSide = useCallback((pageIndex: number, x: number | null): void => {
+    const column = columnRef.current;
+    if (!column) return;
+    const { widths, stageWidth, columnWidth } = layoutRef.current;
+    const left = column.scrollLeft;
+    const width = widths[pageIndex] ?? 0;
+    const pageLeft = (Math.max(stageWidth, columnWidth) - width) / 2;
+    const fraction = width > 0 ? (left + (x ?? stageWidth / 2) - pageLeft) / width : 0.5;
+    sideRef.current = { pageIndex, fraction, x };
+    lastCodeXRef.current = left;
+  }, []);
+
+  const applySide = useCallback((): void => {
+    const column = columnRef.current;
+    const side = sideRef.current;
+    if (!column || !side) return;
+    const { widths, stageWidth, columnWidth } = layoutRef.current;
+    const range = columnWidth - stageWidth;
+    let left = 0;
+    if (range > 0) {
+      const width = widths[side.pageIndex] ?? 0;
+      const x = side.x ?? stageWidth / 2;
+      left = (columnWidth - width) / 2 + side.fraction * width - x;
+      left = Math.min(range, Math.max(0, left));
+    }
+    column.scrollLeft = left;
+    lastCodeXRef.current = column.scrollLeft;
+  }, []);
+
+  const codeScrollTo = useCallback((targetY: number): void => {
+    window.scrollTo({ top: Math.max(0, targetY), behavior: 'instant' as ScrollBehavior });
+    lastCodeScrollYRef.current = window.scrollY;
+    prevScrollYRef.current = window.scrollY;
+    prevDocHeightRef.current = getDocumentHeight();
+  }, []);
+
+  /**
+   * A correction or a jump: the pages for the new place are drawn at once. The virtualizer then
+   * takes the scroll event for an echo, so a scroll it is not told to draw here (reading) must not
+   * go through this.
+   */
+  const placeAt = useCallback(
+    (targetY: number): void => {
+      codeScrollTo(targetY);
+      syncVirtualizerScrollOffset(virtualizer, window.scrollY);
+      setJumps((count) => count + 1);
     },
-    [virtualizer],
+    [codeScrollTo, virtualizer],
   );
 
-  /** Prepares the anchor right before a width change moves the pages. */
-  const renewAnchorForWidthChange = useCallback((): void => {
+  /** Puts the held point (or the pinned page) back where it belongs. A correction, not reading. */
+  const applyCodePosition = useCallback((): void => {
+    if (total <= 0) return;
+    applySide();
+    const current = layoutRef.current;
+    const margin = scrollMarginRef.current;
+    const held = holdingAnchorRef.current ? anchorRef.current : null;
+    let target: number;
+    if (held !== null) {
+      target = margin + offsetForAnchor(current, held) - (held.y ?? getViewportHeight() / 2);
+    } else if (pinnedPageRef.current !== null) {
+      target = margin + (current.offsets[clampPageIndex(pinnedPageRef.current, total)] ?? 0);
+    } else {
+      return;
+    }
+    // Already there: writing would only stop a momentum scroll.
+    if (Math.abs(Math.max(0, target) - window.scrollY) < 0.5) {
+      lastCodeScrollYRef.current = window.scrollY;
+      prevScrollYRef.current = window.scrollY;
+      prevDocHeightRef.current = getDocumentHeight();
+      // The browser may have got there by itself (a shorter document), before its scroll event.
+      if (virtualizer.scrollOffset !== window.scrollY) {
+        syncVirtualizerScrollOffset(virtualizer, window.scrollY);
+        setJumps((count) => count + 1);
+      }
+      return;
+    }
+    placeAt(target);
+  }, [applySide, placeAt, total, virtualizer]);
+
+  /**
+   * Prepares the anchor right before the pages move. A scroll of the person whose frame has not run
+   * yet is reported first; returns whether there was one.
+   */
+  const renewAnchor = useCallback((): boolean => {
     const codeY = lastCodeScrollYRef.current;
     const scrollY = window.scrollY;
     const previousHeight = prevViewportHeightRef.current;
@@ -419,93 +419,141 @@ export function LongStripView({
       scrollY + getViewportHeight() >= documentHeight - BOTTOM_SCROLL_EPSILON_PX;
     const scrolledByPerson = unseenScroll && !clamped && isUserScrollActive();
     if (anchorRef.current !== null) {
-      if (holdingAnchorRef.current && !scrolledByPerson) return;
+      if (holdingAnchorRef.current && !scrolledByPerson) return false;
       // A late image already moved the pages: the last place the person was seen at is still good.
-      if (clamped && documentHeight < prevDocHeightRef.current) return;
+      if (clamped && documentHeight < prevDocHeightRef.current) return false;
     }
 
-    const items = captureAnchor(clamped ? prevScrollYRef.current : scrollY, previousHeight);
-    if (!scrolledByPerson) return;
+    captureAnchor(clamped ? prevScrollYRef.current : scrollY, previousHeight);
+    if (!scrolledByPerson) return false;
 
     // The scroll waiting for its frame will look like one of ours after this: report it now.
-    const page = resolveCurrentPageIndex({
-      items,
-      total,
-      scrollY,
-      viewportHeight: previousHeight,
-      // At the end only when it was the end before the change too.
-      documentHeight: Math.max(prevDocHeightRef.current, documentHeight),
-    });
-    if (page !== lastReportedPageRef.current) {
-      lastReportedPageRef.current = page;
-      onPageChangeRef.current(page);
+    // At the end only when it was the end before the change too.
+    report(scrollY, previousHeight, Math.max(prevDocHeightRef.current, documentHeight));
+    return true;
+  }, [captureAnchor, isUserScrollActive, report]);
+
+  /** Forgets the point under the pointer: from here on the middle of the window is what counts. */
+  const dropGesture = useCallback((): void => {
+    gestureRef.current = null;
+    sideRef.current = null;
+    if (anchorRef.current !== null && anchorRef.current.y !== null) {
+      anchorRef.current = null;
+      holdingAnchorRef.current = false;
     }
-  }, [captureAnchor, isUserScrollActive, total]);
+  }, []);
+
+  /**
+   * The one path of every correction (width, fit, column, gap, zoom, crop, a late image): capture,
+   * size the pages again, put the place back, all before React paints. Never reports a page on its
+   * own. `page` = one image arrived, which keeps a pinned page pinned.
+   */
+  const commitLayout = useCallback(
+    (cause: 'layout' | 'page', stageWidth: number): boolean => {
+      const previous = layoutRef.current;
+      const next = computeStripLayout(total, knownRef.current, stageWidth, optionsRef.current);
+      const sizesChanged = !sameSizes(previous, next);
+      if (!sizesChanged && previous.stageWidth === next.stageWidth) return false;
+
+      const live = didInitialScrollRef.current && total > 0;
+      if (live) {
+        const gesture = gestureRef.current;
+        if (gesture !== null) {
+          const current =
+            zoomGestures.isPinching() || performance.now() - gesture.at < GESTURE_IDLE_MS;
+          const fromElsewhere = cause === 'layout' && optionsRef.current.zoom !== gesture.zoom;
+          if (!current || fromElsewhere) dropGesture();
+        }
+        const column = columnRef.current;
+        if (
+          column &&
+          (sideRef.current === null || Math.abs(column.scrollLeft - lastCodeXRef.current) > 1)
+        ) {
+          captureSide(pageAtWindow(window.scrollY, getViewportHeight() / 2), null);
+        }
+        if (sizesChanged) {
+          const scrolled = renewAnchor();
+          if (cause === 'layout' || scrolled) pinnedPageRef.current = null;
+          holdingAnchorRef.current = pinnedPageRef.current === null;
+          suppressHeightClampRef.current = false;
+        }
+      }
+
+      layoutRef.current = next;
+      virtualizer.measure();
+      // Before the scroll: with the old size of the list the browser would stop the scroll short,
+      // and the pages on screen would be unmounted and reloaded.
+      if (listRef.current) {
+        listRef.current.style.height = `${next.totalHeight}px`;
+        listRef.current.style.width = `${next.columnWidth}px`;
+      }
+      if (live) applyCodePosition();
+      setLayout(next);
+      updateReady();
+      return sizesChanged;
+    },
+    [
+      applyCodePosition,
+      captureSide,
+      dropGesture,
+      pageAtWindow,
+      renewAnchor,
+      total,
+      updateReady,
+      virtualizer,
+      zoomGestures,
+    ],
+  );
+
+  const commitLayoutRef = useRef(commitLayout);
+  useLayoutEffect(() => {
+    commitLayoutRef.current = commitLayout;
+  }, [commitLayout]);
+
+  const handleMeasured = useCallback(
+    (pageIndex: number, natural: Size, crop: CropRect | null): void => {
+      const previous = knownRef.current.get(pageIndex);
+      // A page shown again reports before its crop is found again: keep the one already known.
+      const next: KnownPage = { natural, crop: crop ?? previous?.crop ?? null };
+      if (
+        previous &&
+        previous.natural.width === natural.width &&
+        previous.natural.height === natural.height &&
+        sameCrop(previous.crop, next.crop)
+      ) {
+        return;
+      }
+      knownRef.current.set(pageIndex, next);
+      commitLayoutRef.current('page', layoutRef.current.stageWidth);
+    },
+    [],
+  );
+
+  const handleSettled = useCallback(
+    (pageIndex: number, settled: boolean): void => {
+      if (settled) settledRef.current.add(pageIndex);
+      else settledRef.current.delete(pageIndex);
+      updateReady();
+    },
+    [updateReady],
+  );
 
   const measureLayout = useCallback(
     (reanchor = true): void => {
-      const nextWidth = readColumnWidth(columnRef.current, stageRef.current, fit);
       const nextViewportHeight = getViewportHeight();
-      const widthChanged = nextWidth > 0 && nextWidth !== prevWidthRef.current;
       const heightChanged = nextViewportHeight !== prevViewportHeightRef.current;
-
-      if (widthChanged && reanchor && didInitialScrollRef.current && total > 0) {
-        renewAnchorForWidthChange();
-        pinnedPageRef.current = null;
-        holdingAnchorRef.current = true;
-        suppressHeightClampRef.current = false;
-      }
-
-      if (syncHeightMapForWidth(measuredHeightsRef.current, prevWidthRef.current, nextWidth)) {
-        prevWidthRef.current = nextWidth;
-        columnWidthRef.current = nextWidth;
-        // Move window.scrollY AND sync the virtualizer's scrollOffset + measurements BEFORE
-        // React re-renders so the virtual window never renders a mismatched frame that would
-        // unmount and reload pages.
-        if (
-          holdingAnchorRef.current &&
-          anchorRef.current &&
-          didInitialScrollRef.current &&
-          total > 0
-        ) {
-          const clampedPage = clampPageIndex(anchorRef.current.pageIndex, total);
-          let pageStart = scrollMargin;
-          for (let i = 0; i < clampedPage; i += 1) {
-            pageStart += getEstimatedPageHeight(measuredHeightsRef.current, i, nextWidth);
-          }
-          const pageHeight = getEstimatedPageHeight(
-            measuredHeightsRef.current,
-            clampedPage,
-            nextWidth,
-          );
-          const targetY = scrollYForViewportAnchor(
-            { pageIndex: clampedPage, fraction: anchorRef.current.fraction },
-            pageStart,
-            pageHeight,
-            nextViewportHeight,
-          );
-          virtualizer.measure();
-          // The list still has the height of the old width: near the end of the file the browser
-          // would stop the scroll there, and the pages on screen would be unmounted and reloaded.
-          if (listRef.current) listRef.current.style.height = `${virtualizer.getTotalSize()}px`;
-          codeScrollTo(targetY);
-        } else {
-          virtualizer.measure();
-        }
-        lastMeasuredWidthRef.current = nextWidth;
-        setColumnWidth(nextWidth);
-      }
+      const moved = commitLayout('layout', readStageWidth(columnRef.current, stageRef.current));
 
       if (heightChanged) {
         prevViewportHeightRef.current = nextViewportHeight;
         // Height-only changes (e.g. mobile address bar) NEVER scroll or fight the user.
         // When the person is not actively scrolling, suppress any browser clamp report.
-        if (!widthChanged && reanchor && !isUserScrollActive()) {
+        if (!moved && reanchor && !isUserScrollActive()) {
           suppressHeightClampRef.current = true;
           lastCodeScrollYRef.current = window.scrollY;
         }
         // The page stays still, so the middle of the window is now another point of it.
-        if (!widthChanged && holdingAnchorRef.current) {
+        if (!moved && holdingAnchorRef.current) {
           captureAnchor(window.scrollY, nextViewportHeight);
         }
         setViewportHeight(nextViewportHeight);
@@ -513,20 +561,24 @@ export function LongStripView({
 
       if (listRef.current && listRef.current.getBoundingClientRect().width > 0) {
         const nextScrollMargin = measureDocumentTop(listRef.current);
-        setScrollMargin((prev) => (prev === nextScrollMargin ? prev : nextScrollMargin));
+        scrollMarginRef.current = nextScrollMargin;
+        setScrollMargin(nextScrollMargin);
       }
     },
-    [
-      captureAnchor,
-      codeScrollTo,
-      fit,
-      isUserScrollActive,
-      renewAnchorForWidthChange,
-      scrollMargin,
-      total,
-      virtualizer,
-    ],
+    [captureAnchor, commitLayout, isUserScrollActive],
   );
+
+  useLayoutEffect(() => {
+    if (prevSourceRef.current === source) return;
+    prevSourceRef.current = source;
+    knownRef.current.clear();
+    anchorRef.current = null;
+    holdingAnchorRef.current = false;
+    pinnedPageRef.current = null;
+    sideRef.current = null;
+    gestureRef.current = null;
+    readingRef.current = null;
+  }, [source]);
 
   useLayoutEffect(() => {
     const stageNode = stageRef.current;
@@ -537,54 +589,31 @@ export function LongStripView({
     measureLayout(layoutMountedRef.current);
     layoutMountedRef.current = true;
 
+    // Outside of React's own cycle: the pages must move in the same frame as the scroll.
+    const remeasure = (): void => flushSync(() => measureLayout(true));
     let observer: ResizeObserver | undefined;
     if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(() => {
-        measureLayout(true);
-      });
+      observer = new ResizeObserver(remeasure);
       if (stageNode) observer.observe(stageNode);
-      if (columnNode && columnNode !== stageNode) observer.observe(columnNode);
-      if (listNode && listNode !== columnNode && listNode !== stageNode) observer.observe(listNode);
+      if (columnNode) observer.observe(columnNode);
+      if (listNode) observer.observe(listNode);
     }
 
-    const onResize = (): void => measureLayout(true);
-    window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('resize', remeasure, { passive: true });
     return () => {
       observer?.disconnect();
-      window.removeEventListener('resize', onResize);
+      window.removeEventListener('resize', remeasure);
     };
-  }, [fit, drawerWidth, measureLayout]);
+  }, [fit, stripWidth, stretch, gap, cropBorders, zoom, drawerWidth, source, measureLayout]);
 
-  const totalSize = virtualizer.getTotalSize();
-
-  useLayoutEffect(() => {
-    const widthChanged = lastMeasuredWidthRef.current !== columnWidth;
-    const sourceChanged = prevSourceRef.current !== source;
-    if (!widthChanged && !sourceChanged) return;
-
-    if (sourceChanged) {
-      measuredHeightsRef.current.clear();
-      anchorRef.current = null;
-      holdingAnchorRef.current = false;
-      pinnedPageRef.current = null;
-      prevSourceRef.current = source;
-    }
-    lastMeasuredWidthRef.current = columnWidth;
-    virtualizer.measure();
-
-    if (widthChanged && holdingAnchorRef.current && didInitialScrollRef.current && total > 0) {
-      applyCodePosition();
-    }
-  }, [columnWidth, source, virtualizer, total, applyCodePosition]);
-
-  // Re-apply the held width anchor or pinned page when scrollMargin or real heights settle.
+  // Re-apply the held anchor or pinned page once React has drawn the new sizes.
   // Never runs on viewportHeight alone.
   useLayoutEffect(() => {
     if (!didInitialScrollRef.current || total <= 0) return;
     if (holdingAnchorRef.current || pinnedPageRef.current !== null) {
       applyCodePosition();
     }
-  }, [scrollMargin, totalSize, total, applyCodePosition]);
+  }, [layout, scrollMargin, total, applyCodePosition]);
 
   useLayoutEffect(() => {
     if (didInitialScrollRef.current || total <= 0) return;
@@ -592,41 +621,192 @@ export function LongStripView({
     lastReportedPageRef.current = clamped;
     didInitialScrollRef.current = true;
     pinnedPageRef.current = clamped;
-    const beforeY = window.scrollY;
-    virtualizer.scrollToIndex(clamped, { align: 'start' });
-    if (window.scrollY !== beforeY) {
-      lastCodeScrollYRef.current = window.scrollY;
+    const target = scrollMarginRef.current + (layoutRef.current.offsets[clamped] ?? 0);
+    if (target !== window.scrollY) {
+      placeAt(target);
+    } else {
+      prevScrollYRef.current = window.scrollY;
+      prevDocHeightRef.current = getDocumentHeight();
     }
-    prevScrollYRef.current = window.scrollY;
-    prevDocHeightRef.current = getDocumentHeight();
-  }, [initialPageIndex, total, virtualizer]);
+    updateReady();
+  }, [initialPageIndex, total, placeAt, updateReady]);
+
+  const cancelStep = useCallback((): void => {
+    if (stepRef.current === null) return;
+    window.cancelAnimationFrame(stepRef.current.frame);
+    stepRef.current = null;
+  }, []);
+
+  useEffect(() => cancelStep, [cancelStep]);
+
+  /** The person is reading on: nothing is pinned or held anymore. */
+  const releaseHold = useCallback((): void => {
+    pinnedPageRef.current = null;
+    holdingAnchorRef.current = false;
+    suppressHeightClampRef.current = false;
+    gestureRef.current = null;
+  }, []);
+
+  /**
+   * A scroll made by our code that is reading (step, automatic scroll, drag): it releases the pinned
+   * page and the held anchor, and reports from the position it produced, also below the 2 px that
+   * mean "still where the code left it". What it answers is the contract of `autoScrollBy`.
+   */
+  const readingScrollBy = useCallback(
+    (pixels: number): boolean => {
+      if (total <= 0 || !didInitialScrollRef.current) return false;
+      // A frame of the automatic scroll with no whole pixel yet: it says nothing about the end.
+      if (pixels === 0) return true;
+      const height = getViewportHeight();
+      const end = Math.max(0, getDocumentHeight() - height);
+      const before = window.scrollY;
+      const own = readingRef.current;
+      const from = own !== null && Math.abs(before - own.seen) <= 0.5 ? own.wanted : before;
+      if (pixels < 0 && from <= 0) return false;
+      if (pixels > 0 && from >= end - 0.5) {
+        // Asking to go further down at the end is reading the last page: a late image may have
+        // brought the end here by itself. A strip that cannot scroll is only marked by the end card.
+        if (end <= 0) return false;
+        // A page still behind its placeholder has not been seen: the caller has to ask again.
+        if (!settledRef.current.has(total - 1)) return true;
+        releaseHold();
+        lastCodeScrollYRef.current = before;
+        prevScrollYRef.current = before;
+        prevDocHeightRef.current = getDocumentHeight();
+        captureAnchor(before, height);
+        report(before, height, getDocumentHeight());
+        return false;
+      }
+
+      releaseHold();
+      const wanted = Math.min(end, Math.max(0, from + pixels));
+      codeScrollTo(wanted);
+      const scrollY = window.scrollY;
+      readingRef.current = { wanted, seen: scrollY };
+      // Our own movement does not turn a tap into a scroll.
+      const origin = pointerOriginRef.current;
+      if (origin) {
+        pointerOriginRef.current = { ...origin, scrollY: origin.scrollY + scrollY - before };
+      }
+      captureAnchor(scrollY, height);
+      report(scrollY, height, getDocumentHeight());
+      updateReady();
+      return true;
+    },
+    [captureAnchor, codeScrollTo, releaseHold, report, total, updateReady],
+  );
+
+  const stepScroll = useCallback(
+    (direction: 1 | -1, held = false): void => {
+      const { scrollStep: percent, scrollStyle: style } = stepOptionsRef.current;
+      const running = stepRef.current;
+      const pending = running ? running.total - running.moved : 0;
+      cancelStep();
+      const distance = pending + direction * Math.round((getViewportHeight() * percent) / 100);
+      if (held || style === 'instant') {
+        readingScrollBy(distance);
+        return;
+      }
+
+      const animation: StepAnimation = {
+        total: distance,
+        start: performance.now(),
+        moved: 0,
+        frame: 0,
+      };
+      // Adds what is left to wherever the strip is, so a correction in the middle is kept.
+      const tick = (): void => {
+        const progress = Math.min(1, (performance.now() - animation.start) / STEP_ANIMATION_MS);
+        const reached = animation.total * (1 - (1 - progress) ** 2);
+        const delta = reached - animation.moved;
+        animation.moved = reached;
+        const moving = delta === 0 || readingScrollBy(delta);
+        if (!moving || progress >= 1) {
+          stepRef.current = null;
+          return;
+        }
+        animation.frame = window.requestAnimationFrame(tick);
+      };
+      stepRef.current = animation;
+      animation.frame = window.requestAnimationFrame(tick);
+    },
+    [cancelStep, readingScrollBy],
+  );
 
   const scrollToPage = useCallback(
     (pageIndex: number) => {
       if (total <= 0) return;
       const clamped = clampPageIndex(pageIndex, total);
+      cancelStep();
       holdingAnchorRef.current = false;
       suppressHeightClampRef.current = false;
       userScrollActiveUntilRef.current = Number.NEGATIVE_INFINITY;
       pinnedPageRef.current = clamped;
       anchorRef.current = null;
+      gestureRef.current = null;
+      readingRef.current = null;
 
       if (clamped !== lastReportedPageRef.current) {
         lastReportedPageRef.current = clamped;
         onPageChangeRef.current(clamped);
       }
 
-      virtualizer.scrollToIndex(clamped, { align: 'start' });
-      lastCodeScrollYRef.current = window.scrollY;
-      prevScrollYRef.current = window.scrollY;
-      prevDocHeightRef.current = getDocumentHeight();
+      placeAt(scrollMarginRef.current + (layoutRef.current.offsets[clamped] ?? 0));
+      updateReady();
     },
-    [total, virtualizer],
+    [cancelStep, placeAt, total, updateReady],
   );
 
-  useImperativeHandle(ref, () => ({ scrollToPage }), [scrollToPage]);
+  useImperativeHandle(
+    ref,
+    () => ({ scrollToPage, scrollStep: stepScroll, autoScrollBy: readingScrollBy }),
+    [scrollToPage, stepScroll, readingScrollBy],
+  );
 
-  const endCardRef = useRef<HTMLDivElement | null>(null);
+  /** Ctrl + wheel and the pinch: the point under the pointer or the fingers is the one that stays. */
+  const handleZoom = useCallback(
+    (next: number, point: Point): void => {
+      const column = columnRef.current;
+      const now = performance.now();
+      const pinch = zoomGestures.isPinching();
+      const last = gestureRef.current;
+      const continues =
+        last !== null &&
+        !last.ended &&
+        last.pinch === pinch &&
+        anchorRef.current !== null &&
+        anchorRef.current.y !== null &&
+        (pinch ||
+          (now - last.at < GESTURE_IDLE_MS &&
+            Math.hypot(point.x - last.point.x, point.y - last.point.y) < GESTURE_MOVE_PX));
+
+      if (column && didInitialScrollRef.current && total > 0) {
+        cancelStep();
+        const x = point.x - column.getBoundingClientRect().left;
+        const held = anchorRef.current;
+        if (continues && held !== null) {
+          anchorRef.current = { ...held, y: point.y };
+          if (sideRef.current) sideRef.current = { ...sideRef.current, x };
+        } else {
+          renewAnchor();
+          const y = window.scrollY + point.y - scrollMarginRef.current;
+          anchorRef.current = { ...anchorAt(layoutRef.current, y), y: point.y };
+          captureSide(anchorRef.current.pageIndex, x);
+        }
+        holdingAnchorRef.current = true;
+        pinnedPageRef.current = null;
+        suppressHeightClampRef.current = false;
+      }
+      gestureRef.current = { zoom: next, at: now, point, pinch, ended: false };
+      onZoomChangeRef.current(next);
+    },
+    [cancelStep, captureSide, renewAnchor, total, zoomGestures],
+  );
+
+  useLayoutEffect(() => {
+    handleZoomRef.current = handleZoom;
+  }, [handleZoom]);
+
   const skipPage = useCallback(
     (pageIndex: number) => {
       if (pageIndex + 1 < total) scrollToPage(pageIndex + 1);
@@ -649,9 +829,16 @@ export function LongStripView({
       userScrollActiveUntilRef.current = performance.now() + USER_SCROLL_ACTIVE_MS;
     }
 
+    /** A scroll by hand: it takes over from a step still moving. */
+    function takeOver(): void {
+      cancelStep();
+      onUserScrollRef.current?.();
+    }
+
     function onWheel(event: WheelEvent): void {
-      if (event.ctrlKey || isNonPageScrollTarget(event.target)) return;
+      if (event.ctrlKey || event.metaKey || isNonPageScrollTarget(event.target)) return;
       openUserScrollWindow();
+      if (event.deltaX !== 0 || event.deltaY !== 0) takeOver();
     }
 
     function onTouchStart(event: TouchEvent): void {
@@ -669,18 +856,20 @@ export function LongStripView({
       const start = touchStartRef.current;
       const touch = event.touches[0];
       if (!touch || !start || start.ignored || isNonPageScrollTarget(event.target)) return;
-      if (
-        !touchActiveRef.current &&
-        Math.hypot(touch.clientX - start.x, touch.clientY - start.y) < TAP_MOVEMENT_THRESHOLD_PX
-      ) {
-        return;
+      if (zoomGestures.isPinching()) return;
+      if (!touchActiveRef.current) {
+        const distance = Math.hypot(touch.clientX - start.x, touch.clientY - start.y);
+        if (distance < TAP_MOVEMENT_THRESHOLD_PX) return;
+        takeOver();
       }
       touchActiveRef.current = true;
       openUserScrollWindow();
     }
 
-    function onTouchEnd(): void {
+    function onTouchEnd(event: Event): void {
       touchStartRef.current = null;
+      const touches = (event as Partial<TouchEvent>).touches;
+      if (gestureRef.current?.pinch && !touches?.length) gestureRef.current.ended = true;
       if (!touchActiveRef.current) return;
       touchActiveRef.current = false;
       // Keep reporting through post-touch momentum scrolling.
@@ -704,6 +893,7 @@ export function LongStripView({
       if (onScrollbar || event.button === 1) {
         if (onScrollbar) scrollbarDragRef.current = true;
         openUserScrollWindow();
+        takeOver();
       }
     }
 
@@ -721,7 +911,7 @@ export function LongStripView({
       if (isCodeScroll()) return;
 
       const activeUser = isUserScrollActive();
-      const currentWidth = readColumnWidth(columnRef.current, stageRef.current, fit);
+      const currentWidth = readStageWidth(columnRef.current, stageRef.current);
       const currentViewportHeight = getViewportHeight();
       const documentHeight = getDocumentHeight();
       const atDocumentEnd =
@@ -742,8 +932,8 @@ export function LongStripView({
       }
 
       if (!activeUser) {
-        if (currentWidth > 0 && currentWidth !== prevWidthRef.current) {
-          measureLayout(true);
+        if (currentWidth !== layoutRef.current.stageWidth) {
+          flushSync(() => measureLayout(true));
           return;
         }
         if (currentViewportHeight !== prevViewportHeightRef.current) {
@@ -762,7 +952,7 @@ export function LongStripView({
         if (prevDocHeightRef.current > 0 && documentHeight !== prevDocHeightRef.current) {
           if (pinnedPageRef.current !== null) {
             prevDocHeightRef.current = documentHeight;
-            applyCodePositionRef.current();
+            applyCodePosition();
             return;
           }
           if (atDocumentEnd) {
@@ -783,31 +973,17 @@ export function LongStripView({
       lastCodeScrollYRef.current = null;
       prevScrollYRef.current = window.scrollY;
       prevDocHeightRef.current = documentHeight;
-
-      const items = virtualizer.getVirtualItems();
-      const captured = captureViewportAnchor(items, window.scrollY, currentViewportHeight);
-      if (captured !== null) {
-        anchorRef.current = captured;
-      }
-
-      const nextPage = resolveCurrentPageIndex({
-        items,
-        total,
-        scrollY: window.scrollY,
-        viewportHeight: currentViewportHeight,
-        documentHeight,
-      });
-
-      if (nextPage !== lastReportedPageRef.current) {
-        lastReportedPageRef.current = nextPage;
-        onPageChangeRef.current(nextPage);
-      }
+      captureAnchor(window.scrollY, currentViewportHeight);
+      report(window.scrollY, currentViewportHeight, documentHeight);
     }
 
     function handleScroll(): void {
-      if (pointerOriginRef.current !== null) {
+      const own = readingRef.current;
+      const ours = own !== null && Math.abs(window.scrollY - own.seen) <= 0.5;
+      if (pointerOriginRef.current !== null && !ours) {
         scrolledDuringGestureRef.current = true;
       }
+      updateReady();
       if (isCodeScroll()) return;
       if (rafId !== null) return;
       rafId = window.requestAnimationFrame(evaluateCurrentPage);
@@ -838,7 +1014,17 @@ export function LongStripView({
         window.cancelAnimationFrame(rafId);
       }
     };
-  }, [captureAnchor, fit, isUserScrollActive, measureLayout, total, virtualizer]);
+  }, [
+    applyCodePosition,
+    cancelStep,
+    captureAnchor,
+    isUserScrollActive,
+    measureLayout,
+    report,
+    total,
+    updateReady,
+    zoomGestures,
+  ]);
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const button = event.button ?? 0;
@@ -849,6 +1035,7 @@ export function LongStripView({
 
     if (activePointersRef.current.size > 1 || isInteractiveTarget(event.target)) {
       pointerOriginRef.current = null;
+      dragRef.current = null;
       return;
     }
 
@@ -859,60 +1046,125 @@ export function LongStripView({
       y: event.clientY ?? 0,
       scrollY: window.scrollY,
     };
+    // A mouse drags a strip wider than the stage; a finger scrolls it by itself.
+    const { columnWidth, stageWidth } = layoutRef.current;
+    dragRef.current =
+      event.pointerType === 'mouse' &&
+      columnWidth > stageWidth &&
+      columnRef.current?.contains(event.target as Node)
+        ? {
+            pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            active: false,
+            left: columnRef.current.scrollLeft,
+            seen: columnRef.current.scrollLeft,
+          }
+        : null;
   }, []);
 
-  const handlePointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    const pointerId = event.pointerId ?? 0;
-    activePointersRef.current.delete(pointerId);
+  const handlePointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const drag = dragRef.current;
+      const column = columnRef.current;
+      if (!drag || !column || drag.pointerId !== (event.pointerId ?? 0)) return;
+      // Released outside of the window.
+      if (event.buttons === 0) {
+        dragRef.current = null;
+        return;
+      }
+      const dx = event.clientX - drag.x;
+      const dy = event.clientY - drag.y;
+      if (!drag.active) {
+        if (Math.hypot(dx, dy) < TAP_MOVEMENT_THRESHOLD_PX) return;
+        drag.active = true;
+        scrolledDuringGestureRef.current = true;
+        column.setPointerCapture?.(drag.pointerId);
+        cancelStep();
+        onUserScrollRef.current?.();
+      }
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      // As in the vertical scroll: the browser may round what it stores, so keep the exact value.
+      const from = Math.abs(column.scrollLeft - drag.seen) <= 0.5 ? drag.left : column.scrollLeft;
+      column.scrollLeft = from - dx;
+      drag.seen = column.scrollLeft;
+      drag.left = Math.abs(drag.seen - (from - dx)) <= 1 ? from - dx : drag.seen;
+      if (dy !== 0) readingScrollBy(-dy);
+    },
+    [cancelStep, readingScrollBy],
+  );
 
-    const origin = pointerOriginRef.current;
-    pointerOriginRef.current = null;
-    if (!origin || origin.pointerId !== pointerId) return;
-    if (isInteractiveTarget(event.target)) return;
+  const handlePointerUp = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const pointerId = event.pointerId ?? 0;
+      activePointersRef.current.delete(pointerId);
+      dragRef.current = null;
 
-    if (
-      isTapGesture(
-        origin,
-        event.clientX ?? 0,
-        event.clientY ?? 0,
-        window.scrollY,
-        scrolledDuringGestureRef.current,
-      )
-    ) {
-      onToggleHudRef.current();
-    }
-  }, []);
+      const origin = pointerOriginRef.current;
+      pointerOriginRef.current = null;
+      if (!origin || origin.pointerId !== pointerId) return;
+      if (isInteractiveTarget(event.target) || zoomGestures.isPinching()) return;
+
+      if (
+        isTapGesture(
+          origin,
+          event.clientX ?? 0,
+          event.clientY ?? 0,
+          window.scrollY,
+          scrolledDuringGestureRef.current,
+        )
+      ) {
+        onToggleHudRef.current();
+      }
+    },
+    [zoomGestures],
+  );
 
   const handlePointerCancel = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const pointerId = event.pointerId ?? 0;
     activePointersRef.current.delete(pointerId);
     pointerOriginRef.current = null;
+    dragRef.current = null;
     scrolledDuringGestureRef.current = false;
   }, []);
-
-  const virtualItems = virtualizer.getVirtualItems();
 
   return (
     <div
       ref={stageRef}
       className={styles.stage}
       onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
     >
-      <div ref={columnRef} className={fit === 'screen' ? styles.columnScreen : styles.column}>
-        <div ref={listRef} className={styles.list} style={{ height: `${totalSize}px` }}>
-          {virtualItems.map((virtualItem) => {
-            const offsetY = virtualItem.start - virtualizer.options.scrollMargin;
+      <div
+        ref={columnRef}
+        className={styles.column}
+        data-pannable={layout.columnWidth > layout.stageWidth}
+      >
+        <div
+          ref={listRef}
+          className={styles.list}
+          style={{ width: `${layout.columnWidth}px`, height: `${layout.totalHeight}px` }}
+        >
+          {virtualizer.getVirtualItems().map(({ index }) => {
+            const width = layout.widths[index] ?? 0;
             return (
-              <LongStripPageItem
-                key={virtualItem.index}
+              <LongStripPage
+                key={index}
                 source={source}
-                pageIndex={virtualItem.index}
+                pageIndex={index}
                 total={total}
-                estimatedHeight={virtualItem.size}
-                offsetY={offsetY}
-                measureElement={virtualizer.measureElement}
+                left={(layout.columnWidth - width) / 2}
+                offsetY={layout.offsets[index] ?? 0}
+                width={width}
+                height={layout.heights[index] ?? 0}
+                crop={layout.crops[index] ?? null}
+                cropBorders={cropBorders}
+                filter={filter}
+                onMeasured={handleMeasured}
+                onSettled={handleSettled}
                 onSkip={skipPage}
               />
             );

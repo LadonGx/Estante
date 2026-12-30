@@ -4,6 +4,13 @@ export const DESKTOP_QUERY = '(min-width: 768px)';
 /** "Sheet or not" of the design: a narrow window, or a short one lying down. */
 export const SHEET_QUERY = '(max-width: 767px), (max-height: 499px) and (orientation: landscape)';
 export const PHONE_LANDSCAPE_QUERY = '(max-height: 499px) and (orientation: landscape)';
+/** Strictly wider than tall: the only windows that show two pages side by side. */
+export const LANDSCAPE_QUERY = '(orientation: landscape)';
+/** A finger can reach the page, also on a computer with a touch screen. */
+export const TOUCH_QUERY = '(any-pointer: coarse)';
+/** Touch is all there is: texts say "toque" and leave the keyboard out. */
+export const TOUCH_ONLY_QUERY = '(hover: none) and (pointer: coarse)';
+export const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 export const READER_DESKTOP_QUERY = '(min-width: 1024px) and (min-height: 500px)';
 
 export type ReaderLayout = 'desktop' | 'tablet' | 'phone-landscape' | 'phone';

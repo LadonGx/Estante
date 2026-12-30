@@ -206,7 +206,7 @@
   flex: 2;
 }
 
-/* The boxes follow the layouts of the views: contain, fit width, long strip and PDF. */
+/* The boxes follow the layouts of the views: contain, fit width, double page, long strip and PDF. */
 .pageScreen {
   align-self: center;
   width: min(100vw, calc(100dvh * 2 / 3));
@@ -216,6 +216,19 @@
 .pageWidth {
   align-self: flex-start;
   width: 100%;
+  aspect-ratio: 2 / 3;
+}
+
+/* Half of the area each, minus half of the gap between them. */
+.pageDoubleScreen {
+  align-self: center;
+  width: min(50% - 2px, calc(100dvh * 2 / 3));
+  aspect-ratio: 2 / 3;
+}
+
+.pageDoubleWidth {
+  align-self: flex-start;
+  width: calc(50% - 2px);
   aspect-ratio: 2 / 3;
 }
 

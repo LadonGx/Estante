@@ -215,20 +215,18 @@ function press(key: string, init: KeyboardEventInit = {}): boolean {
 }
 
 function currentPage(): number {
-  const slider = screen.getByRole('slider', { hidden: true });
+  const slider = screen.getByRole('slider', {
+    name: READER_CONTROLS_LABELS.pageBar,
+    hidden: true,
+  });
   return Number(slider.getAttribute('aria-valuenow'));
-}
-
-function visiblePageImage(): HTMLElement {
-  return screen.getByAltText(/^Página \d+ de \d+$/);
 }
 
 const STAGE_WIDTH = 900;
 
 /** A tap at `ratio` (0..1) across the single-page stage. */
 function tapAt(ratio: number): void {
-  const stage = visiblePageImage().parentElement;
-  if (stage === null) throw new Error('No single-page stage');
+  const stage = screen.getByTestId('paged-stage');
   vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue({
     x: 0,
     y: 0,
