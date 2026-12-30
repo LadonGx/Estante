@@ -533,7 +533,13 @@ function ReadyReader({
             drawerWidth={drawerWidth}
             onPageChange={setPageIndex}
             onToggleHud={() => setHudVisible((visible) => !visible)}
-            endCard={<EndOfFileCard nextFile={nextFile} workId={session.work.id} />}
+            endCard={
+              <EndOfFileCard
+                nextFile={nextFile}
+                workId={session.work.id}
+                onLeave={() => report(total - 1)}
+              />
+            }
           />
         )}
 

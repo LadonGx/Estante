@@ -11,6 +11,8 @@ export interface EndOfFileCardProps {
   nextFile: WorkFile | null;
   workId: string;
   autoFocus?: boolean;
+  /** Called by a click on any of the links, before the navigation. */
+  onLeave?: () => void;
 }
 
 function linkButtonClass(variant: 'primary' | 'secondary'): string {
@@ -23,6 +25,7 @@ export function EndOfFileCard({
   nextFile,
   workId,
   autoFocus = false,
+  onLeave,
 }: EndOfFileCardProps): ReactElement {
   const primaryRef = useRef<HTMLAnchorElement>(null);
 
@@ -37,7 +40,12 @@ export function EndOfFileCard({
       <section className={styles.card}>
         <h2 className={styles.title}>{READER_LABELS.finishedWork}</h2>
         <div className={styles.actions}>
-          <Link ref={backRef} to={workPath(workId)} className={linkButtonClass('primary')}>
+          <Link
+            ref={backRef}
+            to={workPath(workId)}
+            className={linkButtonClass('primary')}
+            onClick={() => onLeave?.()}
+          >
             {READER_LABELS.backToWork}
           </Link>
         </div>
@@ -49,10 +57,19 @@ export function EndOfFileCard({
     <section className={styles.card}>
       <h2 className={styles.title}>{READER_LABELS.nextUp(nextFile.label)}</h2>
       <div className={styles.actions}>
-        <Link ref={primaryRef} to={readerPath(nextFile.id)} className={linkButtonClass('primary')}>
+        <Link
+          ref={primaryRef}
+          to={readerPath(nextFile.id)}
+          className={linkButtonClass('primary')}
+          onClick={() => onLeave?.()}
+        >
           {READER_LABELS.readNext}
         </Link>
-        <Link to={workPath(workId)} className={linkButtonClass('secondary')}>
+        <Link
+          to={workPath(workId)}
+          className={linkButtonClass('secondary')}
+          onClick={() => onLeave?.()}
+        >
           {READER_LABELS.backToWork}
         </Link>
       </div>

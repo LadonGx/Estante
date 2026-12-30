@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { useEffect } from 'react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
 import type { WorkFile } from '@estante/shared';
 import buttonStyles from '../../../ui/button.module.css';
 import { EndOfFileCard } from './end-of-file-card';
@@ -34,10 +35,40 @@ function makeFile(overrides: Partial<WorkFile> = {}): WorkFile {
   };
 }
 
-function renderCard(nextFile: WorkFile | null, autoFocus = false): ReturnType<typeof render> {
+function renderCard(
+  nextFile: WorkFile | null,
+  autoFocus = false,
+  onLeave?: () => void,
+): ReturnType<typeof render> {
   return render(
     <MemoryRouter initialEntries={['/ler/file-current']}>
-      <EndOfFileCard nextFile={nextFile} workId={WORK_ID} autoFocus={autoFocus} />
+      <EndOfFileCard nextFile={nextFile} workId={WORK_ID} autoFocus={autoFocus} onLeave={onLeave} />
+    </MemoryRouter>,
+  );
+}
+
+/** Renders the card beside a probe that records each navigation after it happens. */
+function renderCardWithLocationLog(
+  nextFile: WorkFile | null,
+  events: string[],
+): ReturnType<typeof render> {
+  let path = '';
+  function LocationProbe(): null {
+    const location = useLocation();
+    path = location.pathname;
+    useEffect(() => {
+      events.push(`nav:${location.pathname}`);
+    }, [location.pathname]);
+    return null;
+  }
+  return render(
+    <MemoryRouter initialEntries={['/ler/file-current']}>
+      <EndOfFileCard
+        nextFile={nextFile}
+        workId={WORK_ID}
+        onLeave={() => events.push(`leave:${path}`)}
+      />
+      <LocationProbe />
     </MemoryRouter>,
   );
 }
@@ -92,5 +123,41 @@ describe('EndOfFileCard', () => {
     renderCard(makeFile(), false);
 
     expect(screen.getByRole('link', { name: 'Ler próximo' })).not.toHaveFocus();
+  });
+
+  it('calls onLeave before navigating, on the click of each link', () => {
+    const events: string[] = [];
+    renderCardWithLocationLog(makeFile(), events);
+    events.length = 0;
+
+    fireEvent.click(screen.getByRole('link', { name: 'Ler próximo' }));
+    expect(events).toEqual(['leave:/ler/file-current', 'nav:/ler/file-next']);
+
+    events.length = 0;
+    fireEvent.click(screen.getByRole('link', { name: 'Voltar para a obra' }));
+    expect(events).toEqual(['leave:/ler/file-next', `nav:/obra/${WORK_ID}`]);
+  });
+
+  it('calls onLeave on the single link of the last file, also for a keyboard click', () => {
+    const events: string[] = [];
+    renderCardWithLocationLog(null, events);
+    events.length = 0;
+
+    fireEvent.click(screen.getByRole('link', { name: 'Voltar para a obra' }), { detail: 0 });
+    expect(events).toEqual(['leave:/ler/file-current', `nav:/obra/${WORK_ID}`]);
+  });
+
+  it('does not require onLeave', () => {
+    const onLeave = vi.fn();
+    renderCard(makeFile(), false, onLeave);
+    fireEvent.click(screen.getByRole('link', { name: 'Ler próximo' }));
+    expect(onLeave).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    renderCard(makeFile());
+    expect(() => {
+      fireEvent.click(screen.getByRole('link', { name: 'Ler próximo' }));
+      fireEvent.click(screen.getByRole('link', { name: 'Voltar para a obra' }));
+    }).not.toThrow();
   });
 });

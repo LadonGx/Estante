@@ -632,6 +632,55 @@ describe('VisualReader end of file (AC 10)', () => {
     // Not focused by itself in the strip (only the single-page overlay takes focus).
     expect(screen.getByRole('link', { name: READER_LABELS.readNext })).not.toHaveFocus();
   });
+
+  it('long strip with nothing to scroll: opening marks nothing, "Ler próximo" marks the file read', async () => {
+    const { workId, files } = await seedWork([
+      { label: 'Cap. 1', pages: 3 },
+      { label: 'Cap. 2', pages: 2 },
+    ]);
+    await saveVisual(workId, { mode: 'longStrip' });
+    // The end card is on screen and the document is shorter than the window: no scroll is possible.
+    setWindowMetrics({ scrollY: 0, scrollHeight: 400 });
+
+    await openReader(files[0]!, 3);
+    await waitFor(() => expect(document.querySelector('[data-index="0"]')).not.toBeNull());
+    expect(
+      screen.getByRole('heading', { name: READER_LABELS.nextUp('Cap. 2') }),
+    ).toBeInTheDocument();
+    await waitFor(async () => {
+      const row = await progressRepo.getByWorkFileId(files[0]!.id);
+      expect(row?.locator).toEqual({ type: 'cbz', pageIndex: 0, total: 3 });
+    });
+    expect((await progressRepo.getByWorkFileId(files[0]!.id))?.completed).toBe(false);
+
+    fireEvent.click(screen.getByRole('link', { name: READER_LABELS.readNext }));
+    await waitFor(async () => {
+      const row = await progressRepo.getByWorkFileId(files[0]!.id);
+      expect(row?.completed).toBe(true);
+    });
+  });
+
+  it('long strip with nothing to scroll: "Voltar para a obra" on the card marks the file read', async () => {
+    const { workId, files } = await seedWork([
+      { label: 'Cap. 1', pages: 3 },
+      { label: 'Cap. 2', pages: 2 },
+    ]);
+    await saveVisual(workId, { mode: 'longStrip' });
+    setWindowMetrics({ scrollY: 0, scrollHeight: 400 });
+
+    await openReader(files[0]!, 3);
+    await waitFor(() => expect(document.querySelector('[data-index="0"]')).not.toBeNull());
+    await waitFor(async () => {
+      const row = await progressRepo.getByWorkFileId(files[0]!.id);
+      expect(row?.locator).toEqual({ type: 'cbz', pageIndex: 0, total: 3 });
+    });
+
+    fireEvent.click(screen.getByRole('link', { name: READER_LABELS.backToWork }));
+    await waitFor(async () => {
+      const row = await progressRepo.getByWorkFileId(files[0]!.id);
+      expect(row?.completed).toBe(true);
+    });
+  });
 });
 
 describe('VisualReader states (AC 11)', () => {
