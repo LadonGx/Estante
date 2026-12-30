@@ -1,0 +1,29 @@
+.box {
+  position: relative;
+  display: block;
+  flex: none;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.box[hidden] {
+  display: none;
+}
+
+/* Loads without being seen and without taking space. */
+.box.unsized {
+  position: absolute;
+  width: 0;
+  height: 0;
+  visibility: hidden;
+}
+
+.image {
+  position: absolute;
+  display: block;
+  max-width: none;
+  max-height: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
