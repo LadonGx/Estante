@@ -623,5 +623,103 @@ describe('PdfVirtualList', () => {
 
       expect(browser.y).toBe(chosen);
     });
+
+    describe('an end of the document that moves after the place was stopped short', () => {
+      const end = (): number => browser.documentHeight() - browser.height;
+      /** As when the end card is measured last. */
+      function grow(by: number): void {
+        const region = screen.getByRole('region', { name: PDF_LABELS.document });
+        region.style.height = `${browser.styled().height + by}px`;
+      }
+      /** The browser takes the window along with the end, as scroll anchoring does. */
+      function carried(): void {
+        browser.y = end();
+        scrolled();
+      }
+
+      /** Page 23 of 24 held, at a zoom where the document ends before it reaches its place. */
+      function stopShort(how: 'asked for' | 'read') {
+        browser.height = 2000;
+        const list = setup({ numPages: 24 });
+        settleInitialJump();
+        if (how === 'asked for') act(() => list.ref.current?.scrollToPage(23));
+        else scrollTo(topOf(23, 100) + 100);
+        const at100 = browser.y;
+        list.change({ zoom: 50 });
+        expect(browser.y).toBe(end());
+        expect(list.current()).toBe(23);
+        list.read.mockClear();
+        return { list, at100 };
+      }
+
+      it.each(['asked for', 'read'] as const)(
+        'keeps a page %s, and does not read the last page, when the browser follows the end',
+        (how) => {
+          const { list, at100 } = stopShort(how);
+
+          grow(32);
+          carried();
+
+          expect(list.read).not.toHaveBeenCalled();
+          expect(list.current()).toBe(23);
+          list.change({ zoom: 100 });
+          expect(browser.y).toBe(at100);
+          expect(list.read).not.toHaveBeenCalled();
+        },
+      );
+
+      it('puts the place back when the new end lets it be reached', () => {
+        const { list } = stopShort('asked for');
+
+        grow(3000);
+        carried();
+
+        expect(browser.y).toBe(topOf(23, 50));
+        expect(list.read).not.toHaveBeenCalled();
+      });
+
+      it('reads a person who scrolls up', () => {
+        const { list } = stopShort('asked for');
+
+        scrollTo(browser.y - 2 * stride(50));
+
+        expect(list.read).toHaveBeenCalledTimes(1);
+        expect(list.current()).toBeLessThan(23);
+      });
+
+      it('reads a person who scrolls down, short of the new end', () => {
+        const { list } = stopShort('asked for');
+        grow(3000);
+
+        scrollTo(browser.y + 200);
+
+        expect(list.read).toHaveBeenCalledTimes(1);
+      });
+
+      it('reads a person who goes to the end with a wheel while it moves', () => {
+        const { list } = stopShort('asked for');
+        grow(32);
+        act(() => {
+          window.dispatchEvent(new WheelEvent('wheel', { deltaY: 100 }));
+        });
+
+        scrollTo(end());
+
+        expect(list.read).toHaveBeenLastCalledWith(24);
+      });
+
+      it('reads a person who goes to an end that moved earlier, with no known input', () => {
+        const list = open();
+        scrollTo(end());
+        list.read.mockClear();
+        // The end moves and the window stays: that is seen before anybody scrolls.
+        grow(500);
+        frame();
+
+        scrollTo(end());
+
+        expect(list.read).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 });

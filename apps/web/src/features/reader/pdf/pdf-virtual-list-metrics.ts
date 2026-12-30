@@ -176,6 +176,20 @@ export function isPushedToEnd(previous: number, current: number, max: number): b
   return previous > max + 1 && current >= max - CLAMP_EPSILON_PX;
 }
 
+/**
+ * Whether a scroll position went forward only because it was at the end of the document and that
+ * end moved on: the browser took the window along (scroll anchoring), nobody scrolled.
+ */
+export function isCarriedByEnd(
+  previous: number,
+  previousEnd: number,
+  current: number,
+  end: number,
+): boolean {
+  const wasAtEnd = previous >= previousEnd - CLAMP_EPSILON_PX;
+  return wasAtEnd && end > previousEnd + 1 && Math.abs(current - end) <= CLAMP_EPSILON_PX;
+}
+
 /** Distance from the top of the document, used as `useWindowVirtualizer`'s `scrollMargin`. */
 export function measureDocumentTop(node: Pick<HTMLElement, 'getBoundingClientRect'>): number {
   const rect = node.getBoundingClientRect();

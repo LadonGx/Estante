@@ -28,6 +28,7 @@ import {
   computeSideFraction,
   getPageSizeAt1,
   hasPageSizeChanged,
+  isCarriedByEnd,
   isPushedToEnd,
   measureDocumentTop,
   readElementHeight,
@@ -111,6 +112,8 @@ interface Seen {
   y: number;
   width: number;
   height: number;
+  /** The furthest the document scrolled down. */
+  end: number;
 }
 
 interface PdfPageSlotItemProps {
@@ -245,7 +248,7 @@ export function PdfVirtualList({
   const heldRef = useRef<Held>({ kind: 'page', pageNumber: clampedInitialPage });
   /** The sideways point, as a fraction of the page width. */
   const sideRef = useRef(0.5);
-  const seenRef = useRef<Seen>({ x: 0, y: 0, width: 0, height: 0 });
+  const seenRef = useRef<Seen>({ x: 0, y: 0, width: 0, height: 0, end: 0 });
   /** The document ended before the held place: it is placed again when the list changes size. */
   const shortRef = useRef(false);
   const shownRef = useRef(clampedInitialPage);
@@ -309,6 +312,7 @@ export function PdfVirtualList({
       y: window.scrollY,
       width: getViewportWidth(),
       height: getViewportHeight(),
+      end: maxScrollY(),
     };
   }, []);
 
@@ -424,8 +428,10 @@ export function PdfVirtualList({
   /** The list changed size: what the document could not reach may be there now. */
   const placeAgain = useCallback((): void => {
     // A scroll nobody has accounted for yet is for its event to judge.
-    if (!shortRef.current || Math.abs(window.scrollY - seenRef.current.y) > 1) return;
-    place();
+    if (Math.abs(window.scrollY - seenRef.current.y) > 1) return;
+    if (shortRef.current) place();
+    // The window stayed: a later scroll to the new end is not the document taking it there.
+    else seenRef.current = { ...seenRef.current, end: maxScrollY() };
   }, [place]);
 
   /** The window or its classic scrollbar changed size. */
@@ -545,7 +551,9 @@ export function PdfVirtualList({
         measureViewport();
         return;
       }
-      if (isPushedToEnd(seen.y, y, maxScrollY())) {
+      const end = maxScrollY();
+      // Only the end of the document moved: a correction, not a scroll.
+      if (isPushedToEnd(seen.y, y, end) || (!active && isCarriedByEnd(seen.y, seen.end, y, end))) {
         place();
         return;
       }
