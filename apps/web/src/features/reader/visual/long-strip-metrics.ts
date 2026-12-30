@@ -8,6 +8,8 @@ export const FALLBACK_VIEWPORT_HEIGHT = 800;
 export const TAP_MOVEMENT_THRESHOLD_PX = 10;
 export const BOTTOM_SCROLL_EPSILON_PX = 2;
 export const OVERSCAN_VIEWPORTS = 2;
+/** Per side: a narrow column has very low pages, and each mounted one holds its image. */
+export const MAX_OVERSCAN_PAGES = 12;
 
 const INTERACTIVE_SELECTOR =
   'a, button, input, select, textarea, summary, [role="button"], [role="link"]';
@@ -62,56 +64,76 @@ export function estimateDefaultPageHeight(columnWidth: number): number {
 export interface ViewportAnchor {
   readonly pageIndex: number;
   readonly fraction: number;
+  /** Distance from the page, in px, when the point is outside it (a gap, the end card). */
+  readonly extra?: number;
 }
 
-/** Returns the previously measured height for `pageIndex` when present, otherwise the 5:7 estimate. */
-export function getEstimatedPageHeight(
-  measuredHeights: ReadonlyMap<number, number>,
-  pageIndex: number,
-  columnWidth: number,
-): number {
-  const measured = measuredHeights.get(pageIndex);
-  if (measured !== undefined && measured > 0) {
-    return Math.max(1, Math.round(measured));
-  }
-  return estimateDefaultPageHeight(columnWidth);
+export interface PageExtent {
+  readonly width: number;
+  readonly height: number;
 }
 
-/** Records a measured positive height for `pageIndex`. Returns true if the map changed. */
-export function recordMeasuredHeight(
-  measuredHeights: Map<number, number>,
-  pageIndex: number,
-  height: number,
-): boolean {
-  const rounded = Math.round(height);
-  if (!Number.isFinite(rounded) || rounded <= 0) return false;
-  const previous = measuredHeights.get(pageIndex);
-  if (previous !== undefined && Math.round(previous) === rounded) return false;
-  measuredHeights.set(pageIndex, rounded);
-  return true;
+/** Every page of the strip, one under the other. All positions are from the top of the list. */
+export interface PageStack {
+  readonly widths: readonly number[];
+  readonly heights: readonly number[];
+  readonly offsets: readonly number[];
+  /** Between pages only: not before the first nor after the last. */
+  readonly gap: number;
+  readonly totalHeight: number;
 }
 
-/**
- * Scales cached heights by `nextWidth / previousWidth` when the column width changes, keeping
- * unrounded floats inside the map so repeated open/close cycles do not drift.
- */
-export function syncHeightMapForWidth(
-  measuredHeights: Map<number, number>,
-  previousWidth: number,
-  nextWidth: number,
-): boolean {
-  if (nextWidth <= 0 || previousWidth === nextWidth) return false;
-  if (previousWidth <= 0) {
-    measuredHeights.clear();
-    return true;
+export function stackPages(
+  total: number,
+  gap: number,
+  sizeOf: (pageIndex: number) => PageExtent,
+): PageStack {
+  const widths: number[] = [];
+  const heights: number[] = [];
+  const offsets: number[] = [];
+  let offset = 0;
+  for (let pageIndex = 0; pageIndex < total; pageIndex += 1) {
+    const { width, height } = sizeOf(pageIndex);
+    widths.push(width);
+    heights.push(height);
+    offsets.push(offset);
+    offset += height + gap;
   }
-  const ratio = nextWidth / previousWidth;
-  for (const [pageIndex, height] of measuredHeights) {
-    if (height > 0) {
-      measuredHeights.set(pageIndex, height * ratio);
-    }
+  return { widths, heights, offsets, gap, totalHeight: total > 0 ? offset - gap : 0 };
+}
+
+/** The last page starting at or above `y`: a point in a gap belongs to the page before it. */
+export function pageIndexAt(stack: PageStack, y: number): number {
+  let low = 0;
+  let high = stack.offsets.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (stack.offsets[middle]! <= y) low = middle;
+    else high = middle - 1;
   }
-  return true;
+  return low;
+}
+
+/** The point `y` of the list as a page and a fraction of its height. */
+export function anchorAt(stack: PageStack, y: number): ViewportAnchor {
+  const pageIndex = pageIndexAt(stack, y);
+  const start = stack.offsets[pageIndex] ?? 0;
+  const height = stack.heights[pageIndex] ?? 0;
+  const inside = Math.min(Math.max(y - start, 0), height);
+  const fraction = height > 0 ? inside / height : 0;
+  const extra = y - start - inside;
+  return extra === 0 ? { pageIndex, fraction } : { pageIndex, fraction, extra };
+}
+
+/** Where in the list the point of `anchor` is now. */
+export function offsetForAnchor(stack: PageStack, anchor: ViewportAnchor): number {
+  const pageIndex = clampPageIndex(anchor.pageIndex, stack.offsets.length);
+  const start = stack.offsets[pageIndex] ?? 0;
+  const height = stack.heights[pageIndex] ?? 0;
+  let extra = anchor.extra ?? 0;
+  // Below a page that has another after it there is only the gap, which may have shrunk.
+  if (extra > 0 && pageIndex < stack.offsets.length - 1) extra = Math.min(extra, stack.gap);
+  return start + anchor.fraction * height + extra;
 }
 
 /** Captures the page and fraction of its height currently at the vertical center of the viewport. */
@@ -148,32 +170,30 @@ export function scrollYForViewportAnchor(
   return Math.max(0, pageStart + anchor.fraction * pageHeight - viewportHeight / 2);
 }
 
-/** Computes item overscan count covering approximately 2 viewports above and below. */
+/** Computes item overscan count covering approximately 2 viewports above and below, capped. */
 export function computeOverscanCount(viewportHeight: number, estimatedPageHeight: number): number {
   const safeViewport = viewportHeight > 0 ? viewportHeight : FALLBACK_VIEWPORT_HEIGHT;
   const safeEstimate =
     estimatedPageHeight > 0 ? estimatedPageHeight : estimateDefaultPageHeight(LONG_STRIP_MAX_WIDTH);
-  return Math.max(1, Math.ceil((safeViewport * OVERSCAN_VIEWPORTS) / safeEstimate));
+  const pages = Math.ceil((safeViewport * OVERSCAN_VIEWPORTS) / safeEstimate);
+  return Math.min(MAX_OVERSCAN_PAGES, Math.max(1, pages));
+}
+
+/** Whether a window at `scrollY` is at the end of a document that scrolls (within 2 px). */
+export function isAtDocumentEnd(
+  scrollY: number,
+  viewportHeight: number,
+  documentHeight: number,
+): boolean {
+  return (
+    documentHeight > viewportHeight &&
+    scrollY + viewportHeight >= documentHeight - BOTTOM_SCROLL_EPSILON_PX
+  );
 }
 
 /** Distance from the top of the document, required by `useWindowVirtualizer`'s `scrollMargin`. */
 export function measureDocumentTop(node: Pick<HTMLElement, 'getBoundingClientRect'>): number {
   return Math.max(0, Math.round(node.getBoundingClientRect().top + window.scrollY));
-}
-
-/** Reads an element's rendered block size from a ResizeObserverEntry or layout metrics. */
-export function readElementHeight(element: Element, entry?: ResizeObserverEntry): number {
-  const borderBox = entry?.borderBoxSize?.[0];
-  if (borderBox) {
-    const size = Math.round(borderBox.blockSize);
-    if (size > 0) return size;
-  }
-  const rectHeight = Math.round(element.getBoundingClientRect().height);
-  if (rectHeight > 0) return rectHeight;
-  if (element instanceof HTMLElement && element.offsetHeight > 0) {
-    return element.offsetHeight;
-  }
-  return 0;
 }
 
 /**
@@ -189,12 +209,7 @@ export function resolveCurrentPageIndex({
 }: CurrentPageInput): number {
   if (total <= 0) return 0;
 
-  if (
-    documentHeight > viewportHeight &&
-    scrollY + viewportHeight >= documentHeight - BOTTOM_SCROLL_EPSILON_PX
-  ) {
-    return total - 1;
-  }
+  if (isAtDocumentEnd(scrollY, viewportHeight, documentHeight)) return total - 1;
 
   const first = items[0];
   if (!first) return 0;

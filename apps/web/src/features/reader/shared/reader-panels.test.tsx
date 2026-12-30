@@ -181,7 +181,7 @@ describe('ReaderChaptersPanel', () => {
 });
 
 describe('ReaderSettingsPanel', () => {
-  it('moves focus to the drawer title on open, returns to opener on close, and renders visual-only form without duplicate hint', () => {
+  it('moves focus to the drawer close button on open, returns to opener on close, and renders visual-only form without duplicate hint', () => {
     function Harness(): ReactElement {
       const [open, setOpen] = useState(false);
       return (
@@ -208,9 +208,10 @@ describe('ReaderSettingsPanel', () => {
 
     const dialog = screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.settingsTitle });
     expect(dialog).toHaveAttribute('aria-modal', 'false');
-    expect(document.activeElement).toBe(
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: CLOSE_LABEL }));
+    expect(
       within(dialog).getByRole('heading', { name: READER_CONTROLS_LABELS.settingsTitle }),
-    );
+    ).not.toHaveAttribute('tabindex');
     // Subtitle appears once (in header), not duplicated inside the form (hint={false}).
     expect(within(dialog).getAllByText(READER_CONTROLS_LABELS.settingsSubtitle)).toHaveLength(1);
     expect(
@@ -288,5 +289,14 @@ describe('ReaderShortcutsDialog', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: CLOSE_LABEL }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists the zoom keys and P, and Esc with the new things it closes', () => {
+    render(
+      <ReaderShortcutsDialog open hasChapters chaptersNoun="chapters" onClose={() => undefined} />,
+    );
+    const dialog = screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.shortcutsTitle });
+    const keys = [...dialog.querySelectorAll('kbd')].map((key) => key.textContent);
+    for (const key of ['P', '+', '−']) expect(keys, key).toContain(key);
   });
 });

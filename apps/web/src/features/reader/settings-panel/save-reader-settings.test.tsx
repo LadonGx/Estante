@@ -488,6 +488,23 @@ describe('restoreReaderSettings and "Desfazer"', () => {
     await clickAndWait(retryButton(), CUSTOM);
   });
 
+  it('writes nothing, and reports no error, when "Desfazer" comes after the work was deleted', async () => {
+    await restore('visual', 'text');
+    await workRepo.softDeleteWork(workId);
+    const rows = await db.readerSettings.toArray();
+    const logged = vi.spyOn(console, 'error');
+    const update = vi.spyOn(readerSettingsRepo, 'updateFields');
+
+    fireEvent.click(undoButton()!);
+    await act(() => update.mock.results[0]!.value as Promise<unknown>);
+    await act(async () => {});
+
+    expect(await db.readerSettings.toArray()).toEqual(rows);
+    expect(screen.queryByText(FEEDBACK_LABELS.undoFailed)).not.toBeInTheDocument();
+    expect(failures()).toHaveLength(0);
+    expect(logged).not.toHaveBeenCalled();
+  });
+
   it('tells a failed undo and tries it again', async () => {
     await restore('visual', 'text');
     failNextWrite();

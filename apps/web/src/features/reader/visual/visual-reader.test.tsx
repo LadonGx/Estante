@@ -5,7 +5,7 @@ import type { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readerPath, workPath } from '../../../app/routes';
 import { renderApp, renderAppNow } from '../../../app/test-utils';
-import { DESKTOP_QUERY, READER_DESKTOP_QUERY } from '../../../app/use-media-query';
+import { DESKTOP_QUERY, LANDSCAPE_QUERY, READER_DESKTOP_QUERY } from '../../../app/use-media-query';
 import {
   FEEDBACK_LABELS,
   READER_CONTROLS_LABELS,
@@ -29,6 +29,7 @@ import { setReimportDepsForTests } from '../../import/reimport-file';
 import { fakeImage, makeZip } from '../../import/test-helpers';
 import { createInProcessWorkerPort } from '../../import/test-port';
 import { estimateDefaultPageHeight } from './long-strip-metrics';
+import { loadImage } from './paged-test-utils';
 import styles from './visual-reader.module.css';
 
 type Router = ReturnType<typeof createMemoryRouter>;
@@ -215,20 +216,18 @@ function press(key: string, init: KeyboardEventInit = {}): boolean {
 }
 
 function currentPage(): number {
-  const slider = screen.getByRole('slider', { hidden: true });
+  const slider = screen.getByRole('slider', {
+    name: READER_CONTROLS_LABELS.pageBar,
+    hidden: true,
+  });
   return Number(slider.getAttribute('aria-valuenow'));
-}
-
-function visiblePageImage(): HTMLElement {
-  return screen.getByAltText(/^Página \d+ de \d+$/);
 }
 
 const STAGE_WIDTH = 900;
 
 /** A tap at `ratio` (0..1) across the single-page stage. */
 function tapAt(ratio: number): void {
-  const stage = visiblePageImage().parentElement;
-  if (stage === null) throw new Error('No single-page stage');
+  const stage = screen.getByTestId('paged-stage');
   vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue({
     x: 0,
     y: 0,
@@ -253,6 +252,18 @@ function readerRoot(): HTMLElement {
 
 function hudIsVisible(): boolean {
   return screen.getByTestId('reader-controls').getAttribute('aria-hidden') === 'false';
+}
+
+/** jsdom decodes nothing: every page that arrives gets a portrait size. */
+async function decodePages(): Promise<void> {
+  for (;;) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const pending = document.querySelectorAll('img:not([data-decoded])');
+    if (pending.length === 0) return;
+    for (const image of pending) loadImage(image, [600, 900]);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -370,7 +381,7 @@ describe('VisualReader mode switch (AC 6)', () => {
     expect(currentPage()).toBe(4);
   });
 
-  it('long strip: taps toggle the HUD only, the slider jumps the strip, ↑/↓/PageUp/PageDown/Space are left to the browser', async () => {
+  it('long strip: taps toggle the HUD only, the slider jumps the strip, the scroll keys step and ←/→ are left to the browser', async () => {
     const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 5 }]);
     const pageHeight = estimateDefaultPageHeight(900);
     setWindowMetrics({ scrollHeight: 5 * pageHeight + 400 });
@@ -378,15 +389,10 @@ describe('VisualReader mode switch (AC 6)', () => {
     await openReader(files[0]!, 5);
     await waitFor(() => expect(document.querySelector('[data-index="0"]')).not.toBeNull());
 
-    for (const key of [
-      'ArrowUp',
-      'ArrowDown',
-      'PageUp',
-      'PageDown',
-      ' ',
-      'ArrowLeft',
-      'ArrowRight',
-    ]) {
+    for (const key of ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', ' ']) {
+      expect(press(key)).toBe(false);
+    }
+    for (const key of ['ArrowLeft', 'ArrowRight']) {
       expect(press(key)).toBe(true);
     }
 
@@ -631,6 +637,55 @@ describe('VisualReader end of file (AC 10)', () => {
     ).not.toBe(0);
     // Not focused by itself in the strip (only the single-page overlay takes focus).
     expect(screen.getByRole('link', { name: READER_LABELS.readNext })).not.toHaveFocus();
+  });
+
+  it('long strip with nothing to scroll: opening marks nothing, "Ler próximo" marks the file read', async () => {
+    const { workId, files } = await seedWork([
+      { label: 'Cap. 1', pages: 3 },
+      { label: 'Cap. 2', pages: 2 },
+    ]);
+    await saveVisual(workId, { mode: 'longStrip' });
+    // The end card is on screen and the document is shorter than the window: no scroll is possible.
+    setWindowMetrics({ scrollY: 0, scrollHeight: 400 });
+
+    await openReader(files[0]!, 3);
+    await waitFor(() => expect(document.querySelector('[data-index="0"]')).not.toBeNull());
+    expect(
+      screen.getByRole('heading', { name: READER_LABELS.nextUp('Cap. 2') }),
+    ).toBeInTheDocument();
+    await waitFor(async () => {
+      const row = await progressRepo.getByWorkFileId(files[0]!.id);
+      expect(row?.locator).toEqual({ type: 'cbz', pageIndex: 0, total: 3 });
+    });
+    expect((await progressRepo.getByWorkFileId(files[0]!.id))?.completed).toBe(false);
+
+    fireEvent.click(screen.getByRole('link', { name: READER_LABELS.readNext }));
+    await waitFor(async () => {
+      const row = await progressRepo.getByWorkFileId(files[0]!.id);
+      expect(row?.completed).toBe(true);
+    });
+  });
+
+  it('long strip with nothing to scroll: "Voltar para a obra" on the card marks the file read', async () => {
+    const { workId, files } = await seedWork([
+      { label: 'Cap. 1', pages: 3 },
+      { label: 'Cap. 2', pages: 2 },
+    ]);
+    await saveVisual(workId, { mode: 'longStrip' });
+    setWindowMetrics({ scrollY: 0, scrollHeight: 400 });
+
+    await openReader(files[0]!, 3);
+    await waitFor(() => expect(document.querySelector('[data-index="0"]')).not.toBeNull());
+    await waitFor(async () => {
+      const row = await progressRepo.getByWorkFileId(files[0]!.id);
+      expect(row?.locator).toEqual({ type: 'cbz', pageIndex: 0, total: 3 });
+    });
+
+    fireEvent.click(screen.getByRole('link', { name: READER_LABELS.backToWork }));
+    await waitFor(async () => {
+      const row = await progressRepo.getByWorkFileId(files[0]!.id);
+      expect(row?.completed).toBe(true);
+    });
   });
 });
 
@@ -1134,5 +1189,700 @@ describe('VisualReader keyboard and panels (AC 12)', () => {
     await saveVisual(workId, { background: 'oled' });
     await waitFor(() => expect(readerRoot()).toHaveAttribute('data-background', 'oled'));
     expect(currentPage()).toBe(1);
+  });
+});
+
+describe('VisualReader double page (spec 18)', () => {
+  function pagesOnScreen(): string[] {
+    return Array.from(document.querySelectorAll('[data-shown="true"] img'), (image) =>
+      image.getAttribute('alt')!,
+    );
+  }
+
+  const spread = (total: number, ...pages: number[]): string[] =>
+    pages.map((page) => READER_LABELS.pageAlt(page, total));
+
+  async function openDouble(pages: number): Promise<{ file: WorkFile; workId: string }> {
+    mockReaderViewport(new Set([DESKTOP_QUERY, READER_DESKTOP_QUERY, LANDSCAPE_QUERY]));
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages }]);
+    await saveVisual(workId, { mode: 'double' });
+    // The loading screen stays until the first spread has its sizes.
+    await renderAppNow(readerPath(files[0]!.id));
+    await waitFor(async () => {
+      await decodePages();
+      expect(pagesOnScreen()).toHaveLength(2);
+    });
+    return { file: files[0]!, workId };
+  }
+
+  const bar = (): HTMLElement =>
+    screen.getByRole('slider', { name: READER_CONTROLS_LABELS.pageBar });
+
+  it('the arrows of the focused bar turn the spread, both ways, up to the last page', async () => {
+    const { file } = await openDouble(6);
+    expect(pagesOnScreen()).toEqual(spread(6, 1, 2));
+
+    fireEvent.keyDown(bar(), { key: 'ArrowRight' });
+    await decodePages();
+    expect(pagesOnScreen()).toEqual(spread(6, 3, 4));
+    expect(currentPage()).toBe(3);
+
+    fireEvent.keyDown(bar(), { key: 'ArrowRight' });
+    await decodePages();
+    expect(pagesOnScreen()).toEqual(spread(6, 5, 6));
+    // The last spread counts as the end.
+    expect(currentPage()).toBe(6);
+
+    fireEvent.keyDown(bar(), { key: 'ArrowLeft' });
+    await decodePages();
+    expect(pagesOnScreen()).toEqual(spread(6, 3, 4));
+    expect(currentPage()).toBe(3);
+    expect((await progressRepo.getByWorkFileId(file.id))?.completed ?? false).toBe(false);
+  });
+
+  it('an arrow pressed during a drag of the bar does not turn the release into a turn', async () => {
+    await openDouble(8);
+    const slider = bar();
+    // 100 px a page, left to right.
+    const rect = { x: 0, y: 0, top: 0, left: 0, right: 800, bottom: 40, width: 800, height: 40 };
+    vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue({ ...rect, toJSON: () => rect });
+    const pointer = { pointerId: 1, button: 0, pointerType: 'mouse', clientY: 20, isPrimary: true };
+    fireEvent.pointerDown(slider, { ...pointer, clientX: 310 });
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    await decodePages();
+    expect(pagesOnScreen()).toEqual(spread(8, 3, 4));
+
+    // Page 4 is one past the saved page: released there, the drag goes to it, on the same spread.
+    fireEvent.pointerUp(slider, { ...pointer, clientX: 310 });
+    await decodePages();
+    expect(pagesOnScreen()).toEqual(spread(8, 3, 4));
+  });
+
+  it('changing the mode, there and back, never moves the saved page', async () => {
+    const { workId, file } = await openDouble(6);
+    press('ArrowRight');
+    await decodePages();
+    expect(currentPage()).toBe(3);
+
+    // No page is turned: only the mode is written.
+    for (const mode of ['longStrip', 'single', 'double'] as const) {
+      await saveVisual(workId, { mode });
+      await flushEffects();
+      await decodePages();
+      expect(currentPage()).toBe(3);
+    }
+    expect((await progressRepo.getByWorkFileId(file.id))?.completed ?? false).toBe(false);
+  });
+
+  it('"next" on the last spread opens the end card, and the previous key closes it first', async () => {
+    await openDouble(4);
+    press('ArrowRight');
+    await decodePages();
+    expect(currentPage()).toBe(4);
+    expect(screen.queryByText(READER_LABELS.finishedWork)).toBeNull();
+
+    press('ArrowRight');
+    expect(screen.getByText(READER_LABELS.finishedWork)).toBeInTheDocument();
+    press('ArrowLeft');
+    expect(screen.queryByText(READER_LABELS.finishedWork)).toBeNull();
+    expect(currentPage()).toBe(4);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Feature 18: the whole reader with automatic reading, zoom, filters and crop.
+// ---------------------------------------------------------------------------------------------
+
+let frameTime = 0;
+
+/** Runs the frames of `ms` of time, 100 ms apart. */
+function runFrames(ms: number): void {
+  for (let passed = 0; passed < ms; passed += 100) {
+    frameTime += 100;
+    const pending = Array.from(rafCallbacks.values());
+    rafCallbacks.clear();
+    act(() => {
+      for (const callback of pending) callback(frameTime);
+    });
+  }
+}
+
+const startButton = (): HTMLElement =>
+  screen.getByRole('button', { name: READER_CONTROLS_LABELS.autoReadStart, hidden: true });
+
+const isAutoReading = (): boolean =>
+  screen.queryByRole('button', { name: READER_CONTROLS_LABELS.autoReadStop, hidden: true }) !==
+  null;
+
+/** Starts by the key and gives the loop its first frame, which counts no time. */
+function play(): void {
+  press('p');
+  runFrames(100);
+}
+
+async function openWith(
+  patch: Partial<VisualSettings>,
+  pages = 5,
+): Promise<{ file: WorkFile; workId: string; router: Router }> {
+  const { workId, files } = await seedWork([
+    { label: 'Cap. 1', pages },
+    { label: 'Cap. 2', pages: 2 },
+  ]);
+  await saveVisual(workId, { autoTurnSeconds: 3, ...patch });
+  const router = await openReader(files[0]!, pages);
+  await flushEffects();
+  await decodePages();
+  return { file: files[0]!, workId, router };
+}
+
+async function savedProgress(file: WorkFile) {
+  const row = await progressRepo.getByWorkFileId(file.id);
+  return {
+    page: row?.locator?.type === 'cbz' ? row.locator.pageIndex : null,
+    completed: row?.completed ?? false,
+  };
+}
+
+describe('VisualReader automatic reading, paged (spec 18)', () => {
+  it('turns every `Avançar a cada`, stops on the last page without the end card and marks it read', async () => {
+    const { file } = await openWith({}, 3);
+    expect(startButton()).toHaveAttribute('aria-pressed', 'false');
+    play();
+    expect(isAutoReading()).toBe(true);
+    expect(
+      screen.getByRole('button', { name: READER_CONTROLS_LABELS.autoReadStop }),
+    ).toHaveAccessibleDescription(READER_CONTROLS_LABELS.autoReadCountdown(3));
+
+    runFrames(3100);
+    expect(currentPage()).toBe(2);
+    await decodePages();
+    runFrames(3100);
+    expect(currentPage()).toBe(3);
+
+    expect(isAutoReading()).toBe(false);
+    expect(startButton()).toBeDisabled();
+    expect(screen.queryByRole('heading', { name: READER_LABELS.nextUp('Cap. 2') })).toBeNull();
+    press('p');
+    expect(isAutoReading()).toBe(false);
+
+    cleanup();
+    await waitFor(async () => expect((await savedProgress(file)).completed).toBe(true));
+  });
+
+  it('counts no time before the page is on screen', async () => {
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+    await saveVisual((await workFileRepo.get(files[0]!.id))!.workId, { autoTurnSeconds: 3 });
+    await openReader(files[0]!, 3);
+    play();
+    runFrames(20_000);
+    expect(currentPage()).toBe(1);
+    expect(isAutoReading()).toBe(true);
+
+    await decodePages();
+    runFrames(3100);
+    expect(currentPage()).toBe(2);
+  });
+
+  it('waits while a panel is open and goes on when it closes', async () => {
+    await openWith({});
+    play();
+    press('s');
+    runFrames(20_000);
+    expect(currentPage()).toBe(1);
+    press('s');
+    expect(isAutoReading()).toBe(true);
+    runFrames(3100);
+    expect(currentPage()).toBe(2);
+  });
+
+  it.each<[string, () => void]>([
+    ['the next key', () => void press('ArrowRight')],
+    ['the End key', () => void press('End')],
+    ['a tap that turns', () => tapAt(0.9)],
+    [
+      'the bar',
+      () => {
+        const bar = screen.getByRole('slider', { name: READER_CONTROLS_LABELS.pageBar });
+        fireEvent.keyDown(bar, { key: 'ArrowRight' });
+      },
+    ],
+    ['the button', () => fireEvent.click(screen.getByRole('button', { pressed: true }))],
+    ['P', () => void press('p')],
+    ['Esc', () => void press('Escape')],
+  ])('stops with %s', async (_name, act_) => {
+    await openWith({});
+    play();
+    act_();
+    expect(isAutoReading()).toBe(false);
+  });
+
+  it('goes on when the controls are hidden or shown and when zooming', async () => {
+    await openWith({});
+    play();
+    press('x');
+    tapAt(0.5);
+    press('+');
+    press('-');
+    press('Shift');
+    expect(isAutoReading()).toBe(true);
+    runFrames(3100);
+    expect(currentPage()).toBe(2);
+  });
+
+  it('stops when the mode changes', async () => {
+    await openWith({});
+    play();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: READER_CONTROLS_LABELS.readingModeCurrent(READER_CONTROLS_LABELS.modeSingle),
+      }),
+    );
+    await waitFor(() => expect(document.querySelector('[data-index="0"]')).not.toBeNull());
+    expect(isAutoReading()).toBe(false);
+  });
+
+  it('turns spreads in double page and stops on the last one, also when the file opens on it', async () => {
+    mockReaderViewport(new Set([DESKTOP_QUERY, READER_DESKTOP_QUERY, LANDSCAPE_QUERY]));
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 4 }]);
+    await saveVisual(workId, { mode: 'double', autoTurnSeconds: 3 });
+    await renderAppNow(readerPath(files[0]!.id));
+    const shown = () => document.querySelectorAll('[data-shown="true"] img').length;
+    await waitFor(async () => {
+      await decodePages();
+      expect(shown()).toBe(2);
+    });
+
+    play();
+    runFrames(3100);
+    await decodePages();
+    expect(currentPage()).toBe(4);
+    runFrames(100);
+    expect(isAutoReading()).toBe(false);
+    expect(startButton()).toBeDisabled();
+    expect(screen.queryByText(READER_LABELS.finishedWork)).toBeNull();
+
+    // Back on an earlier spread, already loaded, there is something to read again.
+    press('ArrowLeft');
+    await decodePages();
+    await waitFor(() => expect(startButton()).toBeEnabled());
+
+    // A file that opens on the last spread has nothing to do.
+    cleanup();
+    await renderAppNow(readerPath(files[0]!.id));
+    await waitFor(async () => {
+      await decodePages();
+      expect(shown()).toBe(2);
+    });
+    press('End');
+    await decodePages();
+    await waitFor(() => expect(startButton()).toBeDisabled());
+  });
+
+  it('disables ▶ when the file opens on the last spread, whose saved page is not the last', async () => {
+    mockReaderViewport(new Set([DESKTOP_QUERY, READER_DESKTOP_QUERY, LANDSCAPE_QUERY]));
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 4 }]);
+    await saveVisual(workId, { mode: 'double' });
+    await progressRepo.recordReadingSession({
+      workFileId: files[0]!.id,
+      locator: { type: 'cbz', pageIndex: 2, total: 4 },
+      fraction: 0.75,
+      reachedEnd: false,
+    });
+    await renderAppNow(readerPath(files[0]!.id));
+    await waitFor(async () => {
+      await decodePages();
+      expect(document.querySelectorAll('[data-shown="true"] img')).toHaveLength(2);
+    });
+    expect(currentPage()).toBe(3);
+    await waitFor(() => expect(startButton()).toBeDisabled());
+  });
+});
+
+describe('VisualReader automatic reading, long strip (spec 18)', () => {
+  const TALL = 20_000;
+
+  async function openStrip(patch: Partial<VisualSettings>, height = TALL) {
+    setWindowMetrics({ scrollHeight: height });
+    const opened = await openWith({ mode: 'longStrip', ...patch }, 3);
+    await waitFor(async () => {
+      await decodePages();
+      expect(document.querySelector('[data-index="0"][data-loaded="true"]')).not.toBeNull();
+    });
+    return opened;
+  }
+
+  const stripStage = (): Element => {
+    // stage > column > list > page
+    const page = document.querySelector('[data-index]');
+    const stage = page?.parentElement?.parentElement?.parentElement;
+    if (!stage) throw new Error('No long strip stage');
+    return stage;
+  };
+
+  const tapStrip = (): void => {
+    const pointer = { pointerId: 1, button: 0, clientX: 20, clientY: 300 };
+    fireEvent.pointerDown(stripStage(), pointer);
+    fireEvent.pointerUp(stripStage(), pointer);
+  };
+
+  it('scrolls at `Velocidade`, with no countdown', async () => {
+    await openStrip({ autoScrollSpeed: 100 });
+    play();
+    runFrames(2000);
+    expect(window.scrollY).toBeGreaterThanOrEqual(195);
+    expect(window.scrollY).toBeLessThanOrEqual(200);
+    expect(
+      screen.getByRole('button', { name: READER_CONTROLS_LABELS.autoReadStop }),
+    ).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('steps by `Passo de rolagem` every `Avançar a cada`', async () => {
+    await openStrip({ autoScrollMode: 'step', scrollStep: 50, scrollStyle: 'instant' });
+    play();
+    runFrames(2900);
+    expect(window.scrollY).toBe(0);
+    runFrames(200);
+    expect(window.scrollY).toBe(400);
+    runFrames(3000);
+    expect(window.scrollY).toBe(800);
+  });
+
+  it.each([
+    ['continuous', { autoScrollSpeed: 500 }],
+    ['step', { autoScrollMode: 'step' as const, scrollStyle: 'instant' as const }],
+  ])('%s: reaching the end reads the last page, stops and disables ▶', async (_name, patch) => {
+    const { file } = await openStrip(patch, 2000);
+    play();
+    runFrames(10_000);
+    expect(window.scrollY).toBe(1200);
+    expect(isAutoReading()).toBe(false);
+    expect(currentPage()).toBe(3);
+    expect(startButton()).toBeDisabled();
+
+    cleanup();
+    await waitFor(async () => expect((await savedProgress(file)).completed).toBe(true));
+  });
+
+  it.each(['x', 'f', '+', '-', 'ArrowDown', 'End', 'a', 'p'])(
+    'contínua: the key %s stops it and does what it does',
+    async (key) => {
+      await openStrip({});
+      play();
+      scrollToSpy.mockClear();
+      press(key);
+      expect(isAutoReading()).toBe(false);
+      expect(hudIsVisible()).toBe(key !== 'x');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    },
+  );
+
+  const tool = (name: string | RegExp): HTMLElement => screen.getByRole('button', { name });
+
+  const tapTool = (name: string | RegExp): void => {
+    const button = tool(name);
+    fireEvent.pointerDown(button.querySelector('svg') ?? button);
+    fireEvent.click(button);
+  };
+
+  const pressTool = (name: string, key: string): void => {
+    const button = tool(name);
+    fireEvent.keyDown(button, { key });
+    fireEvent.click(button);
+  };
+
+  it.each<[string, () => void]>([
+    ['the key C', () => void press('c')],
+    ['the key S', () => void press('s')],
+    ['the key ?', () => void press('?', { shiftKey: true })],
+    ['a tap on Capítulos', () => tapTool(READER_CONTROLS_LABELS.chapters)],
+    ['a tap on the chapter of the top bar', () => tapTool(/^Abrir a lista/)],
+    ['a tap on Configurações', () => tapTool(READER_CONTROLS_LABELS.settings)],
+    ['a tap on Atalhos', () => tapTool(READER_CONTROLS_LABELS.shortcuts)],
+    ['Enter on Configurações', () => pressTool(READER_CONTROLS_LABELS.settings, 'Enter')],
+    ['Space on Atalhos', () => pressTool(READER_CONTROLS_LABELS.shortcuts, ' ')],
+  ])('contínua: %s only pauses it, and it goes on when the panel closes', async (_name, open) => {
+    await openStrip({ autoScrollSpeed: 100 });
+    play();
+    runFrames(1000);
+    open();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(isAutoReading()).toBe(true);
+    const held = window.scrollY;
+    runFrames(20_000);
+    expect(window.scrollY).toBe(held);
+
+    press('Escape');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(isAutoReading()).toBe(true);
+    // No jump, and the time spent paused is not counted.
+    const resumed = window.scrollY;
+    runFrames(1000);
+    expect(window.scrollY - resumed).toBeGreaterThanOrEqual(95);
+    expect(window.scrollY - resumed).toBeLessThanOrEqual(100);
+  });
+
+  it('contínua: C on a one-file work opens nothing, so it stops', async () => {
+    setWindowMetrics({ scrollHeight: TALL });
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+    await saveVisual(workId, { mode: 'longStrip' });
+    await openReader(files[0]!, 3);
+    await flushEffects();
+    await decodePages();
+    play();
+    press('c');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(isAutoReading()).toBe(false);
+  });
+
+  /** Like `decodePages`, but the last of the three pages stays on its way. */
+  async function decodeAllButLast(): Promise<void> {
+    const last = READER_LABELS.pageAlt(3, 3);
+    for (;;) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      const pending = Array.from(document.querySelectorAll('img:not([data-decoded])')).filter(
+        (image) => image.getAttribute('alt') !== last,
+      );
+      if (pending.length === 0) return;
+      for (const image of pending) loadImage(image, [600, 900]);
+    }
+  }
+
+  /** At the end of the strip, with the last page still loading. */
+  async function openAtEndBeforeLastPage(): Promise<HTMLElement> {
+    setWindowMetrics({ scrollHeight: TALL });
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+    await saveVisual(workId, { mode: 'longStrip' });
+    await renderApp(readerPath(files[0]!.id));
+    await waitFor(async () => {
+      await decodeAllButLast();
+      expect(document.querySelector('[data-index="0"][data-loaded="true"]')).not.toBeNull();
+    });
+    press('End');
+    await flushEffects();
+    setWindowMetrics({ scrollHeight: window.scrollY + window.innerHeight });
+    act(() => void fireEvent.scroll(window));
+    const last = await screen.findByAltText(READER_LABELS.pageAlt(3, 3));
+    expect(currentPage()).toBe(3);
+    expect(startButton()).toBeEnabled();
+    return last;
+  }
+
+  it('disables ▶ at the end when the last page fails', async () => {
+    const last = await openAtEndBeforeLastPage();
+    fireEvent.error(last);
+    await waitFor(() => expect(startButton()).toBeDisabled());
+  });
+
+  it('disables ▶ at the end when the last page loads with the estimated height', async () => {
+    const last = await openAtEndBeforeLastPage();
+    // 5 by 7 is the estimate: no height changes, so nothing scrolls or resizes.
+    loadImage(last, [500, 700]);
+    const page = document.querySelector('[data-index="2"]');
+    await waitFor(() => expect(page).toHaveAttribute('data-loaded', 'true'));
+    // At once: a later render, such as the one of the progress write, would hide a missed change.
+    expect(startButton()).toBeDisabled();
+  });
+
+  it('gives the settings the width of the reading area, without the drawer', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true });
+    await openStrip({});
+    press('s');
+    // Automatic is 900 px of the 1020 px beside the 420 px drawer.
+    expect(screen.getByRole('slider', { name: 'Largura da coluna' })).toHaveValue('88');
+  });
+
+  it('contínua: Esc only stops it, and a modifier alone does nothing', async () => {
+    const { router, file } = await openStrip({});
+    play();
+    press('Shift');
+    press('Control');
+    expect(isAutoReading()).toBe(true);
+    press('Escape');
+    expect(isAutoReading()).toBe(false);
+    expect(router.state.location.pathname).toBe(readerPath(file.id));
+  });
+
+  it('contínua: the tap that stops does nothing else, the next one hides the controls', async () => {
+    await openStrip({});
+    play();
+    tapStrip();
+    expect(isAutoReading()).toBe(false);
+    expect(hudIsVisible()).toBe(true);
+    tapStrip();
+    expect(hudIsVisible()).toBe(false);
+  });
+
+  it('stops when the person scrolls by hand, by step too', async () => {
+    await openStrip({ autoScrollMode: 'step' });
+    play();
+    act(() => void window.dispatchEvent(new WheelEvent('wheel', { deltaY: 120 })));
+    expect(isAutoReading()).toBe(false);
+  });
+
+  it('by step, a key that is not a scroll leaves it running', async () => {
+    await openStrip({ autoScrollMode: 'step' });
+    play();
+    press('x');
+    expect(isAutoReading()).toBe(true);
+    press('ArrowDown');
+    expect(isAutoReading()).toBe(false);
+  });
+});
+
+describe('VisualReader Space on a focused button, paged (spec 18)', () => {
+  const settingsButton = (): HTMLElement =>
+    screen.getByRole('button', { name: READER_CONTROLS_LABELS.settings });
+
+  /** Space on ▶ and on a tool: the key is left to the button. */
+  function pressSpaceOnButtons(): void {
+    for (const button of [startButton(), settingsButton()]) {
+      expect(fireEvent.keyDown(button, { key: ' ' })).toBe(true);
+    }
+  }
+
+  it('single page: neither the page nor the saved progress moves, also on the last page', async () => {
+    const { file } = await openWith({}, 3);
+    press('ArrowRight');
+    await decodePages();
+    pressSpaceOnButtons();
+    expect(currentPage()).toBe(2);
+    cleanup();
+    await waitFor(async () =>
+      expect(await savedProgress(file)).toEqual({ page: 1, completed: false }),
+    );
+
+    await openReader(file, 3);
+    await decodePages();
+    press('End');
+    await decodePages();
+    pressSpaceOnButtons();
+    expect(currentPage()).toBe(3);
+    expect(screen.queryByRole('heading', { name: READER_LABELS.nextUp('Cap. 2') })).toBeNull();
+  });
+
+  it('double page: the unread last spread stays unread', async () => {
+    mockReaderViewport(new Set([DESKTOP_QUERY, READER_DESKTOP_QUERY, LANDSCAPE_QUERY]));
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 4 }]);
+    await saveVisual(workId, { mode: 'double' });
+    await progressRepo.recordReadingSession({
+      workFileId: files[0]!.id,
+      locator: { type: 'cbz', pageIndex: 2, total: 4 },
+      fraction: 0.75,
+      reachedEnd: false,
+    });
+    await renderAppNow(readerPath(files[0]!.id));
+    await waitFor(async () => {
+      await decodePages();
+      expect(document.querySelectorAll('[data-shown="true"] img')).toHaveLength(2);
+    });
+
+    pressSpaceOnButtons();
+    await decodePages();
+    expect(currentPage()).toBe(3);
+    expect(screen.queryByText(READER_LABELS.finishedWork)).toBeNull();
+    cleanup();
+    await flushEffects();
+    expect(await savedProgress(files[0]!)).toEqual({ page: 2, completed: false });
+  });
+});
+
+describe('VisualReader zoom, filters and crop (spec 18)', () => {
+  const firstPage = (): HTMLImageElement =>
+    screen.getByAltText<HTMLImageElement>(READER_LABELS.pageAlt(1, 5));
+
+  it('Esc closes the panel, stops the reading, returns to 1.0× and then leaves; reopening is 1.0×', async () => {
+    const { router, file, workId } = await openWith({});
+    press('+', { shiftKey: true });
+    play();
+    press('s');
+
+    press('Escape');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(isAutoReading()).toBe(true);
+    press('Escape');
+    expect(isAutoReading()).toBe(false);
+    press('Escape');
+    expect(router.state.location.pathname).toBe(readerPath(file.id));
+    press('Escape');
+    await waitFor(() => expect(router.state.location.pathname).toBe(workPath(workId)));
+
+    await act(async () => {
+      await router.navigate(readerPath(file.id));
+    });
+    await screen.findByRole('slider', { hidden: true });
+    press('=');
+    press('−');
+    press('Escape');
+    await waitFor(() => expect(router.state.location.pathname).toBe(workPath(workId)));
+  });
+
+  it('puts the filters on the page image, gray first', async () => {
+    const { workId, file } = await openWith({});
+    expect(firstPage().style.filter).toBe('');
+    await saveVisual(workId, { grayscale: true, warmFilter: true, brightness: 70 });
+    await waitFor(() =>
+      expect(firstPage().style.filter).toBe('grayscale(1) sepia(0.35) brightness(70%)'),
+    );
+    expect(currentPage()).toBe(1);
+    expect((await savedProgress(file)).completed).toBe(false);
+  });
+
+  it('shows the draft of a slider on screen without the reader writing it', async () => {
+    const { workId } = await openWith({});
+    press('s');
+    const update = vi.spyOn(readerSettingsRepo, 'updateFields');
+    const save = vi.spyOn(readerSettingsRepo, 'save');
+    const slider = screen.getByRole('slider', { name: READER_OPTIONS_LABELS.brightness });
+    fireEvent.change(slider, { target: { value: '60' } });
+    runFrames(100);
+    expect(firstPage().style.filter).toBe('brightness(60%)');
+    // Whatever writes is the panel: one write of this field.
+    await waitFor(async () => {
+      expect((await readerSettingsRepo.getByWork(workId))?.visual.brightness).toBe(60);
+    });
+    expect(update.mock.calls.length + save.mock.calls.length).toBe(1);
+  });
+
+  it('crops the pages of the open reader and leaves no worker behind', async () => {
+    const workers: Array<{ terminated: boolean }> = [];
+    class FakeCropWorker {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      terminated = false;
+      constructor() {
+        workers.push(this);
+      }
+      postMessage(): void {
+        const crop = { left: 0.1, top: 0, right: 0.1, bottom: 0 };
+        queueMicrotask(() => this.onmessage?.({ data: { ok: true, crop } } as MessageEvent));
+      }
+      terminate(): void {
+        this.terminated = true;
+      }
+    }
+    vi.stubGlobal('Worker', FakeCropWorker);
+    vi.stubGlobal('OffscreenCanvas', class {});
+    vi.stubGlobal('createImageBitmap', () => undefined);
+
+    const { workId, file } = await openWith({});
+    expect(workers).toHaveLength(0);
+    expect(firstPage().style.width).toBe('100%');
+    const url = firstPage().getAttribute('src');
+
+    await saveVisual(workId, { cropBorders: true });
+    await waitFor(() => expect(firstPage().style.width).toBe('125%'));
+    expect(firstPage().getAttribute('src')).toBe(url);
+
+    await saveVisual(workId, { cropBorders: false });
+    await waitFor(() => expect(firstPage().style.width).toBe('100%'));
+    expect(workers.every((worker) => worker.terminated)).toBe(true);
+
+    // On again: the answers it had are used.
+    await saveVisual(workId, { cropBorders: true });
+    await waitFor(() => expect(firstPage().style.width).toBe('125%'));
+    cleanup();
+    expect(workers.every((worker) => worker.terminated)).toBe(true);
+    expect((await savedProgress(file)).completed).toBe(false);
   });
 });

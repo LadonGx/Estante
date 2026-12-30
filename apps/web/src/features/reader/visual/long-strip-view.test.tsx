@@ -3,8 +3,32 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOADING_LABELS, READER_ERROR_LABELS, READER_LABELS } from '../../../constants/labels';
 import { estimateDefaultPageHeight } from './long-strip-metrics';
-import { LongStripView } from './long-strip-view';
-import type { LongStripHandle, PageSource } from './types';
+import { LongStripView as ActualLongStripView } from './long-strip-view';
+import type { LongStripHandle, LongStripViewProps, PageSource } from './types';
+
+/** The options at their defaults, for the tests that do not care about them. */
+const DEFAULT_OPTIONS = {
+  stretch: false,
+  stripWidth: null,
+  gap: 0,
+  cropBorders: false,
+  zoom: 1,
+  onZoomChange: () => undefined,
+  scrollStep: 80,
+  scrollStyle: 'instant',
+} satisfies Partial<LongStripViewProps>;
+
+function LongStripView(
+  props: Omit<LongStripViewProps, keyof typeof DEFAULT_OPTIONS> & Partial<LongStripViewProps>,
+) {
+  return <ActualLongStripView {...DEFAULT_OPTIONS} {...props} />;
+}
+
+/** jsdom decodes nothing: the size the image would have. */
+function setNaturalSize(image: HTMLElement, width: number, height: number): void {
+  Object.defineProperty(image, 'naturalWidth', { value: width, configurable: true });
+  Object.defineProperty(image, 'naturalHeight', { value: height, configurable: true });
+}
 
 function makeFakeSource(
   total: number,
@@ -257,7 +281,7 @@ describe('LongStripView', () => {
     expect(onPageChange).toHaveBeenCalledTimes(1);
   });
 
-  it('reports the last page when scrolled within 2 px of the bottom of the document', () => {
+  it('reports the last page when scrolled within 2 px of the bottom of the document', async () => {
     const { source } = makeFakeSource(5);
     const onPageChange = vi.fn();
     const estimatedHeight = estimateDefaultPageHeight(900);
@@ -283,8 +307,12 @@ describe('LongStripView', () => {
       window.dispatchEvent(new Event('scroll'));
       flushRaf();
     });
+    // The last page is only reported once it arrived.
+    const image = await screen.findByAltText(READER_LABELS.pageAlt(5, 5));
+    setNaturalSize(image, 900, estimatedHeight);
+    fireEvent.load(image);
 
-    expect(onPageChange).toHaveBeenCalledWith(4);
+    await waitFor(() => expect(onPageChange).toHaveBeenCalledWith(4));
   });
 
   it('toggles HUD on tap anywhere (including sides), ignores drags, scrolls, and clicks on end card controls', async () => {
@@ -532,18 +560,8 @@ describe('LongStripView', () => {
     );
 
     const img0 = await screen.findByAltText(READER_LABELS.pageAlt(1, 200));
-    const page0 = container.querySelector('[data-index="0"]') as HTMLElement;
-    vi.spyOn(page0, 'getBoundingClientRect').mockReturnValue({
-      x: 0,
-      y: 0,
-      top: 0,
-      left: 0,
-      right: 900,
-      bottom: 1600,
-      width: 900,
-      height: 1600,
-      toJSON: () => ({}),
-    });
+    // 900 × 1600 in the 900 px column, 1200 × 2133 in the 1200 px one.
+    setNaturalSize(img0, 1800, 3200);
 
     fireEvent.load(img0);
 
@@ -904,20 +922,10 @@ describe('LongStripView', () => {
     );
 
     const img2 = await screen.findByAltText(READER_LABELS.pageAlt(3, 12));
-    const page2 = container.querySelector('[data-index="2"]') as HTMLElement;
-    vi.spyOn(page2, 'getBoundingClientRect').mockReturnValue({
-      x: 0,
-      y: 0,
-      top: 0,
-      left: 0,
-      right: 900,
-      bottom: 240,
-      width: 900,
-      height: 240,
-      toJSON: () => ({}),
-    });
+    setNaturalSize(img2, 900, 240);
 
     fireEvent.load(img2);
+    expect((container.querySelector('[data-index="2"]') as HTMLElement).style.height).toBe('240px');
     // Simulate document shrinking and browser firing scroll events as heights settle.
     setWindowMetrics({ scrollHeight: 12 * 240 });
     act(() => {
@@ -1064,19 +1072,9 @@ describe('LongStripView', () => {
     // Late image loads and shrinks the document to reach the end: pinned page re-aligns and
     // nothing is reported (file is never marked as read).
     const img6 = await screen.findByAltText(READER_LABELS.pageAlt(7, 8));
-    const page6 = container.querySelector('[data-index="6"]') as HTMLElement;
-    vi.spyOn(page6, 'getBoundingClientRect').mockReturnValue({
-      x: 0,
-      y: 0,
-      top: 0,
-      left: 0,
-      right: 390,
-      bottom: 78,
-      width: 390,
-      height: 78,
-      toJSON: () => ({}),
-    });
+    setNaturalSize(img6, 390, 78);
     fireEvent.load(img6);
+    expect((container.querySelector('[data-index="6"]') as HTMLElement).style.height).toBe('78px');
     const shrunkHeight = 6 * estimated + 78 * 2 + 200;
     setWindowMetrics({
       scrollY: shrunkHeight - 844,

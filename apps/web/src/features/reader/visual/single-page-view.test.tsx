@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SinglePageView, type SinglePageViewProps } from './single-page-view';
 import type { PageSource, ReaderAction } from './types';
-import styles from './single-page-view.module.css';
+import styles from './paged-stage.module.css';
 
 type Action = Exclude<ReaderAction, null>;
 
@@ -103,6 +103,11 @@ function renderView(overrides: Partial<SinglePageViewProps> = {}) {
     pageIndex: 0,
     fit: 'screen',
     direction: 'ltr',
+    stretch: false,
+    cropBorders: false,
+    zoom: 1,
+    onZoomChange: vi.fn(),
+    swipeToTurn: true,
     onAction,
     ...overrides,
   };
@@ -162,6 +167,13 @@ function drag(
   });
 }
 
+/** jsdom decodes nothing: the natural size is given by hand. The window is 1024 × 768. */
+function loadImage(image: HTMLElement, width: number, height: number): void {
+  Object.defineProperty(image, 'naturalWidth', { configurable: true, value: width });
+  Object.defineProperty(image, 'naturalHeight', { configurable: true, value: height });
+  fireEvent.load(image);
+}
+
 describe('SinglePageView fit', () => {
   it('fits the whole page to the screen in screen fit', async () => {
     const { stage } = renderView({ fit: 'screen' });
@@ -171,9 +183,8 @@ describe('SinglePageView fit', () => {
     expect(stage.className).not.toContain(styles.width);
 
     const image = await screen.findByRole('img', { name: 'Página 1 de 10' });
-    expect(image.className).toContain(styles.image);
-    expect(image.className).toContain(styles.screenImage);
-    expect(image.className).not.toContain(styles.widthImage);
+    loadImage(image, 2000, 3000);
+    expect(image.parentElement).toHaveStyle({ width: '512px', height: '768px' });
   });
 
   it('fits the page to the viewport width in width fit', async () => {
@@ -184,9 +195,8 @@ describe('SinglePageView fit', () => {
     expect(stage.className).not.toContain(styles.screen);
 
     const image = await screen.findByRole('img', { name: 'Página 1 de 10' });
-    expect(image.className).toContain(styles.image);
-    expect(image.className).toContain(styles.widthImage);
-    expect(image.className).not.toContain(styles.screenImage);
+    loadImage(image, 2000, 3000);
+    expect(image.parentElement).toHaveStyle({ width: '1024px', height: '1536px' });
   });
 });
 
@@ -215,7 +225,7 @@ describe('SinglePageView object URL window', () => {
 
     const image = await screen.findByRole('img', { name: 'Página 6 de 10' });
     expect(image).toHaveAttribute('src', 'blob:page-6');
-    expect(image).not.toHaveAttribute('hidden');
+    expect(image.parentElement).not.toHaveAttribute('hidden');
 
     await waitFor(() => {
       expect(document.querySelectorAll('img')).toHaveLength(4);
@@ -230,7 +240,7 @@ describe('SinglePageView object URL window', () => {
     ]);
     for (const img of images) {
       if (img === image) continue;
-      expect(img).toHaveAttribute('hidden');
+      expect(img.parentElement).toHaveAttribute('hidden');
       expect(img).toHaveAttribute('aria-hidden', 'true');
       expect(img).toHaveAttribute('alt', '');
     }

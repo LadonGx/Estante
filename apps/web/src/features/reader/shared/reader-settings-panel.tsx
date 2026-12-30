@@ -4,10 +4,12 @@ import { READER_CONTROLS_LABELS } from '../../../constants/labels';
 import type { ReaderSettingsValues } from '../../../data/repos';
 import { Sheet } from '../../../ui';
 import {
-  ReaderSettingsForm,
+  ReaderSettingsFields,
+  type ReaderSettingsFormProps,
   type ReaderSettingsSection,
 } from '../settings-panel/reader-settings-form';
 import hostStyles from '../settings-panel/settings-host.module.css';
+import { useSliderWriter } from '../settings-panel/use-slider-writer';
 import { ReaderDrawer } from './reader-drawer';
 
 export interface ReaderSettingsPanelProps {
@@ -16,6 +18,9 @@ export interface ReaderSettingsPanelProps {
   workId: string;
   sections: ReaderSettingsSection[];
   value: ReaderSettingsValues;
+  zoom?: ReaderSettingsFormProps['zoom'];
+  onDraft?: ReaderSettingsFormProps['onDraft'];
+  stageWidth?: ReaderSettingsFormProps['stageWidth'];
   onClose: () => void;
 }
 
@@ -25,8 +30,13 @@ export function ReaderSettingsPanel({
   workId,
   sections,
   value,
+  zoom,
+  onDraft,
+  stageWidth,
   onClose,
 }: ReaderSettingsPanelProps): ReactElement | null {
+  // Lives here, and not in the form: it keeps the draft of a slider after the panel closes.
+  const writer = useSliderWriter(workId, value.visual, onDraft);
   const title = READER_CONTROLS_LABELS.settingsTitle;
   const subtitle = READER_CONTROLS_LABELS.settingsSubtitle;
 
@@ -35,10 +45,13 @@ export function ReaderSettingsPanel({
     return (
       <ReaderDrawer title={title} subtitle={subtitle} onClose={onClose}>
         <div className={hostStyles.drawer}>
-          <ReaderSettingsForm
+          <ReaderSettingsFields
             workId={workId}
             sections={sections}
             value={value}
+            zoom={zoom}
+            stageWidth={stageWidth}
+            writer={writer}
             onDone={onClose}
             hint={false}
           />
@@ -50,10 +63,13 @@ export function ReaderSettingsPanel({
   return (
     <Sheet open={open} onClose={onClose} title={title} subtitle={subtitle} backdrop="light">
       <div className={hostStyles.sheet}>
-        <ReaderSettingsForm
+        <ReaderSettingsFields
           workId={workId}
           sections={sections}
           value={value}
+          zoom={zoom}
+          stageWidth={stageWidth}
+          writer={writer}
           onDone={onClose}
           hint={false}
         />

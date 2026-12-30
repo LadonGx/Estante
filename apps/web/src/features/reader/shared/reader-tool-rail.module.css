@@ -104,6 +104,19 @@
   color: var(--accent-text);
 }
 
+/* The pause and the seconds share the same 44 px: the button never changes its width. */
+.counting {
+  flex-direction: column;
+}
+
+.seconds {
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
 .tooltip {
   position: absolute;
   top: 50%;

@@ -76,18 +76,23 @@ export const readerSettingsRepo = {
    * Reads the stored row and writes only the changed fields, in one transaction, so that two places
    * writing different fields keep both. `change` may be a function of what is stored at that moment
    * (synchronous). Returns what the screen showed before and what it shows after: without a row, or
-   * with a deleted one, `before` is the defaults. A change to nothing writes nothing.
+   * with a deleted one, `before` is the defaults. A change to nothing writes nothing. When the work
+   * no longer exists or was deleted, nothing is written and `after` equals `before`.
    */
   async updateFields(
     workId: string,
     change: ReaderSettingsPatch | ((current: ReaderSettingsValues) => ReaderSettingsPatch),
   ): Promise<{ before: ReaderSettingsValues; after: ReaderSettingsValues }> {
-    return db.transaction('rw', db.readerSettings, async () => {
+    return db.transaction('rw', [db.readerSettings, db.works], async () => {
       const existing = await db.readerSettings.where('workId').equals(workId).first();
       const before: ReaderSettingsValues =
         existing && isActive(existing)
           ? { visual: { ...existing.visual }, text: { ...existing.text } }
           : defaultValues();
+      const work = await db.works.get(workId);
+      if (!work || !isActive(work)) {
+        return { before, after: before };
+      }
       const patch =
         typeof change === 'function'
           ? change({ visual: { ...before.visual }, text: { ...before.text } })

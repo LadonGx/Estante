@@ -41,16 +41,6 @@
   overflow-wrap: anywhere;
 }
 
-.title:focus {
-  outline: none;
-}
-
-.title:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm);
-}
-
 .subtitle {
   margin: 2px 0 0;
   color: var(--muted);

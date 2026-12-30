@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import { CropServiceContext } from './crop-service';
 import { isAbortError } from './use-cbz-document';
 import type { PageImageState, PageSource } from './types';
 
-const IDLE: PageImageState = { url: null, failed: false };
+const IDLE: PageImageState = { url: null, failed: false, crop: null };
 
-interface Settled extends PageImageState {
+interface Settled extends Omit<PageImageState, 'crop'> {
   /** What this result was produced for: anything else is stale. */
   source: PageSource;
   pageIndex: number;
+  /** The bytes behind `url`, for the crop: the page is not extracted again for it. */
+  blob: Blob | null;
 }
 
 /**
@@ -21,14 +24,18 @@ export function usePageImage(
   pageIndex: number,
   enabled: boolean,
   attempt = 0,
+  /** `Cortar bordas`: finds `crop` for this page. Never changes the URL. */
+  cropBorders = false,
 ): PageImageState {
   const [settled, setSettled] = useState<Settled | null>(null);
+  const service = useContext(CropServiceContext);
 
   useEffect(() => {
     if (!source || !enabled) return undefined;
 
     const controller = new AbortController();
     let objectUrl: string | null = null;
+    const failed = { source, pageIndex, url: null, failed: true, blob: null };
 
     source.load(pageIndex, controller.signal).then(
       (blob) => {
@@ -36,14 +43,14 @@ export function usePageImage(
         try {
           objectUrl = URL.createObjectURL(blob);
         } catch {
-          setSettled({ source, pageIndex, url: null, failed: true });
+          setSettled(failed);
           return;
         }
-        setSettled({ source, pageIndex, url: objectUrl, failed: false });
+        setSettled({ source, pageIndex, url: objectUrl, failed: false, blob });
       },
       (error: unknown) => {
         if (controller.signal.aborted || isAbortError(error)) return;
-        setSettled({ source, pageIndex, url: null, failed: true });
+        setSettled(failed);
       },
     );
 
@@ -55,7 +62,25 @@ export function usePageImage(
     };
   }, [source, pageIndex, enabled, attempt]);
 
-  if (!enabled || !source || !settled) return IDLE;
-  if (settled.source !== source || settled.pageIndex !== pageIndex) return IDLE;
-  return { url: settled.url, failed: settled.failed };
+  const current =
+    enabled && source && settled?.source === source && settled.pageIndex === pageIndex
+      ? settled
+      : null;
+  const blob = current?.blob ?? null;
+
+  /** Asks for the crop of the page on screen and renders again when it arrives. */
+  const askForCrop = useCallback(
+    (onAnswer: () => void) => {
+      if (!cropBorders || service === null || blob === null) return () => undefined;
+      return service.request(pageIndex, blob, onAnswer);
+    },
+    [cropBorders, service, blob, pageIndex],
+  );
+  // Read while rendering: a page cropped once comes out cropped from its first frame.
+  const crop = useSyncExternalStore(askForCrop, () =>
+    cropBorders ? (service?.peek(pageIndex) ?? null) : null,
+  );
+
+  if (current === null) return IDLE;
+  return { url: current.url, failed: current.failed, crop };
 }

@@ -36,3 +36,10 @@ export {
 export { displayCoverKey } from './display-cover-key';
 export { effectiveProgressBar } from './effective-progress-bar';
 export { fileCountNoun, fileCountUnit, formatFileCount, type FileCountUnit } from './file-count';
+export {
+  anchorAfterOffsetChange,
+  buildSpreads,
+  spreadIndexOf,
+  startAnchor,
+  type Spread,
+} from './spreads';

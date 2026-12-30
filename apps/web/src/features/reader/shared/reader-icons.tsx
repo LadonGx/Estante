@@ -57,6 +57,32 @@ export function IconSinglePage({ size = 20, ...props }: ReaderIconProps): ReactE
   );
 }
 
+export function IconDoublePage({ size = 20, ...props }: ReaderIconProps): ReactElement {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="3.5" y="5" width="7.5" height="14" rx="1.5" />
+      <rect x="13" y="5" width="7.5" height="14" rx="1.5" />
+    </svg>
+  );
+}
+
+export function IconPlay({ size = 20, ...props }: ReaderIconProps): ReactElement {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M8.5 6.2v11.6a.8.8 0 0 0 1.2.7l9.1-5.8a.8.8 0 0 0 0-1.4L9.7 5.5a.8.8 0 0 0-1.2.7z" />
+    </svg>
+  );
+}
+
+export function IconPause({ size = 20, ...props }: ReaderIconProps): ReactElement {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M9 5.5v13" />
+      <path d="M15 5.5v13" />
+    </svg>
+  );
+}
+
 export function IconLongStrip({ size = 20, ...props }: ReaderIconProps): ReactElement {
   return (
     <svg {...baseProps(size, props)}>

@@ -12,6 +12,7 @@ export interface SegmentedOption<T extends string> {
 export interface SegmentedControlProps<T extends string> {
   /** Accessible group name. */
   label: string;
+  describedBy?: string;
   options: SegmentedOption<T>[];
   value: T;
   onChange: (value: T) => void;
@@ -22,6 +23,7 @@ export interface SegmentedControlProps<T extends string> {
 
 export function SegmentedControl<T extends string>({
   label,
+  describedBy,
   options,
   value,
   onChange,
@@ -74,7 +76,12 @@ export function SegmentedControl<T extends string>({
     .join(' ');
 
   return (
-    <div className={rootClassName} role="radiogroup" aria-label={label}>
+    <div
+      className={rootClassName}
+      role="radiogroup"
+      aria-label={label}
+      aria-describedby={describedBy}
+    >
       {options.map((option, index) => {
         const isSelected = option.value === value;
         const isTabbable = isSelected || (selectedIndex === -1 && index === 0);

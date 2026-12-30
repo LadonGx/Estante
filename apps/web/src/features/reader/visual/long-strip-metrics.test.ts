@@ -2,19 +2,20 @@ import { describe, expect, it } from 'vitest';
 import {
   FALLBACK_VIEWPORT_WIDTH,
   LONG_STRIP_MAX_WIDTH,
+  anchorAt,
   captureViewportAnchor,
   clampPageIndex,
   computeColumnWidth,
   computeOverscanCount,
   estimateDefaultPageHeight,
-  getEstimatedPageHeight,
   isInteractiveTarget,
   isTapGesture,
   measureDocumentTop,
-  recordMeasuredHeight,
+  offsetForAnchor,
+  pageIndexAt,
   resolveCurrentPageIndex,
   scrollYForViewportAnchor,
-  syncHeightMapForWidth,
+  stackPages,
 } from './long-strip-metrics';
 import type { PageSpan } from './long-strip-metrics';
 
@@ -50,40 +51,41 @@ describe('height estimation and measured height map', () => {
     expect(estimateDefaultPageHeight(390)).toBe(546);
   });
 
-  it('returns measured heights when present and falls back to 5:7 otherwise', () => {
-    const heights = new Map<number, number>();
-    expect(getEstimatedPageHeight(heights, 0, 900)).toBe(1260);
+  it('stacks the pages with the gap between them only, and finds one page for any point', () => {
+    const heights = [1000, 500, 800];
+    const stack = stackPages(3, 48, (index) => ({ width: 900, height: heights[index]! }));
+    expect(stack.offsets).toEqual([0, 1048, 1596]);
+    expect(stack.totalHeight).toBe(2396);
+    expect(stackPages(0, 48, () => ({ width: 0, height: 0 })).totalHeight).toBe(0);
+    expect(stackPages(1, 48, () => ({ width: 900, height: 700 })).totalHeight).toBe(700);
 
-    expect(recordMeasuredHeight(heights, 0, 1420.4)).toBe(true);
-    expect(recordMeasuredHeight(heights, 0, 1420)).toBe(false);
-    expect(recordMeasuredHeight(heights, 1, 0)).toBe(false);
-    expect(recordMeasuredHeight(heights, 1, -50)).toBe(false);
-    expect(recordMeasuredHeight(heights, 1, Number.NaN)).toBe(false);
-
-    expect(getEstimatedPageHeight(heights, 0, 900)).toBe(1420);
-    expect(getEstimatedPageHeight(heights, 1, 900)).toBe(1260);
+    expect(pageIndexAt(stack, -50)).toBe(0);
+    expect(pageIndexAt(stack, 999)).toBe(0);
+    // Inside the gap after page 0.
+    expect(pageIndexAt(stack, 1030)).toBe(0);
+    expect(pageIndexAt(stack, 1048)).toBe(1);
+    expect(pageIndexAt(stack, 1596)).toBe(2);
+    expect(pageIndexAt(stack, 99_999)).toBe(2);
   });
 
-  it('scales the measured height map by width ratio without drift across repeated cycles', () => {
-    const heights = new Map<number, number>();
-    recordMeasuredHeight(heights, 0, 1421);
-    recordMeasuredHeight(heights, 149, 1380);
-    recordMeasuredHeight(heights, 150, 1510);
+  it('keeps a point as a page and a fraction, also in a gap or past the last page', () => {
+    const size = (height: number) => () => ({ width: 900, height });
+    const wide = stackPages(3, 48, size(1000));
+    const narrow = stackPages(3, 0, size(600));
 
-    // Same width keeps cached heights unchanged.
-    expect(syncHeightMapForWidth(heights, 900, 900)).toBe(false);
-    expect(heights.size).toBe(3);
-    expect(getEstimatedPageHeight(heights, 150, 900)).toBe(1510);
+    expect(anchorAt(wide, 250)).toEqual({ pageIndex: 0, fraction: 0.25 });
+    expect(offsetForAnchor(narrow, anchorAt(wide, 250))).toBe(150);
 
-    // Repeated narrowing and widening scales measured heights and returns to the exact original.
-    for (let i = 0; i < 10; i += 1) {
-      expect(syncHeightMapForWidth(heights, 900, 600)).toBe(true);
-      expect(getEstimatedPageHeight(heights, 0, 600)).toBe(Math.round((1421 * 600) / 900));
-      expect(syncHeightMapForWidth(heights, 600, 900)).toBe(true);
-    }
-    expect(getEstimatedPageHeight(heights, 0, 900)).toBe(1421);
-    expect(getEstimatedPageHeight(heights, 149, 900)).toBe(1380);
-    expect(getEstimatedPageHeight(heights, 150, 900)).toBe(1510);
+    const inGap = anchorAt(wide, 1030);
+    expect(inGap).toEqual({ pageIndex: 0, fraction: 1, extra: 30 });
+    expect(offsetForAnchor(wide, inGap)).toBe(1030);
+    // The gap is gone: the point is the end of the page.
+    expect(offsetForAnchor(narrow, inGap)).toBe(600);
+
+    // Past the last page (over the end card) the distance from it is kept whole.
+    const past = anchorAt(wide, 3096 + 200);
+    expect(past).toEqual({ pageIndex: 2, fraction: 1, extra: 200 });
+    expect(offsetForAnchor(narrow, past)).toBe(2000);
   });
 
   it('captures and restores the page fraction at the middle of the viewport', () => {
@@ -110,6 +112,11 @@ describe('computeOverscanCount', () => {
     expect(computeOverscanCount(844, 546)).toBe(4);
     // Never drops below 1
     expect(computeOverscanCount(200, 2000)).toBe(1);
+  });
+
+  it('never asks for more than 12 pages on each side', () => {
+    expect(computeOverscanCount(844, 55)).toBe(12);
+    expect(computeOverscanCount(2000, 1)).toBe(12);
   });
 });
 

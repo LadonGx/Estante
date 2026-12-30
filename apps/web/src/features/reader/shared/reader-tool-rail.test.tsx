@@ -139,3 +139,79 @@ describe('ReaderToolRail', () => {
     ]);
   });
 });
+
+describe('ReaderToolRail automatic reading button', () => {
+  const tool = (overrides: Partial<NonNullable<ReaderToolRailProps['autoRead']>> = {}) => ({
+    running: false,
+    disabled: false,
+    seconds: null,
+    onToggle: vi.fn(),
+    ...overrides,
+  });
+  const names = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll('a, button')).map((el) => el.getAttribute('aria-label'));
+  const start = READER_CONTROLS_LABELS.autoReadStart;
+
+  it.each([
+    ['desktop', READER_CONTROLS_LABELS.readingModeCurrent(READER_CONTROLS_LABELS.modeSingle)],
+    ['tablet', READER_CONTROLS_LABELS.readingModeCurrent(READER_CONTROLS_LABELS.modeSingle)],
+    ['phone-landscape', READER_CONTROLS_LABELS.chapters],
+    ['phone', READER_CONTROLS_LABELS.chapters],
+  ] as const)('sits in the %s layout right after "%s"', (layout, before) => {
+    const { container } = renderRail({
+      layout,
+      // A phone lying down or standing has no mode button.
+      mode: layout === 'phone-landscape' || layout === 'phone' ? undefined : modeTool(),
+      autoRead: tool(),
+    });
+    const order = names(container);
+    expect(order.indexOf(start)).toBe(order.indexOf(before) + 1);
+    const after = order[order.indexOf(start) + 1];
+    expect([READER_CONTROLS_LABELS.settings, READER_CONTROLS_LABELS.fullscreen]).toContain(after);
+  });
+
+  function modeTool() {
+    return {
+      current: 'single' as const,
+      label: READER_CONTROLS_LABELS.modeSingle,
+      onCycle: vi.fn(),
+    };
+  }
+
+  it('is ▶ stopped and ⏸ running, with name, pressed state and the (P) tooltip', () => {
+    const stopped = tool();
+    const { rerender, props } = renderRail({ autoRead: stopped });
+    const button = screen.getByRole('button', { name: start });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(button).toHaveTextContent(`${start} (P)`);
+    fireEvent.click(button);
+    expect(stopped.onToggle).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <MemoryRouter>
+        <ReaderToolRail {...props} autoRead={tool({ running: true })} />
+      </MemoryRouter>,
+    );
+    const running = screen.getByRole('button', { name: READER_CONTROLS_LABELS.autoReadStop });
+    expect(running).toHaveAttribute('aria-pressed', 'true');
+    expect(running).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('shows the seconds while counting, described but not announced', () => {
+    renderRail({ autoRead: tool({ running: true, seconds: 7 }) });
+    const button = screen.getByRole('button', { name: READER_CONTROLS_LABELS.autoReadStop });
+    expect(button).toHaveAccessibleDescription(READER_CONTROLS_LABELS.autoReadCountdown(7));
+    expect(button.querySelector('[aria-hidden="true"]:not(svg)')).toHaveTextContent('7');
+    expect(button.closest('[aria-live]')).toBeNull();
+    expect(button.querySelector('[aria-live], [role="status"], [role="timer"]')).toBeNull();
+  });
+
+  it('is disabled when there is nothing left to read', () => {
+    const disabled = tool({ disabled: true });
+    renderRail({ autoRead: disabled });
+    const button = screen.getByRole('button', { name: start });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(disabled.onToggle).not.toHaveBeenCalled();
+  });
+});

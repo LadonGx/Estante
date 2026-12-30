@@ -402,6 +402,7 @@ export const PROGRESS_BAR_LABELS = {
   } satisfies Record<ProgressBarPosition, string>,
   appHint: 'Vale para as obras em que você não escolheu outra posição.',
   workHint: 'Clique em um trecho para ir até a página.',
+  workHintTouch: 'Toque em um trecho para ir até a página.',
 } as const;
 
 /** Texts of the shared reader controls (feature 17). */
@@ -413,7 +414,11 @@ export const READER_CONTROLS_LABELS = {
   /** Accessible name of the button: it says the mode in use. */
   readingModeCurrent: (mode: string): string => `Modo de leitura: ${mode}`,
   modeSingle: 'Página única',
+  modeDouble: 'Página dupla',
   modeLongStrip: 'Rolagem',
+  autoReadStart: 'Começar a leitura automática',
+  autoReadStop: 'Parar a leitura automática',
+  autoReadCountdown: (seconds: number): string => `Próxima em ${seconds} s`,
   fullscreen: 'Tela cheia',
   exitFullscreen: 'Sair da tela cheia',
   settings: 'Configurações',
@@ -439,19 +444,38 @@ export const READER_CONTROLS_LABELS = {
 /** Shortcut cheat sheet of the shared reader controls (feature 17). */
 export const READER_CONTROLS_SHORTCUTS: ReadonlyArray<{
   keys: readonly string[];
-  action: 'pages' | 'controls' | 'chapters' | 'fullscreen' | 'settings' | 'shortcuts' | 'back';
+  action:
+    | 'pages'
+    | 'controls'
+    | 'chapters'
+    | 'fullscreen'
+    | 'settings'
+    | 'shortcuts'
+    | 'back'
+    | 'autoRead'
+    | 'zoom';
   description: string;
 }> = [
   { keys: ['←', '→'], action: 'pages', description: 'Próxima página e página anterior' },
   { keys: ['Espaço'], action: 'pages', description: 'Próxima página' },
   { keys: ['PageUp', 'PageDown'], action: 'pages', description: 'Página anterior e próxima' },
   { keys: ['Home', 'End'], action: 'pages', description: 'Primeira e última página' },
+  {
+    keys: ['P'],
+    action: 'autoRead',
+    description: 'Começar ou parar a leitura automática',
+  },
+  { keys: ['+', '−'], action: 'zoom', description: 'Aumentar e diminuir o zoom' },
   { keys: ['X'], action: 'controls', description: 'Mostrar ou esconder os controles' },
   { keys: ['C'], action: 'chapters', description: 'Capítulos' },
   { keys: ['F'], action: 'fullscreen', description: 'Tela cheia' },
   { keys: ['S'], action: 'settings', description: 'Configurações do leitor' },
   { keys: ['?'], action: 'shortcuts', description: 'Atalhos de teclado' },
-  { keys: ['Esc'], action: 'back', description: 'Fechar o painel ou voltar para a obra' },
+  {
+    keys: ['Esc'],
+    action: 'back',
+    description: 'Fechar o painel, voltar o zoom ou voltar para a obra',
+  },
 ];
 
 /** Labels of the reader options panel (feature 17). */
@@ -459,10 +483,16 @@ export const READER_OPTIONS_LABELS = {
   groups: {
     display: 'Exibição',
     controls: 'Controles',
+    autoReading: 'Leitura automática, começa no ▶ ou na tecla P',
+    autoReadingTouch: 'Leitura automática, começa no ▶',
   },
   readingMode: 'Modo de leitura',
   modeSingle: 'Página única',
+  modeDouble: 'Página dupla',
   modeLongStrip: 'Rolagem',
+  doubleNeedsLandscape: 'Página dupla aparece com a tela deitada.',
+  doubleOffset: 'Deslocar página dupla',
+  doubleOffsetHint: 'Deixa a primeira página sozinha, para juntar os pares certos.',
   direction: 'Direção',
   directionAuto: 'Automática',
   directionLeft: 'Para a esquerda',
@@ -472,6 +502,38 @@ export const READER_OPTIONS_LABELS = {
   imageSize: 'Tamanho da imagem',
   sizeScreen: 'Tela',
   sizeWidth: 'Largura',
+  sizeOriginal: 'Original',
+  zoom: 'Zoom',
+  zoomValue: (zoom: number): string => `${zoom.toFixed(1).replace('.', ',')}×`,
+  stretchSmall: 'Esticar imagens pequenas',
+  stretchSmallHint: 'Preenche a tela mesmo com páginas em baixa resolução.',
+  cropBorders: 'Cortar bordas',
+  cropBordersHint: 'Remove as margens vazias em volta da página.',
+  brightness: 'Brilho',
+  percentValue: (n: number): string => `${n}%`,
+  warmFilter: 'Filtro quente',
+  warmFilterHint: 'Cores mais quentes para ler à noite.',
+  grayscale: 'Escala de cinza',
+  grayscaleHint: 'Mostra as páginas em preto e branco.',
+  autoTurn: 'Virar a página a cada',
+  autoStep: 'Avançar a cada',
+  secondsValue: (n: number): string => `${n} s`,
+  autoScroll: 'Rolagem automática',
+  autoScrollContinuous: 'Contínua',
+  autoScrollStep: 'Por passo',
+  autoScrollSpeed: 'Velocidade',
+  speedValue: (n: number): string => `${n} px/s`,
+  stripWidth: 'Largura da coluna',
+  stripWidthAuto: 'Automática',
+  stripGap: 'Espaço entre páginas',
+  gapValue: (n: number): string => `${n} px`,
+  scrollStep: 'Passo de rolagem',
+  scrollStepValue: (n: number): string => `${n}% da tela`,
+  scrollStyle: 'Estilo de rolagem',
+  scrollStyleSmooth: 'Suave',
+  scrollStyleInstant: 'Instantâneo',
+  swipeToTurn: 'Deslizar para virar',
+  swipeToTurnHint: 'Arraste o dedo para o lado para mudar de página.',
   background: 'Fundo',
   backgroundDefault: 'Padrão',
   backgroundOled: 'OLED',

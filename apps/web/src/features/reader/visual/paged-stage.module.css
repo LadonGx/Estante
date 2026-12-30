@@ -1,0 +1,94 @@
+/* A wide page scrolls inside the stage: the document never gets wider than the window. */
+.stage {
+  position: relative;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y;
+}
+
+.stage::-webkit-scrollbar {
+  display: none;
+}
+
+.screen {
+  height: 100dvh;
+}
+
+.width {
+  min-height: 100dvh;
+}
+
+.wide {
+  touch-action: pan-x pan-y;
+}
+
+@media (pointer: fine) {
+  .wide {
+    cursor: grab;
+  }
+
+  .wide:active {
+    cursor: grabbing;
+  }
+}
+
+/* As wide as its pages, never narrower than the stage: centered while they fit. */
+.sheet {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: max-content;
+  min-width: 100%;
+}
+
+.screen > .sheet {
+  height: 100%;
+}
+
+.width > .sheet {
+  min-height: 100dvh;
+}
+
+.width > .sheet.fromTop {
+  align-items: flex-start;
+}
+
+/* The first page of a spread on the right. */
+.rightToLeft {
+  flex-direction: row-reverse;
+}
+
+.covered {
+  visibility: hidden;
+}
+
+.slot {
+  display: contents;
+}
+
+.failed {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.waiting {
+  position: fixed;
+  top: 0;
+  right: var(--drawer-width, 0px);
+  bottom: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.waitingShape {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

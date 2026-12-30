@@ -1,9 +1,22 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { CSSProperties, ReactElement } from 'react';
 import { useNavigate } from 'react-router';
 import { DEFAULT_READER_SETTINGS, effectiveDirection } from '@estante/shared';
 import { readerPath, workPath } from '../../../app/routes';
-import { useReaderLayout } from '../../../app/use-media-query';
+import {
+  LANDSCAPE_QUERY,
+  REDUCED_MOTION_QUERY,
+  useMediaQuery,
+  useReaderLayout,
+} from '../../../app/use-media-query';
 import { READER_CONTROLS_LABELS } from '../../../constants/labels';
 import { useAppSettings, type ReaderSession, type ReaderSettingsValues } from '../../../data/repos';
 import { isFullscreenEscape, useToast } from '../../../ui';
@@ -27,31 +40,33 @@ import {
   PHONE_TOOL_ROW_HEIGHT,
   useReaderChrome,
 } from '../shared/use-reader-chrome';
+import { CropServiceContext, useCropService } from './crop-service';
 import { EndOfFileCard } from './end-of-file-card';
-import { mapKey } from './input-map';
+import { DoublePageView } from './double-page-view';
+import { mapKey, SPACE_CONTROL_SELECTOR } from './input-map';
+import { BOTTOM_SCROLL_EPSILON_PX, isAtDocumentEnd } from './long-strip-metrics';
 import { LongStripView } from './long-strip-view';
+import { pageFilter } from './page-filter';
+import { nextMode, shownMode } from './reader-options';
 import { SinglePageView } from './single-page-view';
-import { supportedVisual } from './supported-visual';
 import type {
+  DoublePageHandle,
   LongStripHandle,
+  PageViewOptions,
   PageSource,
   ReaderAction,
   ReaderDirection,
-  ReaderFit,
   ReaderMode,
   ReaderPanel,
 } from './types';
+import { useAutoReading, type AutoReadingKind } from './use-auto-reading';
 import { useCbzDocument } from './use-cbz-document';
 import { useReadingProgress } from './use-reading-progress';
 import styles from './visual-reader.module.css';
+import { MIN_ZOOM, stepZoom } from './zoom';
 
-type ReaderBackground = 'default' | 'oled' | 'white';
-
-interface VisualSettings {
-  mode: ReaderMode;
-  background: ReaderBackground;
-  fit: ReaderFit;
-}
+type VisualSettings = ReaderSettingsValues['visual'];
+type ReaderBackground = VisualSettings['background'];
 
 const MAX_DRAWER_WIDTH = 420;
 const DRAWER_VIEWPORT_FRACTION = 0.45;
@@ -65,7 +80,11 @@ const NON_REPEAT_ACTIONS = new Set<ReaderAction>([
   'toggleHud',
   'fullscreen',
   'escape',
+  'autoRead',
 ]);
+
+/** Pressed alone they are not a command: they do not stop `Contínua`. */
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock']);
 
 const PANEL_SCROLL_KEYS = new Set([
   'ArrowUp',
@@ -77,8 +96,70 @@ const PANEL_SCROLL_KEYS = new Set([
   'End',
 ]);
 
-const INTERACTIVE_SPACE_SELECTOR =
-  'button, a[href], summary, input, [role="button"], [role="radio"], [role="checkbox"], [role="switch"]';
+/** The tools that open a panel: Capítulos (rail and top bar), Configurações and Atalhos. */
+const PANEL_TOOL_SELECTOR = '[data-reader-chrome] button[aria-expanded]';
+
+/** Enter or Space on a button: what counts is the click that follows. */
+function presses(event: KeyboardEvent, selector: string): boolean {
+  return (
+    (event.key === 'Enter' || event.key === ' ') &&
+    event.target instanceof Element &&
+    event.target.closest(selector) !== null
+  );
+}
+
+function documentHeight(): number {
+  return Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+}
+
+function isStripAtEnd(): boolean {
+  return isAtDocumentEnd(window.scrollY, window.innerHeight, documentHeight());
+}
+
+/** Nothing below to read: the strip does not scroll, or it is at its end with the last page there. */
+function hasNothingBelow(total: number): boolean {
+  if (documentHeight() <= window.innerHeight + BOTTOM_SCROLL_EPSILON_PX) return true;
+  // A page that failed is as far as the strip goes, too.
+  const waiting = `[data-index="${total - 1}"][data-settled="false"]`;
+  return isStripAtEnd() && document.querySelector(waiting) === null;
+}
+
+/** Tells when the end of the strip may have come or gone. */
+function subscribeToStripEnd(onChange: () => void): () => void {
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onChange);
+  observer?.observe(document.body);
+  // A page may settle without changing any height. Attributes only: scrolling adds and removes
+  // pages all the time.
+  const settling = new MutationObserver(onChange);
+  settling.observe(document.body, { subtree: true, attributeFilter: ['data-settled'] });
+  window.addEventListener('scroll', onChange, { passive: true });
+  window.addEventListener('resize', onChange, { passive: true });
+  return () => {
+    observer?.disconnect();
+    settling.disconnect();
+    window.removeEventListener('scroll', onChange);
+    window.removeEventListener('resize', onChange);
+  };
+}
+
+/**
+ * The double view reports turns only, and a file may open on the last spread: what is on screen is
+ * read from the screen.
+ */
+function isLastSpreadShown(total: number): boolean {
+  const slot = `[data-testid="paged-stage"] [data-page="${total - 1}"][data-shown="true"]`;
+  return document.querySelector(slot) !== null;
+}
+
+function subscribeToShownPages(onChange: () => void): () => void {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributeFilter: ['data-shown', 'data-page'],
+  });
+  return () => observer.disconnect();
+}
 
 function isTextEntryElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -138,7 +219,7 @@ function guardPanelScrollKey(event: KeyboardEvent): boolean {
   }
 
   // Space activates focused interactive controls inside the panel.
-  if (event.key === ' ' && targetEl?.closest(INTERACTIVE_SPACE_SELECTOR) !== null) {
+  if (event.key === ' ' && targetEl?.closest(SPACE_CONTROL_SELECTOR) !== null) {
     return false;
   }
 
@@ -242,6 +323,7 @@ interface ReadyReaderProps {
   session: ReaderSession;
   source: PageSource;
   total: number;
+  /** As stored: `mode` may be a `double` that this window cannot show. */
   settings: VisualSettings;
   direction: ReaderDirection;
 }
@@ -251,15 +333,22 @@ function ReadyReader({
   session,
   source,
   total,
-  settings,
+  settings: stored,
   direction,
 }: ReadyReaderProps): ReactElement {
-  const { mode, background, fit } = settings;
+  /** What a slider shows before it is written: only for the screen. */
+  const [draft, setDraft] = useState<Partial<VisualSettings> | null>(null);
+  const settings = draft === null ? stored : { ...stored, ...draft };
+  const { background, fit } = settings;
+  const canShowDouble = useMediaQuery(LANDSCAPE_QUERY);
+  const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
+  const mode = shownMode(settings.mode, canShowDouble);
   const navigate = useNavigate();
   const toast = useToast();
   const layout = useReaderLayout();
   const appSettings = useAppSettings();
   const stripRef = useRef<LongStripHandle>(null);
+  const doubleRef = useRef<DoublePageHandle>(null);
   const chromeControlsRef = useRef<HTMLDivElement>(null);
 
   // Computed once, when the document became ready (this component mounts at that moment).
@@ -267,15 +356,31 @@ function ReadyReader({
   const [hudVisible, setHudVisible] = useState(true);
   const [panel, setPanel] = useState<ReaderPanel>('none');
   const [endCardOpen, setEndCardOpen] = useState(false);
+  /** Never stored: 1.0× on every open. */
+  const [zoom, setZoom] = useState(MIN_ZOOM);
   const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
   const [viewportWidth, setViewportWidth] = useState(readViewportWidth);
 
-  // The end card belongs to the single-page view: leaving it closes the card.
+  // The end card belongs to the paged views: changing the mode closes the card.
   const [previousMode, setPreviousMode] = useState(mode);
   if (previousMode !== mode) {
     setPreviousMode(mode);
     setEndCardOpen(false);
   }
+
+  const cropService = useCropService(source, settings.cropBorders);
+
+  /** What the view on screen last said about itself; another mode's view does not count. */
+  const readyRef = useRef<{ mode: ReaderMode | null; ready: boolean }>({
+    mode: null,
+    ready: false,
+  });
+  const handleReady = useCallback(
+    (ready: boolean): void => {
+      readyRef.current = { mode, ready };
+    },
+    [mode],
+  );
 
   const chapters = useMemo(
     () => chapterLabels(session.files, session.file.id),
@@ -331,6 +436,15 @@ function ReadyReader({
     return () => document.removeEventListener('fullscreenchange', sync);
   }, []);
 
+  /** Written at once, not after a render: the strip may tell its last page while it unmounts. */
+  const readStripPage = useCallback(
+    (index: number): void => {
+      setPageIndex(index);
+      report(index);
+    },
+    [report],
+  );
+
   const goToPage = useCallback(
     (index: number): void => {
       setEndCardOpen(false);
@@ -341,11 +455,84 @@ function ReadyReader({
 
   const jumpTo = useCallback(
     (index: number): void => {
-      if (mode === 'longStrip') stripRef.current?.scrollToPage(clampPage(index, total));
-      else goToPage(index);
+      const page = clampPage(index, total);
+      if (mode === 'longStrip') {
+        stripRef.current?.scrollToPage(page);
+      } else if (mode === 'double') {
+        setEndCardOpen(false);
+        doubleRef.current?.goTo(page);
+      } else {
+        goToPage(page);
+      }
     },
     [mode, total, goToPage],
   );
+
+  const autoKind: AutoReadingKind =
+    mode !== 'longStrip' ? 'turn' : settings.autoScrollMode === 'step' ? 'step' : 'continuous';
+  const lastSpreadShown = useSyncExternalStore(
+    subscribeToShownPages,
+    () => mode === 'double' && isLastSpreadShown(total),
+  );
+  const pagedDone = mode !== 'longStrip' && (pageIndex >= total - 1 || lastSpreadShown);
+  const stripDone = useSyncExternalStore(
+    subscribeToStripEnd,
+    () => mode === 'longStrip' && hasNothingBelow(total),
+  );
+  const autoReading = useAutoReading({
+    mode,
+    kind: autoKind,
+    finished: pagedDone,
+    seconds: settings.autoTurnSeconds,
+    speed: settings.autoScrollSpeed,
+    paused: activePanel !== 'none',
+    isReady: () => readyRef.current.mode === mode && readyRef.current.ready,
+    // Never the end card nor the next file: it only goes as far as the last page.
+    advance: () => {
+      if (mode === 'longStrip') {
+        stripRef.current?.scrollStep(1);
+        return stripRef.current !== null;
+      }
+      if (mode === 'double') return doubleRef.current?.turn(1) ?? false;
+      if (pageIndex >= total - 1) return false;
+      goToPage(pageIndex + 1);
+      return true;
+    },
+    atEnd: isStripAtEnd,
+    autoScrollBy: (pixels) => stripRef.current?.autoScrollBy(pixels) ?? false,
+  });
+  const autoReadDisabled = !autoReading.running && (pagedDone || stripDone);
+
+  const toggleAutoReading = (): void => {
+    if (autoReading.running) autoReading.stop();
+    else if (!autoReadDisabled) autoReading.start();
+  };
+
+  /** A tap that stopped `Contínua` does nothing else. */
+  const stoppedByTapRef = useRef(false);
+  const toggleHudFromStrip = (): void => {
+    if (stoppedByTapRef.current) stoppedByTapRef.current = false;
+    else setHudVisible((visible) => !visible);
+  };
+
+  /**
+   * The bar moves one page per arrow key, which in a spread of two may be a page already on screen:
+   * there the arrow turns the spread. A click on that same page moves nothing.
+   */
+  const barKeyRef = useRef(false);
+  const jumpFromBar = (index: number): void => {
+    autoReading.stop();
+    // Good for this jump only: a drag released after an arrow key is still a drag.
+    const byKey = barKeyRef.current;
+    barKeyRef.current = false;
+    const step = index - pageIndex;
+    if (mode === 'double' && byKey && Math.abs(step) === 1) {
+      setEndCardOpen(false);
+      doubleRef.current?.turn(step > 0 ? 1 : -1);
+    } else {
+      jumpTo(index);
+    }
+  };
 
   const closePanel = useCallback((): void => setPanel('none'), []);
 
@@ -362,19 +549,39 @@ function ReadyReader({
       session.work.id,
       (current) => ({
         visual: {
-          mode: supportedVisual(current.visual).mode === 'single' ? 'longStrip' : 'single',
+          mode: nextMode(shownMode(current.visual.mode, canShowDouble), canShowDouble),
         },
       }),
       toast,
     );
-  }, [session.work.id, toast]);
+  }, [session.work.id, toast, canShowDouble]);
 
-  const runAction = (action: Exclude<ReaderAction, null>): void => {
+  /** What the person asked for; `held`: by a key that repeats. */
+  const runAction = (action: Exclude<ReaderAction, null>, held = false): void => {
+    // Turning a page or scrolling by hand ends the automatic reading.
+    if (['next', 'prev', 'first', 'last', 'scrollUp', 'scrollDown'].includes(action)) {
+      autoReading.stop();
+    }
     switch (action) {
       case 'files':
       case 'settings':
       case 'shortcuts':
         togglePanel(action);
+        return;
+      case 'autoRead':
+        toggleAutoReading();
+        return;
+      case 'zoomIn':
+        setZoom((current) => stepZoom(current, 1));
+        return;
+      case 'zoomOut':
+        setZoom((current) => stepZoom(current, -1));
+        return;
+      case 'scrollDown':
+        stripRef.current?.scrollStep(1, held);
+        return;
+      case 'scrollUp':
+        stripRef.current?.scrollStep(-1, held);
         return;
       case 'toggleHud':
         setHudVisible((visible) => !visible);
@@ -389,22 +596,29 @@ function ReadyReader({
         jumpTo(total - 1);
         return;
       case 'next':
-        if (mode !== 'single') return;
-        if (pageIndex >= total - 1) setEndCardOpen(true);
+        if (mode === 'longStrip') return;
+        if (mode === 'double') {
+          if (doubleRef.current?.turn(1) === false) setEndCardOpen(true);
+        } else if (pageIndex >= total - 1) setEndCardOpen(true);
         else goToPage(pageIndex + 1);
         return;
       case 'prev':
-        if (mode !== 'single') return;
+        if (mode === 'longStrip') return;
         if (endCardOpen) setEndCardOpen(false);
+        else if (mode === 'double') doubleRef.current?.turn(-1);
         else if (pageIndex > 0) goToPage(pageIndex - 1);
         return;
       case 'escape': {
         const target = escapeTarget({
           panelOpen: activePanel !== 'none',
-          endCardOpen: mode === 'single' && endCardOpen,
+          autoReading: autoReading.running,
+          endCardOpen: mode !== 'longStrip' && endCardOpen,
+          zoomed: zoom > MIN_ZOOM,
         });
         if (target === 'panel') setPanel('none');
+        else if (target === 'autoReading') autoReading.stop();
         else if (target === 'endCard') setEndCardOpen(false);
+        else if (target === 'zoom') setZoom(MIN_ZOOM);
         else void navigate(workPath(session.work.id));
         return;
       }
@@ -415,9 +629,28 @@ function ReadyReader({
   const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   useLayoutEffect(() => {
     onKeyDownRef.current = (event) => {
+      const action = mapKey(event, { mode, direction });
+      // What opens a panel only pauses `Contínua`.
+      const opensPanel =
+        !event.defaultPrevented &&
+        (action === 'settings' ||
+          action === 'shortcuts' ||
+          (action === 'files' && hasChapters) ||
+          presses(event, PANEL_TOOL_SELECTOR));
+      // Any other key stops it and still does what it does. Esc only stops it, in its own turn
+      // below; a repeating key is the one that started it.
+      const stopped =
+        autoKind === 'continuous' &&
+        autoReading.running &&
+        activePanel === 'none' &&
+        !event.repeat &&
+        event.key !== 'Escape' &&
+        !MODIFIER_KEYS.has(event.key) &&
+        !presses(event, '[data-auto-read]') &&
+        !opensPanel;
+      if (stopped) autoReading.stop();
       // The bar, segmented controls and open modal dialogs consume their own keys.
       if (event.defaultPrevented) return;
-      const action = mapKey(event, { mode, direction });
       if (action === null) {
         if (activePanel !== 'none') guardPanelScrollKey(event);
         return;
@@ -443,7 +676,9 @@ function ReadyReader({
       }
 
       event.preventDefault();
-      runAction(action);
+      // This press already stopped it: `P` does not start it again.
+      if (action === 'autoRead' && stopped) return;
+      runAction(action, event.repeat);
     };
   });
   useEffect(() => {
@@ -483,14 +718,28 @@ function ReadyReader({
   const modeTool = useMemo(
     () => ({
       current: mode,
-      label:
-        mode === 'single'
-          ? READER_CONTROLS_LABELS.modeSingle
-          : READER_CONTROLS_LABELS.modeLongStrip,
+      label: {
+        single: READER_CONTROLS_LABELS.modeSingle,
+        double: READER_CONTROLS_LABELS.modeDouble,
+        longStrip: READER_CONTROLS_LABELS.modeLongStrip,
+      }[mode],
       onCycle: cycleReadingMode,
     }),
     [mode, cycleReadingMode],
   );
+
+  const zoomTool = useMemo(() => ({ value: zoom, onChange: setZoom }), [zoom]);
+
+  const viewOptions: PageViewOptions = {
+    fit,
+    stretch: settings.stretchSmall,
+    cropBorders: settings.cropBorders,
+    filter: pageFilter(settings),
+    zoom,
+    onZoomChange: setZoom,
+    drawerWidth,
+    onReadyChange: handleReady,
+  };
 
   const canFullscreen = typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
   const rootStyle = { '--drawer-width': `${drawerWidth}px` } as CSSProperties;
@@ -504,38 +753,80 @@ function ReadyReader({
       style={rootStyle}
       data-background={background}
       data-testid="visual-reader"
+      onKeyDownCapture={(event) => {
+        barKeyRef.current = event.key.startsWith('Arrow');
+      }}
+      onPointerDownCapture={(event) => {
+        barKeyRef.current = false;
+        stoppedByTapRef.current = false;
+        // Any tap stops `Contínua`; ▶ stops it by its click, and what opens a panel, like a tap
+        // inside one, only pauses it.
+        if (autoKind !== 'continuous' || !autoReading.running || activePanel !== 'none') return;
+        const target = event.target as Element;
+        const spared = `[data-auto-read], [role="dialog"], dialog, ${PANEL_TOOL_SELECTOR}`;
+        if (target.closest(spared) !== null) return;
+        autoReading.stop();
+        stoppedByTapRef.current = target.closest('[data-reader-chrome]') === null;
+      }}
     >
       <div className={styles.area}>
-        {mode === 'single' ? (
-          <>
-            <SinglePageView
+        <CropServiceContext value={cropService}>
+          {mode === 'longStrip' ? (
+            <LongStripView
+              {...viewOptions}
+              ref={stripRef}
               source={source}
               total={total}
-              pageIndex={pageIndex}
-              fit={fit}
-              direction={direction}
-              drawerWidth={drawerWidth}
-              onAction={runAction}
+              initialPageIndex={pageIndex}
+              stripWidth={settings.stripWidth}
+              gap={settings.stripGap}
+              scrollStep={settings.scrollStep}
+              scrollStyle={reducedMotion ? 'instant' : settings.scrollStyle}
+              onPageChange={readStripPage}
+              onToggleHud={toggleHudFromStrip}
+              onUserScroll={autoReading.stop}
+              endCard={
+                <EndOfFileCard
+                  nextFile={nextFile}
+                  workId={session.work.id}
+                  onLeave={() => report(total - 1)}
+                />
+              }
             />
-            {endCardOpen ? (
-              <div className={styles.endOverlay}>
-                <EndOfFileCard nextFile={nextFile} workId={session.work.id} autoFocus />
-              </div>
-            ) : null}
-          </>
-        ) : (
-          <LongStripView
-            ref={stripRef}
-            source={source}
-            total={total}
-            initialPageIndex={pageIndex}
-            fit={fit}
-            drawerWidth={drawerWidth}
-            onPageChange={setPageIndex}
-            onToggleHud={() => setHudVisible((visible) => !visible)}
-            endCard={<EndOfFileCard nextFile={nextFile} workId={session.work.id} />}
-          />
-        )}
+          ) : (
+            <>
+              {mode === 'double' ? (
+                <DoublePageView
+                  {...viewOptions}
+                  ref={doubleRef}
+                  source={source}
+                  total={total}
+                  pageIndex={pageIndex}
+                  direction={direction}
+                  offset={settings.doubleOffset}
+                  swipeToTurn={settings.swipeToTurn}
+                  onAction={runAction}
+                  onPageChange={goToPage}
+                />
+              ) : (
+                <SinglePageView
+                  {...viewOptions}
+                  source={source}
+                  total={total}
+                  pageIndex={pageIndex}
+                  direction={direction}
+                  swipeToTurn={settings.swipeToTurn}
+                  onAction={runAction}
+                />
+              )}
+              {endCardOpen ? (
+                <div className={styles.endOverlay}>
+                  <EndOfFileCard nextFile={nextFile} workId={session.work.id} autoFocus />
+                </div>
+              ) : null}
+            </>
+          )}
+        </CropServiceContext>
 
         {/* Fixed chrome aligned with the reading area while the document scrolls. */}
         <div className={styles.chromeFrame} data-reader-chrome="true">
@@ -568,6 +859,12 @@ function ReadyReader({
                 previousFileHref={previousFileHref}
                 nextFileHref={nextFileHref}
                 mode={modeTool}
+                autoRead={{
+                  running: autoReading.running,
+                  disabled: autoReadDisabled,
+                  seconds: autoReading.secondsLeft,
+                  onToggle: toggleAutoReading,
+                }}
                 activePanel={activePanel}
                 onTogglePanel={togglePanel}
                 isFullscreen={isFullscreen}
@@ -585,7 +882,7 @@ function ReadyReader({
               total={total}
               controlsVisible={hudVisible}
               labelInsets={labelInsets}
-              onJump={jumpTo}
+              onJump={jumpFromBar}
               onShowControls={() => setHudVisible(true)}
             />
           ) : null}
@@ -612,6 +909,9 @@ function ReadyReader({
         workId={session.work.id}
         sections={['visual']}
         value={settingsValue}
+        stageWidth={viewportWidth - drawerWidth}
+        zoom={zoomTool}
+        onDraft={setDraft}
         onClose={closePanel}
       />
 
@@ -627,9 +927,7 @@ function ReadyReader({
 
 export function VisualReader({ session }: ReaderEngineProps): ReactElement {
   const cbz = useCbzDocument(session.file);
-  const settings: VisualSettings = supportedVisual(
-    session.readerSettings?.visual ?? DEFAULT_READER_SETTINGS.visual,
-  );
+  const settings: VisualSettings = session.readerSettings?.visual ?? DEFAULT_READER_SETTINGS.visual;
   const direction = effectiveDirection(session.readerSettings, session.work.kind);
   const { retry } = useReaderShell();
   // A ready document is still waiting for its first page: the views report that one.

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   ACTIVITY_LABELS,
   FEEDBACK_LABELS,
@@ -9,6 +9,7 @@ import {
   METADATA_LABELS,
   NEW_LABELS,
   POSITION_LABELS,
+  READER_CONTROLS_SHORTCUTS,
   REMOVE_WORK_LABELS,
   RESERVED_TAB_NAMES,
   SETTINGS_LANGUAGE_LABELS,
@@ -254,6 +255,14 @@ describe('feature 16 labels', () => {
       en: 'Inglês',
     });
     expect(FEEDBACK_LABELS.metadataLanguageFailed).toBe('Não deu para salvar o idioma');
+  });
+});
+
+describe('reader shortcuts', () => {
+  it('declares no action that no shortcut has', () => {
+    type Action = (typeof READER_CONTROLS_SHORTCUTS)[number]['action'];
+    // Checked by the typecheck: the types are gone when the test runs.
+    expectTypeOf<Extract<Action, 'scroll'>>().toBeNever();
   });
 });
 
