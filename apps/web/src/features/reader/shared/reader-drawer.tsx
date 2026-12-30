@@ -17,7 +17,7 @@ function stopEvent(event: MouseEvent | PointerEvent): void {
 
 /**
  * Non-modal side drawer for desktop reader panels: slides with `transform` only, moves focus to
- * its title on open, and returns focus to the previous element on close.
+ * its close button on open, and returns focus to the previous element on close.
  */
 export function ReaderDrawer({
   title,
@@ -28,11 +28,11 @@ export function ReaderDrawer({
   const titleId = useId();
   const drawerRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    titleRef.current?.focus();
+    closeRef.current?.focus();
 
     return () => {
       if (opener && opener.isConnected) {
@@ -83,14 +83,14 @@ export function ReaderDrawer({
     >
       <header className={styles.header}>
         <div className={styles.heading}>
-          <h2 id={titleId} ref={titleRef} tabIndex={-1} className={styles.title}>
+          <h2 id={titleId} className={styles.title}>
             {title}
           </h2>
           {subtitle !== undefined && subtitle !== '' ? (
             <p className={styles.subtitle}>{subtitle}</p>
           ) : null}
         </div>
-        <IconButton label={CLOSE_LABEL} className={styles.close} onClick={onClose}>
+        <IconButton ref={closeRef} label={CLOSE_LABEL} className={styles.close} onClick={onClose}>
           <IconClose size={18} />
         </IconButton>
       </header>
