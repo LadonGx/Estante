@@ -909,12 +909,14 @@ describe('input inside the book', () => {
 
   it('End on a fixed-layout book goes to the last linear section by index', async () => {
     fake = makeFakeView({ fixed: true });
+    // The reader wraps the one of a fixed layout.
+    const rendererGoTo = fake.renderer.goTo;
     await openReader(makeSession(), { blob: fixture('fixed-layout.epub') });
     const doc = loadBookDocument();
 
     pressInBook(doc, 'End');
 
-    expect(fake.renderer.goTo).not.toHaveBeenCalled();
+    expect(rendererGoTo).not.toHaveBeenCalled();
     expect(fake.goTo).toHaveBeenCalledTimes(1);
     expect(fake.goTo).toHaveBeenCalledWith(expect.any(Number));
   });
@@ -2024,6 +2026,19 @@ describe('the progress bar', () => {
     expect(fake.goTo).toHaveBeenCalledWith(at(1, 0.4).cfi);
     expect(fake.prev).toHaveBeenCalledTimes(1);
     expect(fake.next).not.toHaveBeenCalled();
+  });
+
+  it('a key reaches the end when the bar already rounds to 100%', async () => {
+    await openAt(0.996);
+    fake.renderer.goTo.mockImplementation(async () => relocate(at(2, 1), 'navigation'));
+
+    await act(async () => {
+      fireEvent.keyDown(slider(), { key: 'ArrowRight' });
+    });
+
+    expect(fake.renderer.goTo).toHaveBeenCalledTimes(1);
+    expect(fake.goTo).not.toHaveBeenCalled();
+    expect(fake.prev).not.toHaveBeenCalled();
   });
 
   it('a click does what it says, with no page turned after it', async () => {

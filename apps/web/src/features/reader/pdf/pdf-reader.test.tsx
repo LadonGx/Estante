@@ -686,6 +686,18 @@ describe('outline', () => {
       await screen.findByRole('button', { name: EPUB_LABELS.openLink });
     }
 
+    it('the document behind the question does not scroll with the keys', async () => {
+      await clickUrlEntry();
+      const button = screen.getByRole('button', { name: EPUB_LABELS.openLink });
+
+      for (const key of ['End', 'Home', 'PageDown', 'ArrowDown']) {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        button.dispatchEvent(event);
+        expect(event.defaultPrevented, key).toBe(true);
+      }
+      expect(pageIndicator(1)).toBeInTheDocument();
+    });
+
     it('asks first, and opens the link with noopener,noreferrer only after confirming', async () => {
       await clickUrlEntry();
       expect(screen.getByText('example.org')).toBeInTheDocument();

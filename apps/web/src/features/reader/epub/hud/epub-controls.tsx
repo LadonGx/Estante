@@ -154,6 +154,7 @@ export function EpubControls({
                 fraction={fraction}
                 controlsVisible={visible}
                 labelInsets={readerLabelInsets(layout)}
+                keysOffInDrag
                 onJump={onJump}
                 onShowControls={onShowControls}
               />

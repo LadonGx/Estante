@@ -463,6 +463,13 @@ describe('isAtBookEnd', () => {
     expect(isAtBookEnd({ ...reflowable(true), renderer: null }, 0)).toBe(false);
   });
 
+  it('reflowable: notes after the last linear section are not the end of the book', () => {
+    const probe = { ...reflowable(true), sections: [{}, {}, { linear: 'no' }] };
+    expect(isAtBookEnd(probe, 2)).toBe(false);
+    expect(isAtBookEnd(probe, 1)).toBe(true);
+    expect(isAtBookEnd({ ...probe, sections: [{ linear: 'no' }] }, 0)).toBe(true);
+  });
+
   it('fixed layout: section.current must be the last linear section', () => {
     const probe: EndProbe = { isFixedLayout: true, sections: fixedSections, renderer: {} };
     expect(lastLinearIndex(fixedSections)).toBe(3);

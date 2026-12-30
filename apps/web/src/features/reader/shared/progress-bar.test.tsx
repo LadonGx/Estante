@@ -1027,6 +1027,21 @@ describe('ReaderProgressBar continuous kind', () => {
     expect(slider).toHaveAttribute('aria-valuenow', '42');
   });
 
+  it('a key during a drag does not jump before the release, when asked so', () => {
+    const { onJump } = renderContinuousBar({ keysOffInDrag: true });
+    const slider = screen.getByRole('slider');
+    stubSliderRect(slider, 'bottom', 400);
+    installPointerCapture(slider);
+
+    fireEvent.pointerDown(slider, { ...PRIMARY, ...pointFor('bottom', 300) });
+    fireEvent.keyDown(slider, { key: 'End' });
+    fireEvent.pointerCancel(slider, { ...PRIMARY });
+    expect(onJump).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(slider, { key: 'End' });
+    expect(onJump).toHaveBeenCalledTimes(1);
+  });
+
   it('only shows the controls when a finger touches the hidden ones', () => {
     const { onJump, onShowControls } = renderContinuousBar({ controlsVisible: false });
     const slider = screen.getByRole('slider');

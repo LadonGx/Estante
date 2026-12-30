@@ -46,14 +46,16 @@ export function lastLinearIndex(sections: ReadonlyArray<{ linear?: string }>): n
 }
 
 /** Foliate's own rule (`fixed-layout.js` `#render`): one page at a time on a tall viewport. */
-function isPortrait(renderer: EndProbe['renderer']): boolean {
+export function isPortrait(renderer: EndProbe['renderer']): boolean {
   if (renderer?.spread === 'both' || renderer?.spread === 'portrait') return false;
   const size = renderer?.getBoundingClientRect?.();
   return size !== undefined && size.height > size.width;
 }
 
 /**
- * True on the last page of the last linear section. Reflowable: the paginator's `atEnd`. Fixed
+ * True on the last page of the last linear section. Reflowable: the paginator's `atEnd`, which is
+ * also true at the end of notes kept after that section, outside the reading order: those are not
+ * the end of the book. Fixed
  * layout: the current section is the last linear one, or shares its spread when both pages of the
  * spread are on screen (a two-page spread reports one of its two sections). In portrait foliate
  * shows one page of the spread at a time and reports that page's section, so only the last
@@ -61,9 +63,13 @@ function isPortrait(renderer: EndProbe['renderer']): boolean {
  */
 export function isAtBookEnd(probe: EndProbe, sectionIndex: number | null): boolean {
   const { renderer } = probe;
-  if (!probe.isFixedLayout) return renderer?.atEnd === true;
-
   const last = lastLinearIndex(probe.sections);
+  if (!probe.isFixedLayout) {
+    const outsideOrder = sectionIndex !== null && probe.sections[sectionIndex]?.linear === 'no';
+    if (last >= 0 && outsideOrder) return false;
+    return renderer?.atEnd === true;
+  }
+
   if (sectionIndex === null || last < 0) return false;
   if (sectionIndex === last) return true;
   if (isPortrait(renderer)) return false;

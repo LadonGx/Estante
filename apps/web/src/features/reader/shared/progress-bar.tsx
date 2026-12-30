@@ -26,6 +26,8 @@ interface CommonProps {
   controlsVisible: boolean;
   /** Space, in px, the label must leave free at each end of a side bar (top row, tool row of the phone). */
   labelInsets?: { start: number; end: number };
+  /** Keys do nothing during a drag, which may still be canceled. The visual reader turns pages. */
+  keysOffInDrag?: boolean;
   onShowControls(): void;
 }
 
@@ -303,6 +305,7 @@ export function ReaderProgressBar(props: ReaderProgressBarProps): ReactElement |
 
     event.preventDefault();
     event.stopPropagation();
+    if (props.keysOffInDrag && gestureRef.current !== null) return;
     if (props.kind === 'continuous') {
       const atEnd = (target === 0 && fraction === 0) || (target === 100 && fraction === 1);
       if (!atEnd) props.onJump(target / 100, 'key');

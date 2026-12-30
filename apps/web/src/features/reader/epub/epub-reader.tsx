@@ -33,6 +33,7 @@ import { ExternalLinkDialog } from './hud/external-link-dialog';
 import { mapEpubKey, mapEpubTap, shouldIgnoreBookClick, tapPosition } from './input-handler';
 import { createBookView, openEpub, type OpenedEpub } from './open-book';
 import { createPassagePin, type PassagePin } from './same-passage';
+import { turnInsideSpread } from './spread-jump';
 import { adjacentSection, guardSections, type SectionGuard } from './section-guard';
 import { BOOK_THEMES, columnWidthPx, textSettingsToCss, type BookText } from './text-styles';
 import type { BookFontUrls, EpubAction, EpubStatus } from './types';
@@ -447,7 +448,8 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
 
     // One percent may be less than a page, and a jump lands on the page nearest to it, which may
     // be the one on screen or one the other way. A key still moves the way it points.
-    const forward = target > from;
+    // Near the end the bar already says 100%, with pages left: there the target says the way.
+    const forward = target >= 1 || (target > 0 && target > from);
     const keepGoing = async (): Promise<void> => {
       await moved;
       if (jump !== barJumpRef.current) return;
@@ -708,6 +710,7 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
 
         await element.open(book);
         if (abandoned()) return;
+        turnInsideSpread(element);
         element.renderer.addEventListener('relocate', onRelocate);
 
         setContents(buildContents(book.toc, book, element.getSectionFractions()));

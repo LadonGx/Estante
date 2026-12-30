@@ -302,11 +302,15 @@ function ReadyReader({ session, opened }: ReadyReaderProps): ReactElement {
       if (event.defaultPrevented) return;
       const action = mapPdfKey(event);
       if (action === null) {
-        if (panel !== 'none') guardPanelScrollKey(event);
+        if (panel !== 'none' || pendingHref !== null) guardPanelScrollKey(event);
         return;
       }
-      // The link dialog is modal: only Esc reaches the reader while it is open.
-      if (pendingHref !== null && action !== 'escape') return;
+      // The link dialog is modal: only Esc reaches the reader while it is open, and the document
+      // behind it does not scroll.
+      if (pendingHref !== null && action !== 'escape') {
+        guardPanelScrollKey(event);
+        return;
+      }
       if (event.repeat && NON_REPEAT_ACTIONS.has(action)) return;
       // Esc in full screen belongs to the browser.
       if (action === 'escape' && isFullscreenEscape()) return;
@@ -398,6 +402,7 @@ function ReadyReader({ session, opened }: ReadyReaderProps): ReactElement {
               total={numPages}
               controlsVisible={hudVisible}
               labelInsets={readerLabelInsets(layout)}
+              keysOffInDrag
               onJump={(pageIndex) => scrollToPage(pageIndex + 1)}
               onShowControls={() => setHudVisible(true)}
             />
