@@ -515,6 +515,15 @@ function ReadyReader({
   });
   const autoReadDisabled = !autoReading.running && (pagedDone || stripDone);
 
+  // Outside the desktop layout the controls would stay over a page that moves by itself. Only the
+  // change counts: what the person does with them in between is left alone.
+  const hideForReading = layout !== 'desktop' && autoKind === 'continuous' && autoReading.running;
+  const [wasHiddenForReading, setWasHiddenForReading] = useState(false);
+  if (wasHiddenForReading !== hideForReading) {
+    setWasHiddenForReading(hideForReading);
+    setHudVisible(!hideForReading);
+  }
+
   const toggleAutoReading = (): void => {
     if (autoReading.running) autoReading.stop();
     else if (!autoReadDisabled) autoReading.start();
@@ -522,6 +531,11 @@ function ReadyReader({
 
   /** A tap that stopped `Contínua` does nothing else. */
   const stoppedByTapRef = useRef(false);
+  /**
+   * The browser targets the click of a tap after the controls came back, so it may land on one that
+   * was not there when the finger touched.
+   */
+  const lateClickRef = useRef(false);
   const toggleHudFromStrip = (): void => {
     if (stoppedByTapRef.current) stoppedByTapRef.current = false;
     else setHudVisible((visible) => !visible);
@@ -767,10 +781,19 @@ function ReadyReader({
       data-testid="visual-reader"
       onKeyDownCapture={(event) => {
         barKeyRef.current = event.key.startsWith('Arrow');
+        lateClickRef.current = false;
+      }}
+      onClickCapture={(event) => {
+        if (!lateClickRef.current) return;
+        lateClickRef.current = false;
+        if ((event.target as Element).closest('[data-reader-chrome]') === null) return;
+        event.preventDefault();
+        event.stopPropagation();
       }}
       onPointerDownCapture={(event) => {
         barKeyRef.current = false;
         stoppedByTapRef.current = false;
+        lateClickRef.current = false;
         // Any tap stops `Contínua`; ▶ stops it by its click, and what opens a panel, like a tap
         // inside one, only pauses it.
         if (autoKind !== 'continuous' || !autoReading.running || activePanel !== 'none') return;
@@ -779,6 +802,7 @@ function ReadyReader({
         if (target.closest(spared) !== null) return;
         autoReading.stop();
         stoppedByTapRef.current = target.closest('[data-reader-chrome]') === null;
+        lateClickRef.current = hideForReading && stoppedByTapRef.current;
       }}
     >
       <div ref={areaRef} className={styles.area}>

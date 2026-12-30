@@ -1,11 +1,16 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { WorkFile } from '@estante/shared';
 import { createHash } from 'node:crypto';
 import type { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readerPath, workPath } from '../../../app/routes';
 import { renderApp, renderAppNow } from '../../../app/test-utils';
-import { DESKTOP_QUERY, LANDSCAPE_QUERY, READER_DESKTOP_QUERY } from '../../../app/use-media-query';
+import {
+  DESKTOP_QUERY,
+  LANDSCAPE_QUERY,
+  PHONE_LANDSCAPE_QUERY,
+  READER_DESKTOP_QUERY,
+} from '../../../app/use-media-query';
 import {
   FEEDBACK_LABELS,
   READER_CONTROLS_LABELS,
@@ -1758,6 +1763,115 @@ describe('VisualReader automatic reading, long strip (spec 18)', () => {
       for (const callback of resized) callback([], {} as ResizeObserver);
     });
     expect(slider).toHaveValue('80');
+  });
+
+  describe('controls during `Contínua`, by layout (spec 19)', () => {
+    const SMALL_LAYOUTS: [string, string[]][] = [
+      ['phone', []],
+      ['phone lying down', [PHONE_LANDSCAPE_QUERY, LANDSCAPE_QUERY]],
+      ['tablet', [DESKTOP_QUERY]],
+    ];
+
+    const onPhone = (): void => mockReaderViewport(new Set());
+    const barLabel = () => screen.queryByText(READER_CONTROLS_LABELS.pageOf(1, 3));
+
+    it.each(SMALL_LAYOUTS)(
+      '%s: they hide at the start; the tap that stops only shows them',
+      async (_name, queries) => {
+        mockReaderViewport(new Set(queries));
+        await openStrip({});
+        expect(hudIsVisible()).toBe(true);
+        play();
+        expect(hudIsVisible()).toBe(false);
+        expect(barLabel()).toBeNull();
+        expect(screen.getByRole('slider', { name: READER_CONTROLS_LABELS.pageBar })).toBeVisible();
+
+        tapStrip();
+        expect(isAutoReading()).toBe(false);
+        expect(hudIsVisible()).toBe(true);
+        expect(barLabel()).toBeInTheDocument();
+        tapStrip();
+        expect(hudIsVisible()).toBe(false);
+      },
+    );
+
+    it('desktop: they stay', async () => {
+      await openStrip({});
+      play();
+      expect(isAutoReading()).toBe(true);
+      expect(hudIsVisible()).toBe(true);
+    });
+
+    it('the end of the strip shows them', async () => {
+      onPhone();
+      await openStrip({ autoScrollSpeed: 500 }, 2000);
+      play();
+      expect(hudIsVisible()).toBe(false);
+      runFrames(10_000);
+      expect(isAutoReading()).toBe(false);
+      expect(hudIsVisible()).toBe(true);
+    });
+
+    it.each<[string, () => void]>([
+      ['X', () => void press('x')],
+      ['an arrow', () => void press('ArrowDown')],
+      ['Esc', () => void press('Escape')],
+      ['P', () => void press('p')],
+      ['the wheel', () => void window.dispatchEvent(new WheelEvent('wheel', { deltaY: 120 }))],
+    ])('%s stops it and shows them', async (_name, stop) => {
+      onPhone();
+      await openStrip({});
+      play();
+      act(stop);
+      expect(isAutoReading()).toBe(false);
+      expect(hudIsVisible()).toBe(true);
+    });
+
+    it('a panel only pauses it, and closing it does not show them', async () => {
+      onPhone();
+      await openStrip({});
+      play();
+      press('s');
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      press('Escape');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(isAutoReading()).toBe(true);
+      expect(hudIsVisible()).toBe(false);
+    });
+
+    it('the late click of the tap that stopped it does not press what just appeared', async () => {
+      onPhone();
+      const { router, file, workId } = await openStrip({});
+      play();
+      fireEvent.pointerDown(stripStage(), { pointerId: 1, button: 0, pointerType: 'touch' });
+      // Its name carries the title of the work, unlike the link of the end card.
+      const back = within(screen.getByTestId('reader-controls')).getByRole('link', {
+        name: new RegExp(`^${READER_CONTROLS_LABELS.backToWork}`),
+      });
+      expect(fireEvent.click(back)).toBe(false);
+      expect(router.state.location.pathname).toBe(readerPath(file.id));
+
+      // The next tap on it is a real one.
+      fireEvent.pointerDown(back);
+      fireEvent.click(back);
+      await waitFor(() => expect(router.state.location.pathname).toBe(workPath(workId)));
+    });
+
+    it('`Por passo` does not hide them', async () => {
+      onPhone();
+      await openStrip({ autoScrollMode: 'step' });
+      play();
+      expect(isAutoReading()).toBe(true);
+      expect(hudIsVisible()).toBe(true);
+    });
+
+    it('a paged mode does not hide them', async () => {
+      onPhone();
+      await openWith({});
+      play();
+      expect(isAutoReading()).toBe(true);
+      expect(hudIsVisible()).toBe(true);
+    });
   });
 
   it('contínua: Esc only stops it, and a modifier alone does nothing', async () => {
