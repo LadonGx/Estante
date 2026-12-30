@@ -1,0 +1,189 @@
+.row {
+  --edge-top: calc(16px + env(safe-area-inset-top, 0px));
+  --edge-left: calc(16px + env(safe-area-inset-left, 0px));
+  --edge-right: calc(16px + env(safe-area-inset-right, 0px));
+
+  position: absolute;
+  top: var(--edge-top);
+  left: var(--edge-left);
+  right: var(--edge-right);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.row[data-layout='phone'] {
+  --edge-top: calc(12px + env(safe-area-inset-top, 0px));
+  --edge-left: calc(12px + env(safe-area-inset-left, 0px));
+  --edge-right: calc(12px + env(safe-area-inset-right, 0px));
+  gap: 8px;
+}
+
+.row[data-bar='top'] {
+  --edge-top: calc(var(--top-bar-offset, 60px) + env(safe-area-inset-top, 0px));
+}
+
+.row[data-bar='left'] {
+  --edge-left: calc(var(--side-bar-offset, 32px) + env(safe-area-inset-left, 0px));
+}
+
+.row[data-bar='right'] {
+  --edge-right: calc(var(--side-bar-offset, 32px) + env(safe-area-inset-right, 0px));
+}
+
+.backPill,
+.chaptersPill {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface);
+  color: var(--text);
+  box-shadow:
+    0 6px 20px color-mix(in srgb, var(--reader-bg) 40%, transparent),
+    0 1px 3px color-mix(in srgb, var(--reader-bg) 25%, transparent);
+  pointer-events: auto;
+}
+
+.backPill {
+  flex: 0 1 auto;
+  gap: 8px;
+  max-width: 56%;
+  padding: 0 16px 0 12px;
+  text-decoration: none;
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.row[data-layout='phone'] .backPill {
+  max-width: 100%;
+  padding: 0 14px 0 10px;
+}
+
+.row[data-layout='phone'][data-has-chapters='true'] .backPill {
+  max-width: 54%;
+}
+
+.backPill:hover {
+  background-color: var(--elevated);
+}
+
+.backIconOnly {
+  flex: none;
+  justify-content: center;
+  width: 44px;
+  max-width: none;
+  padding: 0;
+}
+
+.icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.backIconOnly .icon {
+  color: var(--text);
+}
+
+.workTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chaptersPill {
+  flex: 0 1 auto;
+  max-width: 100%;
+  padding: 0;
+}
+
+.arrow {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  color: var(--text);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.arrow:hover:not(:disabled) {
+  background-color: var(--elevated);
+}
+
+.arrow:disabled {
+  color: var(--dim);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.chapterButton {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 42px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.chapterButtonStandalone {
+  padding: 0 16px;
+}
+
+.chapterButton:hover {
+  background-color: var(--elevated);
+}
+
+.chapterLabel {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chapterSuffix {
+  flex: none;
+  white-space: nowrap;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.backPill:focus-visible,
+.arrow:focus-visible,
+.chapterButton:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .backPill,
+  .arrow,
+  .chapterButton {
+    transition: background-color 140ms ease;
+  }
+}

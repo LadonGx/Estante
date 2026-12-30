@@ -1,13 +1,37 @@
+/*
+ * The hosts scroll the whole form. `--settings-inset-x` and `--settings-inset-bottom` are the padding
+ * of their scroll box, which the footer covers (defaults: the sheet of `ui/`).
+ */
 .form {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.options {
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+/* A control reached with the keyboard must not stop under the footer. */
+.options button,
+.options input {
+  scroll-margin-bottom: 88px;
 }
 
 .headerHint {
   margin: 0;
   color: var(--muted);
   font-size: 0.875rem;
+}
+
+.visual {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  container-type: inline-size;
 }
 
 .group {
@@ -20,6 +44,42 @@
   margin: 0;
   font-size: 1rem;
   font-weight: 700;
+}
+
+.sectionTitle {
+  margin: 0;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.card {
+  border-radius: var(--radius-lg);
+  background-color: var(--elevated);
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+
+.row + .row {
+  border-top: 1px solid var(--border);
+}
+
+.rowHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rowValue {
+  color: var(--muted);
+  font-size: 0.875rem;
 }
 
 .blocks {
@@ -51,49 +111,58 @@
   line-height: 1.4;
 }
 
-.radioCards {
+.barPicker[role='radiogroup'] {
   display: flex;
-  flex-direction: column;
+  background-color: color-mix(in srgb, var(--text) 6%, var(--elevated));
+}
+
+.barPicker[role='radiogroup'] button {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.samples {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
-.radioCard {
+.sample {
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 40px;
-  padding: 8px 12px;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-lg);
   background-color: transparent;
-  color: var(--muted);
+  color: var(--text);
   font-family: var(--font-ui);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   font-weight: 500;
-  text-align: left;
+  line-height: 1.2;
   cursor: pointer;
 }
 
-.radioCard[aria-checked='true'] {
+.sample[aria-checked='true'] {
   border-color: var(--accent);
   background-color: color-mix(in srgb, var(--accent) 18%, transparent);
-  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-.radioDot {
+.sampleDot {
   flex: none;
-  width: 16px;
-  height: 16px;
-  border: 2px solid var(--muted);
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--muted);
   border-radius: 50%;
-  background-color: transparent;
 }
 
-.radioCard[aria-checked='true'] .radioDot {
-  border-color: var(--accent);
-  background-color: var(--accent);
-  box-shadow: inset 0 0 0 3px var(--elevated);
+@container (max-width: 319px) {
+  .sample {
+    flex-direction: column;
+    justify-content: center;
+  }
 }
 
 .swatches {
@@ -128,7 +197,7 @@
   color: var(--text);
 }
 
-.radioCard:focus-visible,
+.sample:focus-visible,
 .swatch:focus-visible,
 .stepperButton:focus-visible,
 .range:focus-visible {
@@ -228,13 +297,40 @@
   text-align: right;
 }
 
+/*
+ * Stuck to the bottom edge of the host's scroll box, over its padding: nothing shows through or
+ * below it.
+ */
 .footer {
+  --inset-x: var(--settings-inset-x, 20px);
+  --inset-bottom: var(--settings-inset-bottom, 16px);
+
+  position: sticky;
+  bottom: calc(-1 * var(--inset-bottom));
+  z-index: 1;
   display: flex;
-  justify-content: flex-start;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: auto calc(-1 * var(--inset-x)) calc(-1 * var(--inset-bottom));
+  padding: 12px var(--inset-x);
+  border-top: 1px solid var(--border);
+  background-color: var(--surface);
+}
+
+/* The text lines up with the options; the button keeps its 44px target. */
+.footer .restore {
+  min-height: 44px;
+  margin-left: -12px;
+  padding: 0 12px;
+}
+
+.footer .done {
+  min-height: 44px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .radioCard,
+  .sample,
   .swatch,
   .stepperButton {
     transition:

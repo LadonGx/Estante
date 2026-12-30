@@ -16,6 +16,21 @@
   background-color: color-mix(in srgb, var(--reader-bg) 72%, transparent);
 }
 
+.sheet[data-backdrop='light'] {
+  overscroll-behavior: contain;
+}
+
+.sheet[data-backdrop='light']::backdrop {
+  background-color: color-mix(in srgb, var(--reader-bg) 32%, transparent);
+}
+
+@media (min-height: 600px) {
+  .sheet[data-backdrop='light'],
+  .sheet[data-backdrop='light'] .panel {
+    max-height: min(78dvh, calc(100dvh - 24px));
+  }
+}
+
 .panel {
   display: flex;
   flex-direction: column;

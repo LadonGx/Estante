@@ -59,6 +59,11 @@ export function estimateDefaultPageHeight(columnWidth: number): number {
   return Math.round(safeWidth * LONG_STRIP_ASPECT_RATIO);
 }
 
+export interface ViewportAnchor {
+  readonly pageIndex: number;
+  readonly fraction: number;
+}
+
 /** Returns the previously measured height for `pageIndex` when present, otherwise the 5:7 estimate. */
 export function getEstimatedPageHeight(
   measuredHeights: ReadonlyMap<number, number>,
@@ -67,7 +72,7 @@ export function getEstimatedPageHeight(
 ): number {
   const measured = measuredHeights.get(pageIndex);
   if (measured !== undefined && measured > 0) {
-    return measured;
+    return Math.max(1, Math.round(measured));
   }
   return estimateDefaultPageHeight(columnWidth);
 }
@@ -80,20 +85,67 @@ export function recordMeasuredHeight(
 ): boolean {
   const rounded = Math.round(height);
   if (!Number.isFinite(rounded) || rounded <= 0) return false;
-  if (measuredHeights.get(pageIndex) === rounded) return false;
+  const previous = measuredHeights.get(pageIndex);
+  if (previous !== undefined && Math.round(previous) === rounded) return false;
   measuredHeights.set(pageIndex, rounded);
   return true;
 }
 
-/** Clears cached heights when the column width changes (resize or fit toggle). */
+/**
+ * Scales cached heights by `nextWidth / previousWidth` when the column width changes, keeping
+ * unrounded floats inside the map so repeated open/close cycles do not drift.
+ */
 export function syncHeightMapForWidth(
   measuredHeights: Map<number, number>,
   previousWidth: number,
   nextWidth: number,
 ): boolean {
   if (nextWidth <= 0 || previousWidth === nextWidth) return false;
-  measuredHeights.clear();
+  if (previousWidth <= 0) {
+    measuredHeights.clear();
+    return true;
+  }
+  const ratio = nextWidth / previousWidth;
+  for (const [pageIndex, height] of measuredHeights) {
+    if (height > 0) {
+      measuredHeights.set(pageIndex, height * ratio);
+    }
+  }
   return true;
+}
+
+/** Captures the page and fraction of its height currently at the vertical center of the viewport. */
+export function captureViewportAnchor(
+  items: readonly PageSpan[],
+  scrollY: number,
+  viewportHeight: number,
+): ViewportAnchor | null {
+  const first = items[0];
+  if (!first) return null;
+
+  const center = scrollY + viewportHeight / 2;
+  let hit = items.find((item) => item.start <= center && center < item.end);
+  if (!hit) {
+    hit = center < first.start ? first : items[items.length - 1]!;
+  }
+  const height = hit.end - hit.start;
+  if (!(height > 0)) return null;
+
+  return {
+    pageIndex: hit.index,
+    fraction: (center - hit.start) / height,
+  };
+}
+
+/** Computes the scrollY that puts `anchor` back at the vertical center of the viewport. */
+export function scrollYForViewportAnchor(
+  anchor: ViewportAnchor,
+  pageStart: number,
+  pageHeight: number,
+  viewportHeight: number,
+): number {
+  if (!(pageHeight > 0)) return Math.max(0, pageStart);
+  return Math.max(0, pageStart + anchor.fraction * pageHeight - viewportHeight / 2);
 }
 
 /** Computes item overscan count covering approximately 2 viewports above and below. */

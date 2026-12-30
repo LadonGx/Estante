@@ -49,6 +49,80 @@
   text-overflow: ellipsis;
 }
 
+/* Matches `ReaderTopBar`'s back pill so the link does not jump when a `.cbz` finishes opening. */
+.backVisual {
+  --edge-top: calc(16px + env(safe-area-inset-top, 0px));
+  --edge-left: calc(16px + env(safe-area-inset-left, 0px));
+  --edge-right: calc(16px + env(safe-area-inset-right, 0px));
+  --row-width: calc(100% - var(--edge-left) - var(--edge-right));
+
+  position: absolute;
+  z-index: 1;
+  top: var(--edge-top);
+  left: var(--edge-left);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: calc(var(--row-width) * 0.56);
+  height: 44px;
+  margin: 0;
+  padding: 0 16px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-decoration: none;
+  box-shadow:
+    0 6px 20px color-mix(in srgb, var(--reader-bg) 40%, transparent),
+    0 1px 3px color-mix(in srgb, var(--reader-bg) 25%, transparent);
+}
+
+.backVisual svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.backVisual[data-layout='phone'] {
+  --edge-top: calc(12px + env(safe-area-inset-top, 0px));
+  --edge-left: calc(12px + env(safe-area-inset-left, 0px));
+  --edge-right: calc(12px + env(safe-area-inset-right, 0px));
+  max-width: var(--row-width);
+  padding: 0 14px 0 10px;
+}
+
+.backVisual[data-layout='phone'][data-has-chapters='true'] {
+  max-width: calc(var(--row-width) * 0.54);
+}
+
+.backVisual[data-bar='top'] {
+  --edge-top: calc(var(--top-bar-offset, 60px) + env(safe-area-inset-top, 0px));
+}
+
+.backVisual[data-bar='left'] {
+  --edge-left: calc(var(--side-bar-offset, 32px) + env(safe-area-inset-left, 0px));
+}
+
+.backVisual[data-bar='right'] {
+  --edge-right: calc(var(--side-bar-offset, 32px) + env(safe-area-inset-right, 0px));
+}
+
+.backVisualIconOnly {
+  justify-content: center;
+  width: 44px;
+  max-width: none;
+  padding: 0;
+}
+
+.backVisualIconOnly svg {
+  color: var(--text);
+}
+
 .chip {
   left: 50%;
   max-width: 60%;
@@ -193,7 +267,7 @@
     padding: 0;
   }
 
-  .backTitle {
+  .back .backTitle {
     display: none;
   }
 }

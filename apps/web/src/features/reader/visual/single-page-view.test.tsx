@@ -265,6 +265,245 @@ describe('SinglePageView scroll', () => {
     expect(scrollTo).toHaveBeenCalledWith(0, 0);
     await screen.findByRole('img', { name: 'Página 4 de 10' });
   });
+
+  it('keeps the vertical fraction at the middle of the window across 10 drawer open/close cycles in width fit', async () => {
+    const source = new FakeSource();
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true });
+    let scrollY = 0;
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      get: () => scrollY,
+    });
+    scrollTo.mockImplementation((arg?: ScrollToOptions | number, y?: number) => {
+      scrollY = typeof arg === 'number' ? (y ?? 0) : (arg?.top ?? 0);
+    });
+
+    const { stage, rerenderWith } = renderView({ source, fit: 'width', drawerWidth: 0 });
+    const img = await screen.findByRole('img', { name: 'Página 1 de 10' });
+
+    let stageWidth = 1440;
+    let imgHeight = 7200;
+    Object.defineProperty(stage, 'clientWidth', { configurable: true, get: () => stageWidth });
+    vi.spyOn(img, 'getBoundingClientRect').mockImplementation(() => ({
+      x: 0,
+      y: -scrollY,
+      top: -scrollY,
+      left: 0,
+      right: stageWidth,
+      bottom: imgHeight - scrollY,
+      width: stageWidth,
+      height: imgHeight,
+      toJSON: () => ({}),
+    }));
+
+    // User scrolls to y = 2100 -> middle = 2550 -> fraction = 2550 / 7200.
+    scrollY = 2100;
+    window.dispatchEvent(new Event('scroll'));
+    const callsBefore = source.calls.length;
+
+    for (let i = 0; i < 10; i += 1) {
+      stageWidth = 1020;
+      imgHeight = 5100;
+      rerenderWith({ fit: 'width', drawerWidth: 420 });
+      expect(scrollY).toBeCloseTo((2550 / 7200) * 5100 - 450, 1);
+
+      stageWidth = 1440;
+      imgHeight = 7200;
+      rerenderWith({ fit: 'width', drawerWidth: 0 });
+      expect(scrollY).toBeCloseTo(2100, 1);
+    }
+
+    expect(source.calls.length).toBe(callsBefore);
+  });
+
+  it('does not fight scroll when only window height changes in width fit', async () => {
+    const source = new FakeSource();
+    let innerHeight = 780;
+    Object.defineProperty(window, 'innerHeight', {
+      configurable: true,
+      get: () => innerHeight,
+    });
+    let scrollY = 0;
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      get: () => scrollY,
+    });
+    scrollTo.mockImplementation((arg?: ScrollToOptions | number, y?: number) => {
+      scrollY = typeof arg === 'number' ? (y ?? 0) : (arg?.top ?? 0);
+    });
+
+    const { stage } = renderView({ source, fit: 'width', drawerWidth: 0 });
+    const img = await screen.findByRole('img', { name: 'Página 1 de 10' });
+    Object.defineProperty(stage, 'clientWidth', { configurable: true, value: 390 });
+    vi.spyOn(img, 'getBoundingClientRect').mockImplementation(() => ({
+      x: 0,
+      y: -scrollY,
+      top: -scrollY,
+      left: 0,
+      right: 390,
+      bottom: 2400 - scrollY,
+      width: 390,
+      height: 2400,
+      toJSON: () => ({}),
+    }));
+
+    scrollY = 300;
+    window.dispatchEvent(new Event('scroll'));
+    scrollTo.mockClear();
+
+    for (let i = 1; i <= 8; i += 1) {
+      scrollY += 60;
+      window.dispatchEvent(new Event('wheel'));
+      innerHeight = 780 + i * 8;
+      window.dispatchEvent(new Event('resize'));
+    }
+
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(scrollY).toBe(780);
+  });
+
+  it('intent alone (wheel/tap without moving scrollY) does not release the width-fit anchor', async () => {
+    const source = new FakeSource();
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true });
+    let scrollY = 0;
+    Object.defineProperty(window, 'scrollY', {
+      configurable: true,
+      get: () => scrollY,
+    });
+    scrollTo.mockImplementation((arg?: ScrollToOptions | number, y?: number) => {
+      scrollY = typeof arg === 'number' ? (y ?? 0) : (arg?.top ?? 0);
+    });
+
+    const { stage, rerenderWith } = renderView({ source, fit: 'width', drawerWidth: 0 });
+    const img = await screen.findByRole('img', { name: 'Página 1 de 10' });
+
+    let stageWidth = 1440;
+    let imgHeight = 7200;
+    Object.defineProperty(stage, 'clientWidth', { configurable: true, get: () => stageWidth });
+    vi.spyOn(img, 'getBoundingClientRect').mockImplementation(() => ({
+      x: 0,
+      y: -scrollY,
+      top: -scrollY,
+      left: 0,
+      right: stageWidth,
+      bottom: imgHeight - scrollY,
+      width: stageWidth,
+      height: imgHeight,
+      toJSON: () => ({}),
+    }));
+
+    scrollY = 2100;
+    window.dispatchEvent(new Event('scroll'));
+
+    // Drawer opens -> narrows to 1020 / 5100.
+    stageWidth = 1020;
+    imgHeight = 5100;
+    rerenderWith({ fit: 'width', drawerWidth: 420 });
+    const narrowedY = scrollY;
+    expect(narrowedY).toBeCloseTo((2550 / 7200) * 5100 - 450, 1);
+
+    // Dead-end wheel + scroll event at the same scrollY must NOT release or drift the anchor.
+    window.dispatchEvent(new WheelEvent('wheel', { deltaY: 1, bubbles: true }));
+    window.dispatchEvent(new Event('scroll'));
+
+    // Drawer closes -> must return to exact 2100.
+    stageWidth = 1440;
+    imgHeight = 7200;
+    rerenderWith({ fit: 'width', drawerWidth: 0 });
+    expect(scrollY).toBeCloseTo(2100, 1);
+  });
+
+  describe('the width-fit anchor is what is on screen when the width changes', () => {
+    async function setup() {
+      let innerHeight = 900;
+      Object.defineProperty(window, 'innerHeight', { configurable: true, get: () => innerHeight });
+      let scrollY = 0;
+      Object.defineProperty(window, 'scrollY', { configurable: true, get: () => scrollY });
+      scrollTo.mockImplementation((arg?: ScrollToOptions | number, y?: number) => {
+        scrollY = typeof arg === 'number' ? (y ?? 0) : (arg?.top ?? 0);
+      });
+      const { stage, rerenderWith } = renderView({
+        source: new FakeSource(),
+        fit: 'width',
+        drawerWidth: 0,
+      });
+      const img = await screen.findByRole('img', { name: 'Página 1 de 10' });
+      let width = 1440;
+      Object.defineProperty(stage, 'clientWidth', { configurable: true, get: () => width });
+      vi.spyOn(img, 'getBoundingClientRect').mockImplementation(
+        () => new DOMRect(0, -scrollY, width, width * 5),
+      );
+      scrollY = 2100;
+      window.dispatchEvent(new Event('scroll'));
+      return {
+        y: () => scrollY,
+        /** Moves the page without its scroll event, as in the instant before it arrives. */
+        moveTo: (next: number) => {
+          scrollY = next;
+        },
+        drawer: (open: boolean) => {
+          width = open ? 1020 : 1440;
+          rerenderWith({ fit: 'width', drawerWidth: open ? 420 : 0 });
+        },
+        resizeHeight: (next: number) => {
+          innerHeight = next;
+          window.dispatchEvent(new Event('resize'));
+        },
+      };
+    }
+
+    afterEach(() => {
+      Reflect.deleteProperty(document.documentElement, 'scrollHeight');
+    });
+
+    const setDocumentHeight = (value: number) =>
+      Object.defineProperty(document.documentElement, 'scrollHeight', {
+        value,
+        configurable: true,
+      });
+
+    it('after the window got taller with the drawer closed or open', async () => {
+      const view = await setup();
+      setDocumentHeight(7200);
+      view.resizeHeight(1100);
+      expect(view.y()).toBe(2100);
+      view.drawer(true);
+      expect(view.y()).toBeCloseTo((2650 / 7200) * 5100 - 550, 1);
+      view.drawer(false);
+      expect(view.y()).toBeCloseTo(2100, 1);
+
+      view.drawer(true);
+      const narrowY = view.y();
+      view.resizeHeight(900);
+      expect(view.y()).toBe(narrowY);
+      view.drawer(false);
+      expect(view.y()).toBeCloseTo(((narrowY + 450) / 5100) * 7200 - 450, 1);
+    });
+
+    it('after a scroll whose event has not arrived', async () => {
+      const view = await setup();
+      setDocumentHeight(7200);
+      view.moveTo(3000);
+      view.drawer(true);
+      expect(view.y()).toBeCloseTo((3450 / 7200) * 5100 - 450, 1);
+
+      view.moveTo(1000);
+      view.drawer(false);
+      expect(view.y()).toBeCloseTo((1450 / 5100) * 7200 - 450, 1);
+    });
+
+    it('when the shorter page pushed the scroll up to its end', async () => {
+      const view = await setup();
+      setDocumentHeight(7200);
+      view.moveTo(6300);
+      window.dispatchEvent(new Event('scroll'));
+      // The browser already did this when the width of the drawer is applied.
+      setDocumentHeight(5100);
+      view.moveTo(4200);
+      view.drawer(true);
+      expect(view.y()).toBeCloseTo((6750 / 7200) * 5100 - 450, 1);
+    });
+  });
 });
 
 describe('SinglePageView taps', () => {

@@ -1,0 +1,32 @@
+/*
+ * Wrappers of `ReaderSettingsForm`: each repeats the padding of the scroll box it sits in, so that
+ * the sticky footer covers it. The column also takes the footer to the bottom of a tall panel.
+ */
+.readerSheet,
+.dialog,
+.sheet,
+.drawer {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.readerSheet {
+  --settings-inset-x: 20px;
+  --settings-inset-bottom: 20px;
+}
+
+.dialog {
+  --settings-inset-x: 24px;
+  --settings-inset-bottom: 24px;
+}
+
+.sheet {
+  --settings-inset-x: 20px;
+  --settings-inset-bottom: 16px;
+}
+
+.drawer {
+  --settings-inset-x: 20px;
+  --settings-inset-bottom: 20px;
+}

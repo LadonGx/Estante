@@ -4,12 +4,14 @@ import { createHash } from 'node:crypto';
 import type { createMemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readerPath, workPath } from '../../../app/routes';
-import { mockViewport, renderApp, renderAppNow } from '../../../app/test-utils';
+import { renderApp, renderAppNow } from '../../../app/test-utils';
+import { DESKTOP_QUERY, READER_DESKTOP_QUERY } from '../../../app/use-media-query';
 import {
   FEEDBACK_LABELS,
+  READER_CONTROLS_LABELS,
   READER_ERROR_LABELS,
   READER_LABELS,
-  READER_SETTINGS_LABELS,
+  READER_OPTIONS_LABELS,
   REIMPORT_LABELS,
 } from '../../../constants/labels';
 import { resetDbForTests } from '../../../data/db';
@@ -41,6 +43,24 @@ const originalRaf = window.requestAnimationFrame;
 const originalCancelRaf = window.cancelAnimationFrame;
 const originalCreateObjectURL = URL.createObjectURL;
 const originalRevokeObjectURL = URL.revokeObjectURL;
+const originalShowModal = HTMLDialogElement.prototype.showModal;
+const originalClose = HTMLDialogElement.prototype.close;
+
+function mockReaderViewport(queries: ReadonlySet<string>): void {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: queries.has(query),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  );
+}
 
 let store: MemoryFileStore;
 let scrollToSpy: ReturnType<typeof vi.fn>;
@@ -69,7 +89,14 @@ beforeEach(async () => {
   await resetDbForTests();
   store = new MemoryFileStore();
   setFileStore(store);
-  mockViewport(true);
+  mockReaderViewport(new Set([DESKTOP_QUERY, READER_DESKTOP_QUERY]));
+
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
 
   let urlCounter = 0;
   URL.createObjectURL = vi.fn(() => `blob:visual-reader-test-${++urlCounter}`);
@@ -108,6 +135,8 @@ afterEach(() => {
   window.cancelAnimationFrame = originalCancelRaf;
   URL.createObjectURL = originalCreateObjectURL;
   URL.revokeObjectURL = originalRevokeObjectURL;
+  HTMLDialogElement.prototype.showModal = originalShowModal;
+  HTMLDialogElement.prototype.close = originalClose;
   Reflect.deleteProperty(document, 'fullscreenEnabled');
   Reflect.deleteProperty(document, 'fullscreenElement');
   Reflect.deleteProperty(document, 'exitFullscreen');
@@ -223,7 +252,7 @@ function readerRoot(): HTMLElement {
 }
 
 function hudIsVisible(): boolean {
-  return screen.getByTestId('reader-hud-chips').getAttribute('aria-hidden') === 'false';
+  return screen.getByTestId('reader-controls').getAttribute('aria-hidden') === 'false';
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -282,7 +311,10 @@ describe('VisualReader direction (AC 4)', () => {
   });
 
   it('the centre tap toggles the HUD and clicks inside the HUD never turn pages or toggle it', async () => {
-    const { files } = await seedWork([{ label: 'Cap. 1', pages: 5 }]);
+    const { files } = await seedWork([
+      { label: 'Cap. 1', pages: 5 },
+      { label: 'Cap. 2', pages: 4 },
+    ]);
     await openReader(files[0]!, 5);
     expect(hudIsVisible()).toBe(true);
 
@@ -291,11 +323,13 @@ describe('VisualReader direction (AC 4)', () => {
     tapAt(0.5);
     expect(hudIsVisible()).toBe(true);
 
-    const filesButton = screen.getByRole('button', { name: READER_LABELS.files });
-    fireEvent.pointerDown(filesButton, { pointerId: 1, button: 0, clientX: 880, clientY: 100 });
-    fireEvent.pointerUp(filesButton, { pointerId: 1, button: 0, clientX: 880, clientY: 100 });
-    fireEvent.click(filesButton);
-    expect(screen.getByRole('dialog', { name: READER_LABELS.files })).toBeInTheDocument();
+    const chaptersButton = screen.getByRole('button', { name: READER_CONTROLS_LABELS.chapters });
+    fireEvent.pointerDown(chaptersButton, { pointerId: 1, button: 0, clientX: 880, clientY: 100 });
+    fireEvent.pointerUp(chaptersButton, { pointerId: 1, button: 0, clientX: 880, clientY: 100 });
+    fireEvent.click(chaptersButton);
+    expect(
+      screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.chapters }),
+    ).toBeInTheDocument();
     expect(currentPage()).toBe(1);
     expect(hudIsVisible()).toBe(true);
   });
@@ -384,13 +418,11 @@ describe('VisualReader per-work settings (AC 7)', () => {
     expect(readerRoot()).toHaveAttribute('data-background', 'default');
 
     press('s');
-    const dialog = screen.getByRole('dialog', { name: READER_LABELS.settings });
+    const dialog = screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.settingsTitle });
     expect(dialog).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('radio', { name: READER_SETTINGS_LABELS.backgroundOled }));
+    fireEvent.click(screen.getByRole('radio', { name: READER_OPTIONS_LABELS.backgroundOled }));
     await waitFor(() => expect(readerRoot()).toHaveAttribute('data-background', 'oled'));
-    fireEvent.click(
-      screen.getByRole('radio', { name: READER_SETTINGS_LABELS.readingModeLongStrip }),
-    );
+    fireEvent.click(screen.getByRole('radio', { name: READER_OPTIONS_LABELS.modeLongStrip }));
     await waitFor(() => expect(document.querySelector('[data-index="0"]')).not.toBeNull());
 
     // Work B keeps its own (default) settings: black-less stage and single page mode.
@@ -751,66 +783,229 @@ describe('VisualReader "Importar de novo" and "Tentar de novo" (spec 12)', () =>
 });
 
 describe('VisualReader keyboard and panels (AC 12)', () => {
-  it('C, S and ? open the files drawer, the settings sheet and the shortcuts overlay', async () => {
-    const { files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+  it('C, S and ? open the chapters drawer, the settings drawer and the shortcuts dialog, and their own key closes them', async () => {
+    const { files } = await seedWork([
+      { label: 'Cap. 1', pages: 3 },
+      { label: 'Cap. 2', pages: 2 },
+    ]);
     await openReader(files[0]!, 3);
 
     expect(press('c')).toBe(false);
-    expect(screen.getByRole('dialog', { name: READER_LABELS.files })).toBeInTheDocument();
-    press('Escape');
+    expect(
+      screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.chapters }),
+    ).toBeInTheDocument();
+    press('c');
     expect(screen.queryByRole('dialog')).toBeNull();
 
     press('s');
-    expect(screen.getByRole('dialog', { name: READER_LABELS.settings })).toBeInTheDocument();
-    press('Escape');
+    expect(
+      screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.settingsTitle }),
+    ).toBeInTheDocument();
+    press('s');
+    expect(screen.queryByRole('dialog')).toBeNull();
 
     press('?');
-    expect(screen.getByRole('dialog', { name: READER_LABELS.shortcuts })).toBeInTheDocument();
-    press('Escape');
+    expect(
+      screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.shortcutsTitle }),
+    ).toBeInTheDocument();
+    press('?');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // Held-down key (repeat) does not toggle panels.
+    press('s', { repeat: true });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('while a panel is open only Esc is handled: pages do not turn and the HUD does not toggle', async () => {
-    const { files } = await seedWork([{ label: 'Cap. 1', pages: 4 }]);
+  it('one-file work omits chapters controls and ignores C', async () => {
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
+    await openReader(files[0]!, 3);
+
+    expect(screen.queryByRole('button', { name: READER_CONTROLS_LABELS.chapters })).toBeNull();
+    expect(press('c')).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('while a panel is open only Esc and its own key are handled: pages do not turn and the HUD does not toggle', async () => {
+    const { files } = await seedWork([
+      { label: 'Cap. 1', pages: 4 },
+      { label: 'Cap. 2', pages: 2 },
+    ]);
     await openReader(files[0]!, 4);
     press('s');
-    expect(screen.getByRole('dialog', { name: READER_LABELS.settings })).toBeInTheDocument();
+    expect(
+      screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.settingsTitle }),
+    ).toBeInTheDocument();
 
     expect(press('ArrowRight')).toBe(true);
-    expect(press(' ')).toBe(true);
+    expect(press(' ')).toBe(false);
+    expect(press('PageDown')).toBe(false);
+    expect(press('End')).toBe(false);
+    expect(press('Home')).toBe(false);
+    expect(press('ArrowDown')).toBe(false);
     press('x');
     press('c');
     expect(currentPage()).toBe(1);
     expect(hudIsVisible()).toBe(true);
-    expect(screen.queryByRole('dialog', { name: READER_LABELS.files })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: READER_CONTROLS_LABELS.chapters })).toBeNull();
+
+    // Also when focus is inside the drawer title in longStrip mode: scroll keys are prevented
+    // so they cannot scroll the reading document behind it.
+    fireEvent.click(screen.getByRole('radio', { name: READER_OPTIONS_LABELS.modeLongStrip }));
+    await waitFor(() => expect(document.querySelector('[data-index="0"]')).not.toBeNull());
+    const heading = screen.getByRole('heading', { name: READER_CONTROLS_LABELS.settingsTitle });
+    heading.focus();
+    for (const key of ['PageDown', 'PageUp', 'Home', 'End', ' ', 'ArrowDown', 'ArrowUp']) {
+      expect(fireEvent.keyDown(heading, { key })).toBe(false);
+    }
 
     press('Escape');
     expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: READER_CONTROLS_LABELS.readingModeCurrent(READER_CONTROLS_LABELS.modeLongStrip),
+      }),
+    );
+    await waitFor(() => expect(document.querySelector('[data-index]')).toBeNull());
     press('ArrowRight');
     expect(currentPage()).toBe(2);
   });
 
   it('Esc closes the topmost thing (panel, then the end card) and then goes back to the work', async () => {
-    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 2 }]);
+    const { workId, files } = await seedWork([
+      { label: 'Cap. 1', pages: 2 },
+      { label: 'Cap. 2', pages: 2 },
+    ]);
     const router = await openReader(files[0]!, 2);
 
     press('End');
     press('ArrowRight');
-    expect(screen.getByRole('heading', { name: READER_LABELS.finishedWork })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: READER_LABELS.nextUp('Cap. 2') }),
+    ).toBeInTheDocument();
     press('c');
-    expect(screen.getByRole('dialog', { name: READER_LABELS.files })).toBeInTheDocument();
+    expect(
+      screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.chapters }),
+    ).toBeInTheDocument();
 
     press('Escape'); // the panel first
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByRole('heading', { name: READER_LABELS.finishedWork })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: READER_LABELS.nextUp('Cap. 2') }),
+    ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(readerPath(files[0]!.id));
 
     press('Escape'); // then the end card
-    expect(screen.queryByRole('heading', { name: READER_LABELS.finishedWork })).toBeNull();
+    expect(screen.queryByRole('heading', { name: READER_LABELS.nextUp('Cap. 2') })).toBeNull();
     expect(router.state.location.pathname).toBe(readerPath(files[0]!.id));
 
     press('Escape'); // then back to the work
     await waitFor(() => expect(router.state.location.pathname).toBe(workPath(workId)));
+  });
+
+  it('Esc in full screen (and right after leaving) does nothing in the reader, and the next Esc works', async () => {
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 2 }]);
+    const router = await openReader(files[0]!, 2);
+
+    let now = 10_000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    let fullscreenElement: Element | null = document.documentElement;
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => fullscreenElement,
+    });
+
+    press('s');
+    expect(
+      screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.settingsTitle }),
+    ).toBeInTheDocument();
+
+    // Esc while fullscreen is active: panel stays open and stays in reader.
+    press('Escape');
+    expect(
+      screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.settingsTitle }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(readerPath(files[0]!.id));
+
+    // Esc within 300 ms of fullscreenchange: still ignored.
+    fullscreenElement = null;
+    act(() => {
+      document.dispatchEvent(new Event('fullscreenchange'));
+    });
+    now += 200;
+    press('Escape');
+    expect(
+      screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.settingsTitle }),
+    ).toBeInTheDocument();
+
+    // After 300 ms: first Esc closes panel, second Esc goes back to work.
+    now += 200;
+    press('Escape');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(router.state.location.pathname).toBe(readerPath(files[0]!.id));
+
+    press('Escape');
+    await waitFor(() => expect(router.state.location.pathname).toBe(workPath(workId)));
+  });
+
+  it('hides controls inert while keeping the progress bar and open panels interactive', async () => {
+    const { files } = await seedWork([{ label: 'Cap. 1', pages: 4 }]);
+    await openReader(files[0]!, 4);
+
+    const settingsBtn = screen.getByRole('button', { name: READER_CONTROLS_LABELS.settings });
+    settingsBtn.focus();
+    expect(settingsBtn).toHaveFocus();
+
+    press('x');
+    expect(hudIsVisible()).toBe(false);
+    expect(screen.getByTestId('reader-controls')).toHaveAttribute('inert');
+    expect(settingsBtn).not.toHaveFocus();
+    expect(
+      screen.getByRole('slider', { name: READER_CONTROLS_LABELS.pageBar }),
+    ).toBeInTheDocument();
+
+    press('s');
+    const dialog = screen.getByRole('dialog', { name: READER_CONTROLS_LABELS.settingsTitle });
+    expect(dialog).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: READER_OPTIONS_LABELS.done }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('mode button cycles single <-> longStrip (also from stored double) and preserves panel edits', async () => {
+    const { workId, files } = await seedWork([{ label: 'Cap. 1', pages: 5 }]);
+    await saveVisual(workId, { mode: 'double' });
+    await openReader(files[0]!, 5);
+
+    press('ArrowRight');
+    expect(currentPage()).toBe(2);
+
+    // Stored `double` shows as single, so the mode button switches to longStrip and keeps page 2.
+    press('s');
+    fireEvent.click(screen.getByRole('radio', { name: READER_OPTIONS_LABELS.backgroundWhite }));
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: READER_CONTROLS_LABELS.readingModeCurrent(READER_CONTROLS_LABELS.modeSingle),
+      }),
+    );
+
+    await waitFor(async () => {
+      const stored = await readerSettingsRepo.getByWork(workId);
+      expect(stored?.visual.background).toBe('white');
+      expect(stored?.visual.mode).toBe('longStrip');
+    });
+    expect(currentPage()).toBe(2);
+
+    // Two quick presses return to the starting mode (longStrip -> single -> longStrip).
+    const updateSpy = vi.spyOn(readerSettingsRepo, 'updateFields');
+    const modeBtn = await screen.findByRole('button', {
+      name: READER_CONTROLS_LABELS.readingModeCurrent(READER_CONTROLS_LABELS.modeLongStrip),
+    });
+    fireEvent.click(modeBtn);
+    fireEvent.click(modeBtn);
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(2));
+    await waitFor(async () => {
+      const stored = await readerSettingsRepo.getByWork(workId);
+      expect(stored?.visual.mode).toBe('longStrip');
+    });
   });
 
   it('X toggles the HUD, and letters are ignored while a text field has focus', async () => {
@@ -862,7 +1057,7 @@ describe('VisualReader keyboard and panels (AC 12)', () => {
     act(() => {
       document.dispatchEvent(new Event('fullscreenchange'));
     });
-    const exit = await screen.findByRole('button', { name: READER_LABELS.exitFullscreen });
+    const exit = await screen.findByRole('button', { name: READER_CONTROLS_LABELS.exitFullscreen });
     fireEvent.click(exit);
     expect(exitFullscreen).toHaveBeenCalledTimes(1);
 
@@ -871,7 +1066,7 @@ describe('VisualReader keyboard and panels (AC 12)', () => {
       document.dispatchEvent(new Event('fullscreenchange'));
     });
     expect(
-      await screen.findByRole('button', { name: READER_LABELS.fullscreen }),
+      await screen.findByRole('button', { name: READER_CONTROLS_LABELS.fullscreen }),
     ).toBeInTheDocument();
   });
 
@@ -904,7 +1099,7 @@ describe('VisualReader keyboard and panels (AC 12)', () => {
     const { files } = await seedWork([{ label: 'Cap. 1', pages: 3 }]);
     await openReader(files[0]!, 3);
 
-    expect(screen.queryByRole('button', { name: READER_LABELS.fullscreen })).toBeNull();
+    expect(screen.queryByRole('button', { name: READER_CONTROLS_LABELS.fullscreen })).toBeNull();
     press('f');
     expect(requestFullscreen).not.toHaveBeenCalled();
   });

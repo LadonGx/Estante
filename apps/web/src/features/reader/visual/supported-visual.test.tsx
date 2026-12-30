@@ -51,9 +51,10 @@ describe('reader skeleton', () => {
     // Only what the skeleton reads of a session.
     const session = {
       file: { format: 'cbz', label: 'Cap. 1' },
+      files: [],
       work: { id: 'work-1', title: 'Obra de teste' },
       readerSettings: { visual: visual(mode, fit), text: DEFAULT_READER_SETTINGS.text },
-    } as ReaderSession;
+    } as unknown as ReaderSession;
     const { unmount } = render(
       <MemoryRouter>
         <ReaderLoading session={session} show />

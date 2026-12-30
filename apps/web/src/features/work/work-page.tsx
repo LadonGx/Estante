@@ -29,6 +29,7 @@ import {
   ReaderSettingsForm,
   type ReaderSettingsSection,
 } from '../reader/settings-panel/reader-settings-form';
+import hostStyles from '../reader/settings-panel/settings-host.module.css';
 import { ConfirmDeleteDialog } from './confirm-delete-dialog';
 import { EditWorkDialog } from './edit-work-dialog';
 import { FileList } from './file-list';
@@ -458,18 +459,15 @@ export function WorkPage(): ReactElement {
           open
           onClose={() => setSettingsOpen(false)}
           title={WORK_LABELS.settingsTitle}
-          footer={
-            <Button variant="primary" onClick={() => setSettingsOpen(false)}>
-              {WORK_LABELS.done}
-            </Button>
-          }
         >
-          <ReaderSettingsForm
-            workId={work.id}
-            kind={work.kind}
-            sections={settingsSections}
-            value={readerSettingsValue}
-          />
+          <div className={settingsForm === 'sheet' ? hostStyles.sheet : hostStyles.dialog}>
+            <ReaderSettingsForm
+              workId={work.id}
+              sections={settingsSections}
+              value={readerSettingsValue}
+              onDone={() => setSettingsOpen(false)}
+            />
+          </div>
         </SettingsModal>
       ) : null}
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FALLBACK_VIEWPORT_WIDTH,
   LONG_STRIP_MAX_WIDTH,
+  captureViewportAnchor,
   clampPageIndex,
   computeColumnWidth,
   computeOverscanCount,
@@ -12,6 +13,7 @@ import {
   measureDocumentTop,
   recordMeasuredHeight,
   resolveCurrentPageIndex,
+  scrollYForViewportAnchor,
   syncHeightMapForWidth,
 } from './long-strip-metrics';
 import type { PageSpan } from './long-strip-metrics';
@@ -62,21 +64,41 @@ describe('height estimation and measured height map', () => {
     expect(getEstimatedPageHeight(heights, 1, 900)).toBe(1260);
   });
 
-  it('clears the measured height map when the column width changes', () => {
+  it('scales the measured height map by width ratio without drift across repeated cycles', () => {
     const heights = new Map<number, number>();
-    recordMeasuredHeight(heights, 0, 1420);
+    recordMeasuredHeight(heights, 0, 1421);
     recordMeasuredHeight(heights, 149, 1380);
     recordMeasuredHeight(heights, 150, 1510);
 
-    // Same width keeps cached heights so scrolling back or jumping stays stable.
+    // Same width keeps cached heights unchanged.
     expect(syncHeightMapForWidth(heights, 900, 900)).toBe(false);
     expect(heights.size).toBe(3);
     expect(getEstimatedPageHeight(heights, 150, 900)).toBe(1510);
 
-    // Width change (resize or fit switch) invalidates all previous measurements.
-    expect(syncHeightMapForWidth(heights, 900, 1440)).toBe(true);
-    expect(heights.size).toBe(0);
-    expect(getEstimatedPageHeight(heights, 150, 1440)).toBe(Math.round((1440 * 7) / 5));
+    // Repeated narrowing and widening scales measured heights and returns to the exact original.
+    for (let i = 0; i < 10; i += 1) {
+      expect(syncHeightMapForWidth(heights, 900, 600)).toBe(true);
+      expect(getEstimatedPageHeight(heights, 0, 600)).toBe(Math.round((1421 * 600) / 900));
+      expect(syncHeightMapForWidth(heights, 600, 900)).toBe(true);
+    }
+    expect(getEstimatedPageHeight(heights, 0, 900)).toBe(1421);
+    expect(getEstimatedPageHeight(heights, 149, 900)).toBe(1380);
+    expect(getEstimatedPageHeight(heights, 150, 900)).toBe(1510);
+  });
+
+  it('captures and restores the page fraction at the middle of the viewport', () => {
+    const items: PageSpan[] = [
+      { index: 0, start: 0, end: 3000 },
+      { index: 1, start: 3000, end: 6000 },
+    ];
+    // scrollY=1200, viewportHeight=900 -> center=1650 -> page 0, fraction=1650/3000 = 0.55
+    const anchor = captureViewportAnchor(items, 1200, 900);
+    expect(anchor).toEqual({ pageIndex: 0, fraction: 0.55 });
+
+    // Column narrows so page 0 is now 2000px tall -> 0.55 * 2000 - 450 = 650
+    expect(scrollYForViewportAnchor(anchor!, 0, 2000, 900)).toBeCloseTo(650, 6);
+    // Column widens back to 3000px -> 0.55 * 3000 - 450 = 1200
+    expect(scrollYForViewportAnchor(anchor!, 0, 3000, 900)).toBeCloseTo(1200, 6);
   });
 });
 

@@ -62,3 +62,4 @@ export type {
 } from './toast';
 
 export { useDelayedLoading } from './use-delayed-loading';
+export { isFullscreenEscape } from './use-modal-dialog';

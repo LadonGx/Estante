@@ -2,6 +2,7 @@ import {
   fileCountNoun,
   type AppSettings,
   type FileCountUnit,
+  type ProgressBarPosition,
   type Work,
   type WorkKind,
 } from '@estante/shared';
@@ -233,7 +234,6 @@ export const WORK_LABELS = {
   size: 'Tamanho',
   addedAt: 'Adicionada em',
   metadataCredit: 'Dados do AniList',
-  done: 'Concluir',
   settingsTitle: 'Configurações',
   synopsis: 'Sinopse',
   showMore: 'Mostrar mais',
@@ -309,7 +309,6 @@ export const FILE_LIST_LABELS = {
   unread: 'Não lido',
   percent: (value: number): string => `${value}%`,
   progressOf: (label: string): string => `Progresso de ${label}`,
-  more: 'Mais opções',
   markRead: 'Marcar como lido',
   markUnread: 'Marcar como não lido',
   technicalDetails: 'Detalhes do arquivo',
@@ -352,24 +351,7 @@ export const TECH_LABELS = {
 
 export const READER_SETTINGS_LABELS = {
   savedForThisWork: 'Salvo apenas para esta obra.',
-  layout: 'Layout',
-  display: 'Exibição',
   text: 'Texto',
-  readingMode: 'Modo de leitura',
-  readingModeSingle: 'Página única',
-  readingModeLongStrip: 'Rolagem contínua',
-  direction: 'Direção de leitura',
-  directionKindDefault: (resolved: 'RTL' | 'LTR'): string => `Padrão do tipo (${resolved})`,
-  directionRtl: 'Direita → esquerda',
-  directionLtr: 'Esquerda → direita',
-  directionHint: 'Zonas de toque, teclado e gestos seguem esta direção.',
-  imageSize: 'Tamanho da imagem',
-  fitScreen: 'Ajustar à tela',
-  fitWidth: 'Ajustar à largura',
-  readerBackground: 'Fundo do leitor',
-  backgroundDefault: 'Padrão',
-  backgroundOled: 'Preto OLED',
-  backgroundWhite: 'Branco',
   theme: 'Tema',
   themePaper: 'Papel',
   themeSepia: 'Sépia',
@@ -383,7 +365,6 @@ export const READER_SETTINGS_LABELS = {
   fontSizeIncrease: 'Aumentar tamanho da fonte',
   columnWidth: 'Largura da coluna',
   columnWidthValue: (ch: number): string => `${ch} ch`,
-  restoreDefaults: 'Restaurar padrões',
 } as const;
 
 /** Texts of the visual reader (feature 07). */
@@ -391,8 +372,6 @@ export const READER_LABELS = {
   notFound: 'Arquivo não encontrado ou removido',
   backToLibrary: BACK_TO_LIBRARY,
   backToWork: 'Voltar para a obra',
-  epubUnavailable: 'O leitor de EPUB ainda não está disponível.',
-  pdfUnavailable: 'O leitor de PDF ainda não está disponível.',
   pageAlt: (page: number, total: number): string => `Página ${page} de ${total}`,
   nextUp: (label: string): string => `Próximo: ${label}`,
   readNext: 'Ler próximo',
@@ -400,8 +379,6 @@ export const READER_LABELS = {
   previousFile: 'Arquivo anterior',
   nextFile: 'Próximo arquivo',
   filePosition: (position: number, count: number): string => `${position}/${count}`,
-  pageSlider: 'Página',
-  pagePosition: (page: number, total: number): string => `${page} / ${total}`,
   tools: 'Ferramentas do leitor',
   back: 'Voltar',
   files: 'Arquivos',
@@ -414,20 +391,95 @@ export const READER_LABELS = {
   currentFile: 'Arquivo atual',
 } as const;
 
-/** Shortcut cheat sheet of the visual reader (feature 07). */
-export const READER_SHORTCUTS: ReadonlyArray<{ keys: string; description: string }> = [
-  { keys: '← / →', description: 'Página anterior / próxima (segue a direção de leitura)' },
-  { keys: 'Espaço', description: 'Próxima página' },
-  { keys: 'PageUp / PageDown', description: 'Página anterior / próxima' },
-  { keys: 'Home / End', description: 'Primeira / última página' },
-  { keys: '↑ / ↓', description: 'Rolar a página na rolagem contínua' },
-  { keys: 'X', description: 'Mostrar ou ocultar os controles' },
-  { keys: 'C', description: 'Arquivos' },
-  { keys: 'S', description: 'Configurações' },
-  { keys: 'F', description: 'Tela cheia' },
-  { keys: '?', description: 'Atalhos' },
-  { keys: 'Esc', description: 'Fechar o painel aberto ou voltar para a obra' },
+export const PROGRESS_BAR_LABELS = {
+  title: 'Barra de progresso',
+  positions: {
+    left: 'Esquerda',
+    top: 'Topo',
+    right: 'Direita',
+    bottom: 'Base',
+    hidden: 'Oculta',
+  } satisfies Record<ProgressBarPosition, string>,
+  appHint: 'Vale para as obras em que você não escolheu outra posição.',
+  workHint: 'Clique em um trecho para ir até a página.',
+} as const;
+
+/** Texts of the shared reader controls (feature 17). */
+export const READER_CONTROLS_LABELS = {
+  tools: 'Ferramentas do leitor',
+  chapters: 'Capítulos',
+  volumes: 'Volumes',
+  readingMode: 'Modo de leitura',
+  /** Accessible name of the button: it says the mode in use. */
+  readingModeCurrent: (mode: string): string => `Modo de leitura: ${mode}`,
+  modeSingle: 'Página única',
+  modeLongStrip: 'Rolagem',
+  fullscreen: 'Tela cheia',
+  exitFullscreen: 'Sair da tela cheia',
+  settings: 'Configurações',
+  settingsTitle: 'Configurações do leitor',
+  settingsSubtitle: 'Salvas só para esta obra.',
+  shortcuts: 'Atalhos',
+  shortcutsTitle: 'Atalhos de teclado',
+  backToWork: 'Voltar para a obra',
+  previousChapter: 'Capítulo anterior',
+  nextChapter: 'Próximo capítulo',
+  previousVolume: 'Volume anterior',
+  nextVolume: 'Próximo volume',
+  /** Second format of the top: "Cap. 12 · 5 de 5". */
+  positionOf: (position: number, count: number): string => `${position} de ${count}`,
+  openChapters: (current: string): string => `Abrir a lista. Atual: ${current}`,
+  currentChapter: 'Lendo agora',
+  pageBar: 'Página',
+  pageOf: (page: number, total: number): string => `${page} de ${total}`,
+  pageAnnouncement: (page: number, total: number): string => `Página ${page} de ${total}`,
+  pageShort: (page: number, total: number): string => `Pág. ${page} de ${total}`,
+} as const;
+
+/** Shortcut cheat sheet of the shared reader controls (feature 17). */
+export const READER_CONTROLS_SHORTCUTS: ReadonlyArray<{
+  keys: readonly string[];
+  action: 'pages' | 'controls' | 'chapters' | 'fullscreen' | 'settings' | 'shortcuts' | 'back';
+  description: string;
+}> = [
+  { keys: ['←', '→'], action: 'pages', description: 'Próxima página e página anterior' },
+  { keys: ['Espaço'], action: 'pages', description: 'Próxima página' },
+  { keys: ['PageUp', 'PageDown'], action: 'pages', description: 'Página anterior e próxima' },
+  { keys: ['Home', 'End'], action: 'pages', description: 'Primeira e última página' },
+  { keys: ['X'], action: 'controls', description: 'Mostrar ou esconder os controles' },
+  { keys: ['C'], action: 'chapters', description: 'Capítulos' },
+  { keys: ['F'], action: 'fullscreen', description: 'Tela cheia' },
+  { keys: ['S'], action: 'settings', description: 'Configurações do leitor' },
+  { keys: ['?'], action: 'shortcuts', description: 'Atalhos de teclado' },
+  { keys: ['Esc'], action: 'back', description: 'Fechar o painel ou voltar para a obra' },
 ];
+
+/** Labels of the reader options panel (feature 17). */
+export const READER_OPTIONS_LABELS = {
+  groups: {
+    display: 'Exibição',
+    controls: 'Controles',
+  },
+  readingMode: 'Modo de leitura',
+  modeSingle: 'Página única',
+  modeLongStrip: 'Rolagem',
+  direction: 'Direção',
+  directionAuto: 'Automática',
+  directionLeft: 'Para a esquerda',
+  directionRight: 'Para a direita',
+  directionLeftShort: 'Esquerda',
+  directionRightShort: 'Direita',
+  imageSize: 'Tamanho da imagem',
+  sizeScreen: 'Tela',
+  sizeWidth: 'Largura',
+  background: 'Fundo',
+  backgroundDefault: 'Padrão',
+  backgroundOled: 'OLED',
+  backgroundWhite: 'Branco',
+  restore: 'Restaurar padrões',
+  done: 'Concluir',
+  restored: 'Padrões restaurados',
+} as const;
 
 /** Texts of the EPUB reader (feature 08). */
 export const EPUB_LABELS = {
@@ -565,6 +617,7 @@ export const FEEDBACK_LABELS = {
   themeFailed: 'Não deu para salvar o tema',
   persistFailed: 'Não deu para pedir a proteção do armazenamento',
   readerSettingsFailed: 'Não deu para salvar as configurações de leitura',
+  progressBarFailed: 'Não deu para salvar a barra de progresso',
   progressFailed: 'Não deu para salvar a posição de leitura',
   hideFromHistoryFailed: 'Não deu para remover do histórico',
   clearHistoryFailed: 'Não deu para limpar o histórico',
@@ -717,6 +770,7 @@ export const UNSUPPORTED_BROWSER_LABELS = {
 export const SETTINGS_SECTION_LABELS = {
   metadata: 'Idioma e metadados',
   appearance: 'Aparência',
+  reader: 'Leitor',
   storage: 'Armazenamento',
   showContinueReading: 'Mostrar “Continuar lendo”',
   storageUsed: 'Espaço usado pela Estante neste aparelho',

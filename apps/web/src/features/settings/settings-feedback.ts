@@ -11,6 +11,7 @@ export const SETTINGS_TOAST_KEYS = {
   organizeByFileName: 'settings:organize-by-file-name',
   metadataLanguage: 'settings:metadata-language',
   showContinueReading: 'settings:show-continue',
+  progressBar: 'settings:progress-bar',
   sidebar: 'settings:sidebar',
   theme: 'settings:theme',
   persistStorage: 'settings:persist-storage',
@@ -24,6 +25,7 @@ const seqByKey: Record<SettingKey, number> = {
   organizeByFileName: 0,
   metadataLanguage: 0,
   showContinueReading: 0,
+  progressBar: 0,
   sidebar: 0,
   theme: 0,
 };
@@ -131,6 +133,13 @@ export function saveShowContinueReading(
     FEEDBACK_LABELS.showContinueFailed,
     toast,
   );
+}
+
+export function saveProgressBar(
+  progressBar: AppSettings['progressBar'],
+  toast: ToastContextValue,
+): void {
+  saveAppSetting('progressBar', { progressBar }, FEEDBACK_LABELS.progressBarFailed, toast);
 }
 
 export function saveSidebarSetting(sidebar: boolean, toast: ToastContextValue): void {

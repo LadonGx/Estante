@@ -5,6 +5,8 @@ import styles from './segmented-control.module.css';
 export interface SegmentedOption<T extends string> {
   value: T;
   label: string;
+  /** Shown where the panel is narrow; the accessible name stays `label`. */
+  shortLabel?: string;
 }
 
 export interface SegmentedControlProps<T extends string> {
@@ -14,6 +16,8 @@ export interface SegmentedControlProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   size?: 'sm' | 'md';
+  /** `pill`: the full-width pill of the reader options, filled on the selected one. */
+  variant?: 'default' | 'pill';
 }
 
 export function SegmentedControl<T extends string>({
@@ -22,6 +26,7 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
   size = 'md',
+  variant = 'default',
 }: SegmentedControlProps<T>): ReactElement {
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const selectedIndex = options.findIndex((option) => option.value === value);
@@ -64,8 +69,12 @@ export function SegmentedControl<T extends string>({
     }
   }
 
+  const rootClassName = [styles.root, styles[size], variant === 'pill' ? styles.pill : '']
+    .filter(Boolean)
+    .join(' ');
+
   return (
-    <div className={`${styles.root} ${styles[size]}`} role="radiogroup" aria-label={label}>
+    <div className={rootClassName} role="radiogroup" aria-label={label}>
       {options.map((option, index) => {
         const isSelected = option.value === value;
         const isTabbable = isSelected || (selectedIndex === -1 && index === 0);
@@ -79,12 +88,20 @@ export function SegmentedControl<T extends string>({
             type="button"
             role="radio"
             aria-checked={isSelected}
+            aria-label={option.shortLabel === undefined ? undefined : option.label}
             tabIndex={isTabbable ? 0 : -1}
             className={isSelected ? `${styles.option} ${styles.selected}` : styles.option}
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => handleKeyDown(event, index)}
           >
-            {option.label}
+            {option.shortLabel === undefined ? (
+              option.label
+            ) : (
+              <>
+                <span className={styles.long}>{option.label}</span>
+                <span className={styles.short}>{option.shortLabel}</span>
+              </>
+            )}
           </button>
         );
       })}
