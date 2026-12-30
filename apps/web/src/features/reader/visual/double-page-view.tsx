@@ -92,13 +92,8 @@ export function DoublePageView({
     pagesOf(resolved.target).every((page) => live.has(page));
   const placeholder = useDelayedLoading(request !== null && shown !== null && !ready);
 
-  const reportedRef = useRef<number | null>(null);
   const valueOf = (spread: Spread): number =>
     spread.last === total - 1 ? total - 1 : spread.first;
-  const report = (page: number): void => {
-    reportedRef.current = page;
-    onPageChange(page);
-  };
 
   // A changed offset or a saved page moved from outside: corrections, never reported.
   const seenRef = useRef({ offset, pageIndex });
@@ -124,7 +119,7 @@ export function DoublePageView({
     const { target, anchor } = resolved;
     update({ anchor: settledAnchor(anchor, target, known), shown: target, request: null });
     const asked = model.request;
-    if (asked !== null && (asked.report || asked.steps !== 0)) report(valueOf(target));
+    if (asked !== null && (asked.report || asked.steps !== 0)) onPageChange(valueOf(target));
   });
 
   useImperativeHandle(ref, () => ({
@@ -137,8 +132,10 @@ export function DoublePageView({
       if (steps === pending.steps) {
         // Still on its way: nothing more to ask, and nothing was read yet.
         if (current.request !== null) return true;
-        // Opened at the end: asking for more is having read it.
-        if (step === 1 && reportedRef.current !== total - 1) report(total - 1);
+        // Asking for more at an end is having read up to it. The saved page may be elsewhere: the
+        // file opened there, or a correction showed the end without saving it.
+        const end = step === 1 ? total - 1 : 0;
+        if (pageIndex !== end) onPageChange(end);
         return false;
       }
       const backWhereItWas = pending.base === 'shown' && steps === 0;
@@ -150,7 +147,7 @@ export function DoublePageView({
       const page = Math.min(Math.max(index, 0), total - 1);
       if (page !== 0 && current.shown !== null && hasPage(current.shown, page)) {
         update({ ...current, request: null });
-        report(valueOf(current.shown));
+        onPageChange(valueOf(current.shown));
         return;
       }
       update({ ...current, request: { base: { jump: page }, steps: 0, report: true } });

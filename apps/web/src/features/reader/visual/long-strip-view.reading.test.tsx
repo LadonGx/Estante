@@ -966,6 +966,66 @@ describe('arriving at the end before the last page', () => {
     expect(strip.pages).toEqual([18]);
   });
 
+  describe('with the page before it still pending too, and arriving first', () => {
+    /** At the end with pages 18 and 19 pending, then page 18 arrives: 12 px taller. */
+    async function thePageAboveArrives(last: Natural) {
+      browser.endCard = 100;
+      const naturals: Natural[] = [...repeat(19, [900, 1350]), last];
+      const strip = await mount(naturals, { stripWidth: 10 }, []);
+      const above = ABOVE_LAST.slice(0, 18);
+      for (const y of [3000, 0, 2000]) {
+        userScrollTo(y);
+        await strip.load(above);
+      }
+      strip.pages.length = 0;
+      userScrollTo(maxScroll());
+      expect(strip.pages).toEqual([18]);
+
+      await strip.load([18]);
+      frame();
+      frame();
+      // The held point stays: the window is not pinned to the end, which is 12 px further now.
+      expect(maxScroll() - window.scrollY).toBeGreaterThan(2);
+      return strip;
+    }
+
+    it('reports a short last page once, when it settles', async () => {
+      const strip = await thePageAboveArrives([900, 100]);
+      await lastArrives(strip);
+      expect(window.scrollY).toBe(maxScroll());
+      expect(strip.pages).toEqual([18, 19]);
+    });
+
+    it('marks nothing with the window short of the end, until a scroll down gets there', async () => {
+      const strip = await thePageAboveArrives([900, 1350]);
+      await lastArrives(strip);
+      expect(maxScroll() - window.scrollY).toBeGreaterThan(2);
+      expect(strip.pages).toEqual([18]);
+
+      while (maxScroll() - window.scrollY > 3) push(strip, 1);
+      expect(strip.pages).toEqual([18]);
+      push(strip, 1);
+      expect(strip.pages).toEqual([18, 19]);
+    });
+
+    it('marks nothing with a tall last page', async () => {
+      const strip = await thePageAboveArrives([900, 9000]);
+      await lastArrives(strip);
+      expect(strip.pages).toEqual([18]);
+    });
+  });
+
+  it('a change of option that takes the window off the last page still forgets it', async () => {
+    const strip = await beforeTheEnd([900, 100]);
+    userScrollTo(maxScroll());
+    await strip.change({ gap: 4 });
+    expect(maxScroll() - window.scrollY).toBeGreaterThan(2);
+    // The short last page brings the end back up to the window.
+    await lastArrives(strip);
+    expect(window.scrollY).toBe(maxScroll());
+    expect(strip.pages).not.toContain(19);
+  });
+
   it('a scroll away forgets it, also when a correction brings the end back', async () => {
     // 13 px: the document gets so short that the window is pushed to its end again.
     const strip = await beforeTheEnd([900, 100]);

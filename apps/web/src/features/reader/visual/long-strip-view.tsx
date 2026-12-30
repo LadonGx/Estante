@@ -531,8 +531,9 @@ export function LongStripView({
         listRef.current.style.width = `${next.columnWidth}px`;
       }
       if (live) applyCodePosition();
-      // The correction took the window away from the last page: reading is not there anymore.
-      if (arrivedRef.current && !isOnLastPage()) arrivedRef.current = false;
+      // A new option or window took the reading away from the last page. A size that arrives says
+      // nothing yet, with the last one still to come: `handleSettled` decides with its real height.
+      if (cause === 'layout' && arrivedRef.current && !isOnLastPage()) arrivedRef.current = false;
       setLayout(next);
       updateReady();
       return sizesChanged;

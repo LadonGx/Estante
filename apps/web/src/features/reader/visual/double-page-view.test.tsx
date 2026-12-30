@@ -253,6 +253,43 @@ describe('DoublePageView turning', () => {
     expect(shownPages()).toEqual([4, 5]);
   });
 
+  it('saves page 0 once when "previous" finds another page of the first spread saved', async () => {
+    const view = await setup({ total: 6, offset: true });
+    await view.turn(1);
+    await view.set({ offset: false });
+    expect(shownPages()).toEqual([0, 1]);
+    expect(view.onPageChange.mock.calls).toEqual([[1]]);
+
+    expect(await view.turn(-1)).toBe(false);
+    expect(await view.turn(-1)).toBe(false);
+
+    expect(view.onPageChange.mock.calls).toEqual([[1], [0]]);
+    expect(shownPages()).toEqual([0, 1]);
+  });
+
+  it('saves page 0 again after the saved page moved from outside', async () => {
+    const view = await setup({ total: 6 });
+    await view.set({ pageIndex: 1 });
+    expect(await view.turn(-1)).toBe(false);
+    await view.set({ pageIndex: 1 });
+
+    expect(await view.turn(-1)).toBe(false);
+
+    expect(view.onPageChange.mock.calls).toEqual([[0], [0]]);
+  });
+
+  it('saves total - 1 again after the saved page moved from outside', async () => {
+    const view = await setup({ total: 6, pageIndex: 4 });
+    expect(await view.turn(1)).toBe(false);
+    await view.set({ pageIndex: 4 });
+    expect(shownPages()).toEqual([4, 5]);
+
+    expect(await view.turn(1)).toBe(false);
+    expect(await view.turn(1)).toBe(false);
+
+    expect(view.onPageChange.mock.calls).toEqual([[5], [5]]);
+  });
+
   it('has nothing before the first spread', async () => {
     const view = await setup();
 
