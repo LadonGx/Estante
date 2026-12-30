@@ -20,6 +20,7 @@ export interface ReaderSettingsPanelProps {
   value: ReaderSettingsValues;
   zoom?: ReaderSettingsFormProps['zoom'];
   onDraft?: ReaderSettingsFormProps['onDraft'];
+  stageWidth?: ReaderSettingsFormProps['stageWidth'];
   onClose: () => void;
 }
 
@@ -31,6 +32,7 @@ export function ReaderSettingsPanel({
   value,
   zoom,
   onDraft,
+  stageWidth,
   onClose,
 }: ReaderSettingsPanelProps): ReactElement | null {
   // Lives here, and not in the form: it keeps the draft of a slider after the panel closes.
@@ -48,6 +50,7 @@ export function ReaderSettingsPanel({
             sections={sections}
             value={value}
             zoom={zoom}
+            stageWidth={stageWidth}
             writer={writer}
             onDone={onClose}
             hint={false}
@@ -65,6 +68,7 @@ export function ReaderSettingsPanel({
           sections={sections}
           value={value}
           zoom={zoom}
+          stageWidth={stageWidth}
           writer={writer}
           onDone={onClose}
           hint={false}

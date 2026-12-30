@@ -453,8 +453,7 @@ export const READER_CONTROLS_SHORTCUTS: ReadonlyArray<{
     | 'shortcuts'
     | 'back'
     | 'autoRead'
-    | 'zoom'
-    | 'scroll';
+    | 'zoom';
   description: string;
 }> = [
   { keys: ['←', '→'], action: 'pages', description: 'Próxima página e página anterior' },

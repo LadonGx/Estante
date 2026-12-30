@@ -590,6 +590,50 @@ describe('the zoom', () => {
 describe('the panel of the reader', () => {
   beforeEach(fakeClock);
 
+  // jsdom has no modal dialog, which the sheet of the small screens opens.
+  const { showModal, close } = HTMLDialogElement.prototype;
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    };
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+      this.removeAttribute('open');
+    };
+  });
+  afterEach(() => {
+    cleanup();
+    Object.assign(HTMLDialogElement.prototype, { showModal, close });
+  });
+
+  it.each(['desktop', 'phone'] as const)(
+    'starts "Largura da coluna" at the share of the given reading area, not of the window (%s)',
+    async (layout) => {
+      await readerSettingsRepo.save(workId, values({ mode: 'longStrip' }));
+      const watch = watchWrites();
+      vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1440);
+      render(
+        <ReaderSettingsPanel
+          open
+          layout={layout}
+          workId={workId}
+          sections={['visual']}
+          value={values({ mode: 'longStrip', fit: 'screen' })}
+          stageWidth={1020}
+          onClose={vi.fn()}
+        />,
+      );
+      // Automatic is 900 px of 1020.
+      expect(slider('Largura da coluna')).toHaveValue('88');
+
+      // One step to the right, from wherever the thumb is.
+      slider('Largura da coluna').stepUp();
+      fireEvent.input(slider('Largura da coluna'));
+      await watch.settled();
+
+      expect(watch.patches()).toEqual([{ stripWidth: 89 }]);
+    },
+  );
+
   it('passes on the zoom and the draft, and lets the draft go after it closed', async () => {
     media.add('(min-width: 1024px)');
     const watch = watchWrites();

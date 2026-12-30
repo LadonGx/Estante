@@ -47,6 +47,8 @@ export interface ReaderSettingsFormProps {
   zoom?: { value: number; onChange(zoom: number): void };
   /** What a slider shows while it moves, before it is written; `null` when nothing is moving. */
   onDraft?(patch: Partial<ReaderSettingsValues['visual']> | null): void;
+  /** Width in px of the reading area, without the drawer. Only the reader knows it. */
+  stageWidth?: number;
 }
 
 type Visual = ReaderSettingsValues['visual'];
@@ -311,10 +313,13 @@ function subscribeResize(onChange: () => void): () => void {
   return () => window.removeEventListener('resize', onChange);
 }
 
-/** The width of the strip while it is automatic, as a % of the window. */
-function useAutomaticStripWidth(fit: Fit): number {
+/**
+ * The width of the strip while it is automatic, as a % of the reading area; of the window where
+ * there is no reader.
+ */
+function useAutomaticStripWidth(fit: Fit, readingWidth: number | undefined): number {
   const windowWidth = useSyncExternalStore(subscribeResize, () => window.innerWidth);
-  const stageWidth = windowWidth || FALLBACK_VIEWPORT_WIDTH;
+  const stageWidth = readingWidth || windowWidth || FALLBACK_VIEWPORT_WIDTH;
   const width = stripBaseWidth({ stageWidth, fit, stripWidth: null, stretch: false, zoom: 1 });
   return Math.round(Math.min(100, Math.max(10, (width / stageWidth) * 100)));
 }
@@ -335,6 +340,7 @@ export function ReaderSettingsFields({
   onDone,
   hint = true,
   zoom,
+  stageWidth,
   writer,
 }: ReaderSettingsFormProps & { writer: SliderWriter }): ReactElement {
   const columnWidthId = useId();
@@ -363,7 +369,7 @@ export function ReaderSettingsFields({
     inReader: zoom !== undefined,
     touch,
   });
-  const automaticWidth = useAutomaticStripWidth(visual.fit);
+  const automaticWidth = useAutomaticStripWidth(visual.fit, stageWidth);
   const zoomSlider = useZoomSlider(zoom);
 
   // Closing the panel, or changing its frame, writes what a slider left waiting.
