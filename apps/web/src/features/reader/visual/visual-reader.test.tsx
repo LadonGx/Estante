@@ -1563,6 +1563,25 @@ describe('VisualReader automatic reading, long strip (spec 18)', () => {
     await waitFor(async () => expect((await savedProgress(file)).completed).toBe(true));
   });
 
+  it.each([
+    ['continuous', { autoScrollSpeed: 500 }],
+    ['step', { autoScrollMode: 'step' as const, scrollStyle: 'instant' as const }],
+  ])('%s: stops at the last page, without scrolling into the end card', async (_name, patch) => {
+    await openStrip(patch);
+    const list = document.querySelector('[data-index]')!.parentElement!;
+    const pages = Number.parseFloat(list.style.height);
+    setWindowMetrics({ scrollHeight: pages + 500 });
+    play();
+    for (let second = 0; second < 40; second += 1) {
+      runFrames(1000);
+      await decodePages();
+    }
+    expect(window.scrollY).toBe(pages - window.innerHeight);
+    expect(isAutoReading()).toBe(false);
+    expect(currentPage()).toBe(3);
+    expect(startButton()).toBeDisabled();
+  });
+
   it.each(['x', 'f', '+', '-', 'ArrowDown', 'End', 'a', 'p'])(
     'contínua: the key %s stops it and does what it does',
     async (key) => {

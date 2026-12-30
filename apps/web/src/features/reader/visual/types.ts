@@ -135,11 +135,18 @@ export interface LongStripHandle {
   scrollToPage(pageIndex: number): void;
   /** One `Passo de rolagem`. `held`: the key repeats, no animation. */
   scrollStep(direction: 1 | -1, held?: boolean): void;
+  /** `Por passo`: a step that, like `autoScrollBy`, stops at the bottom of the last page. */
+  autoScrollStep(): void;
   /**
-   * Automatic scroll: whole pixels down. `false` means stop: the end was read (the last page is
-   * reported by then), or the strip has nothing to scroll (nothing is reported), or there is no
-   * page. `true` means go on: it moved, or `pixels` was 0, or the strip is at the end and the last
-   * page is still loading, so nothing moved or was reported and the next call asks again.
+   * Automatic scroll: whole pixels down, never past the bottom of the last page into the end card.
+   * `false` means stop: the end was read (the last page is reported by then), or the pages have
+   * nothing to scroll (nothing is reported), or there is no page. `true` means go on: it moved, or
+   * `pixels` was 0, or the strip is at that end and the last page is still loading, so nothing moved
+   * or was reported and the next call asks again.
    */
   autoScrollBy(pixels: number): boolean;
+  /** The window reached the bottom of the last page, or is below it. */
+  isAtAutoScrollEnd(): boolean;
+  /** At that end with nothing left for the automatic scroll to report. */
+  isAutoScrollDone(): boolean;
 }
