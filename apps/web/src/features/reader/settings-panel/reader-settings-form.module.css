@@ -215,7 +215,7 @@
 
 /* Preview-only colors for reader backgrounds/themes (content previews, not UI chrome). */
 .dotDefault {
-  background-color: #050608;
+  background-color: var(--reader-bg);
 }
 
 .dotOled {
