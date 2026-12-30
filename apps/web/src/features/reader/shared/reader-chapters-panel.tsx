@@ -9,6 +9,7 @@ import { Sheet } from '../../../ui';
 import { getFileRowVisualState } from '../../work/file-row';
 import { ReaderDrawer } from './reader-drawer';
 import { IconCheck } from './reader-icons';
+import { scrollRowIntoContainer } from './scroll-row';
 import styles from './reader-chapters-panel.module.css';
 
 export interface ReaderChaptersPanelProps {
@@ -22,27 +23,8 @@ export interface ReaderChaptersPanelProps {
   /** Live progress text for the open file, e.g. "Pág. 14 de 24". */
   currentProgressText: string;
   onClose: () => void;
-}
-
-/**
- * Scrolls `row` into view inside its nearest scrollable panel container only, never calling
- * `scrollIntoView` (which would also scroll the document behind the drawer).
- */
-function scrollRowIntoContainer(row: HTMLElement): void {
-  let parent = row.parentElement;
-  while (parent && parent !== document.body && parent !== document.documentElement) {
-    const overflowY = window.getComputedStyle(parent).overflowY;
-    if (overflowY === 'auto' || overflowY === 'scroll') {
-      const containerRect = parent.getBoundingClientRect();
-      const rowRect = row.getBoundingClientRect();
-      const relativeTop = rowRect.top - containerRect.top + parent.scrollTop;
-      const target = relativeTop - (parent.clientHeight - rowRect.height) / 2;
-      const maxScroll = Math.max(0, parent.scrollHeight - parent.clientHeight);
-      parent.scrollTop = Math.max(0, Math.min(maxScroll, target));
-      return;
-    }
-    parent = parent.parentElement;
-  }
+  /** "Arquivos" in EPUB and PDF. Without it, the noun of the files. */
+  title?: string;
 }
 
 function ChaptersList({
@@ -135,9 +117,11 @@ export function ReaderChaptersPanel({
   progress,
   currentProgressText,
   onClose,
+  title: ownTitle,
 }: ReaderChaptersPanelProps): ReactElement | null {
   const title =
-    noun === 'volumes' ? READER_CONTROLS_LABELS.volumes : READER_CONTROLS_LABELS.chapters;
+    ownTitle ??
+    (noun === 'volumes' ? READER_CONTROLS_LABELS.volumes : READER_CONTROLS_LABELS.chapters);
 
   if (layout === 'desktop') {
     if (!open) return null;

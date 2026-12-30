@@ -215,3 +215,84 @@ describe('ReaderToolRail automatic reading button', () => {
     expect(disabled.onToggle).not.toHaveBeenCalled();
   });
 });
+
+describe('ReaderToolRail for EPUB and PDF', () => {
+  const names = () =>
+    Array.from(screen.getByRole('toolbar').querySelectorAll('a, button')).map((el) =>
+      el.getAttribute('aria-label'),
+    );
+  const { contents, files, appearance, fullscreen, shortcuts, previousEntry, nextEntry } =
+    READER_CONTROLS_LABELS;
+  const steps = () => ({
+    previous: { label: previousEntry, onPress: vi.fn() },
+    next: { label: nextEntry, onPress: vi.fn(), disabled: true },
+  });
+  const epub: Partial<ReaderToolRailProps> = {
+    hasChapters: undefined,
+    chaptersNoun: undefined,
+    mode: undefined,
+    contents: true,
+    files,
+    settings: 'appearance',
+  };
+  const pdf: Partial<ReaderToolRailProps> = { ...epub, settings: null };
+
+  it.each(['desktop', 'tablet'] as const)('orders the EPUB rail on %s', (layout) => {
+    renderRail({ ...epub, layout, phoneSteps: steps() });
+
+    expect(names()).toEqual([contents, files, appearance, fullscreen, shortcuts]);
+    expect(screen.getByText(`${contents} (T)`)).toBeInTheDocument();
+    expect(screen.getByText(`${files} (C)`)).toBeInTheDocument();
+    expect(screen.getByText(`${appearance} (S)`)).toBeInTheDocument();
+    expect(screen.getByText(READER_CONTROLS_LABELS.appearanceIcon)).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
+  });
+
+  it('leaves the shortcuts out of a phone lying down', () => {
+    renderRail({ ...epub, layout: 'phone-landscape' });
+
+    expect(names()).toEqual([contents, files, appearance, fullscreen]);
+  });
+
+  it('puts the previous and next entries at the ends of the row of a standing phone', () => {
+    const phoneSteps = steps();
+    renderRail({ ...epub, layout: 'phone', phoneSteps });
+
+    expect(names()).toEqual([previousEntry, contents, files, appearance, fullscreen, nextEntry]);
+    fireEvent.click(screen.getByRole('button', { name: previousEntry }));
+    expect(phoneSteps.previous.onPress).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: nextEntry })).toBeDisabled();
+  });
+
+  it('has no contents, arrows nor files tool without a table of contents and with one file', () => {
+    renderRail({ ...epub, layout: 'phone', contents: false, files: null, phoneSteps: null });
+
+    expect(names()).toEqual([appearance, fullscreen]);
+  });
+
+  it('orders the PDF rail, without appearance', () => {
+    renderRail(pdf);
+
+    expect(names()).toEqual([contents, files, fullscreen, shortcuts]);
+  });
+
+  it('gives the row of a standing phone the zoom of the PDF before fullscreen', () => {
+    renderRail({ ...pdf, layout: 'phone', phoneMiddle: <button aria-label="Zoom">100%</button> });
+
+    expect(names()).toEqual([contents, files, 'Zoom', fullscreen]);
+  });
+
+  it('opens the panel of each tool and says which one is open', () => {
+    const onTogglePanel = vi.fn();
+    renderRail({ ...epub, activePanel: 'contents', onTogglePanel });
+
+    expect(screen.getByRole('button', { name: contents })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: files })).toHaveAttribute('aria-expanded', 'false');
+    for (const name of [contents, files, appearance]) {
+      fireEvent.click(screen.getByRole('button', { name }));
+    }
+    expect(onTogglePanel.mock.calls).toEqual([['contents'], ['files'], ['settings']]);
+  });
+});

@@ -463,10 +463,9 @@ describe('EpubHud — AppearanceSheet and EpubShortcutsOverlay', () => {
 
     const dialog = screen.getByRole('dialog', { name: EPUB_LABELS.appearance });
     expect(dialog).toHaveAttribute('data-placement', 'side');
-    expect(within(dialog).getByRole('radiogroup', { name: 'Tema' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('radiogroup', { name: 'Tema da página' })).toBeInTheDocument();
     expect(within(dialog).getByRole('radiogroup', { name: 'Fonte' })).toBeInTheDocument();
-    expect(within(dialog).getByRole('group', { name: 'Tamanho da fonte' })).toBeInTheDocument();
-    expect(within(dialog).getByLabelText('Largura da coluna')).toBeInTheDocument();
+    expect(within(dialog).getByRole('slider', { name: 'Tamanho da letra' })).toHaveValue('120');
 
     expect(within(dialog).getByRole('radio', { name: 'Sépia' })).toHaveAttribute(
       'aria-checked',

@@ -2,15 +2,35 @@
  * How the sliders of the reader options are saved. A moving slider must not write once per movement:
  * the panel's sliders together write at most once every 200 ms, one write at a time, and only the
  * newest value of each waits. Until the screens have the stored value, a draft covers for it.
+ * The fields of both sections are kept side by side: none has the name of another.
  */
 import type { ReaderSettingsValues } from '../../../data/repos';
 
 type Visual = ReaderSettingsValues['visual'];
+type Text = ReaderSettingsValues['text'];
 
-export type SliderField =
+export type VisualSliderField =
   'brightness' | 'stripWidth' | 'stripGap' | 'scrollStep' | 'autoScrollSpeed' | 'autoTurnSeconds';
+export type TextSliderField = 'fontSize' | 'columnWidthCh';
+export type SliderField = VisualSliderField | TextSliderField;
 
-export type SliderDraft = Partial<Pick<Visual, SliderField>>;
+/** Values of slider fields, of either section. */
+export type SliderDraft = Partial<Pick<Visual, VisualSliderField> & Pick<Text, TextSliderField>>;
+
+const TEXT_SLIDER_FIELDS: readonly string[] = ['fontSize', 'columnWidthCh'];
+
+/** The draft as each section takes it; `null` for the one with nothing in it. */
+export function splitSliderDraft(draft: SliderDraft | null): {
+  visual: Partial<Pick<Visual, VisualSliderField>> | null;
+  text: Partial<Pick<Text, TextSliderField>> | null;
+} {
+  const entries = Object.entries(draft ?? {});
+  const part = (text: boolean): SliderDraft | null => {
+    const own = entries.filter(([field]) => TEXT_SLIDER_FIELDS.includes(field) === text);
+    return own.length === 0 ? null : (Object.fromEntries(own) as SliderDraft);
+  };
+  return { visual: part(false), text: part(true) };
+}
 
 export const SLIDER_WRITE_GAP_MS = 200;
 
@@ -28,10 +48,13 @@ export interface SliderWriter {
   move(field: SliderField, value: number): void;
   /** Writes what is waiting now, without the gap: the panel or the page is going away. */
   flushNow(): void;
-  /** "Restaurar padrões" was asked, and `restoring` is its write. Call `flushNow` before asking. */
-  reset(defaults: Visual, restoring: Promise<boolean>): void;
+  /**
+   * "Restaurar padrões" was asked, and `restoring` is its write. Call `flushNow` before asking.
+   * `defaults` has the fields of the sections restored; the others stay as they are.
+   */
+  reset(defaults: SliderDraft, restoring: Promise<boolean>): void;
   /** The stored values the screens have now. */
-  observe(stored: Visual): void;
+  observe(stored: SliderDraft): void;
   /** Something calls `observe` again. */
   attach(): void;
   /** Nothing will call `observe` anymore: the draft ends with the writes. */
@@ -54,7 +77,7 @@ export function createSliderWriter(): SliderWriter {
   const busy = new Map<SliderField, number>();
   const lastWritten = new Map<SliderField, number>();
   const listeners = new Set<() => void>();
-  let stored: Visual | null = null;
+  let stored: SliderDraft | null = null;
   let attached = true;
   let writing = 0;
   let lastStart = Number.NEGATIVE_INFINITY;
@@ -182,11 +205,11 @@ export function createSliderWriter(): SliderWriter {
     },
     flushNow,
     reset(defaults, restoring) {
-      const fields = [...drafted.keys()];
+      const fields = [...drafted.keys()].filter((field) => defaults[field] !== undefined);
       for (const field of fields) {
         const entry = drafted.get(field)!;
         entry.older.add(stored?.[field]);
-        entry.value = defaults[field];
+        entry.value = defaults[field]!;
         lastWritten.delete(field);
         setBusy(field, 1);
       }

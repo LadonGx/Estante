@@ -65,6 +65,12 @@
   padding: 4px 6px;
 }
 
+/* With the zoom in the middle, the row still fits in 320 px. */
+.phoneRowTight {
+  gap: 2px;
+  padding: 4px;
+}
+
 .item {
   position: relative;
   display: inline-flex;
@@ -96,6 +102,14 @@
 .item:focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;
+}
+
+/* "Aa", in the serif font of the books. */
+.appearanceIcon {
+  font-family: var(--font-reading);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .itemActive {

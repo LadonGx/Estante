@@ -19,22 +19,37 @@ import {
 } from './use-reader-chrome';
 import styles from './progress-bar.module.css';
 
-export interface ReaderProgressBarProps {
+interface CommonProps {
   /** Known position. The caller does not mount the bar while it is unknown. `hidden` draws nothing. */
   position: ProgressBarPosition;
   direction: 'ltr' | 'rtl';
-  pageIndex: number;
-  total: number;
   controlsVisible: boolean;
   /** Space, in px, the label must leave free at each end of a side bar (top row, tool row of the phone). */
   labelInsets?: { start: number; end: number };
-  /** Called once, on release or on a key, and only when the page is another one. */
-  onJump(pageIndex: number): void;
   onShowControls(): void;
 }
 
+type PagesProps = CommonProps & {
+  kind?: 'pages';
+  pageIndex: number;
+  total: number;
+  /** Called once, on release or on a key, and only when the page is another one. */
+  onJump(pageIndex: number): void;
+};
+
+type ContinuousProps = CommonProps & {
+  kind: 'continuous';
+  /** 0 to 1. */
+  fraction: number;
+  /** Once on each release, and on a key unless already at that end. `by` tells which. */
+  onJump(fraction: number, by: 'pointer' | 'key'): void;
+};
+
+export type ReaderProgressBarProps = PagesProps | ContinuousProps;
+
+/** `draft` is a page index, or a fraction in the continuous kind. */
 type ActiveGesture =
-  { kind: 'scrub'; pointerId: number; draftPage: number } | { kind: 'reveal'; pointerId: number };
+  { kind: 'scrub'; pointerId: number; draft: number } | { kind: 'reveal'; pointerId: number };
 
 const BAR_SIZE_VARS = {
   '--progress-bar-thickness': `${PROGRESS_BAR_THICKNESS}px`,
@@ -45,6 +60,16 @@ const BAR_SIZE_VARS = {
 function clampPage(pageIndex: number, total: number): number {
   const safeIndex = Number.isFinite(pageIndex) ? Math.floor(pageIndex) : 0;
   return Math.min(Math.max(0, total - 1), Math.max(0, safeIndex));
+}
+
+function clampFraction(fraction: number): number {
+  return Number.isNaN(fraction) ? 0 : Math.min(1, Math.max(0, fraction));
+}
+
+/** The exact point of the bar. The last pixel of each end is that end: a pointer cannot go past it. */
+function fractionAtOffset(offset: number, length: number, reversed: boolean): number {
+  const along = offset <= 1 ? 0 : offset >= length - 1 ? 1 : clampFraction(offset / length);
+  return reversed ? 1 - along : along;
 }
 
 function capturePointer(element: HTMLDivElement, pointerId: number): void {
@@ -89,21 +114,13 @@ function preventContextMenu(event: MouseEvent<HTMLDivElement>): void {
   event.stopPropagation();
 }
 
-export function ReaderProgressBar({
-  position,
-  direction,
-  pageIndex,
-  total,
-  controlsVisible,
-  labelInsets,
-  onJump,
-  onShowControls,
-}: ReaderProgressBarProps): ReactElement | null {
+export function ReaderProgressBar(props: ReaderProgressBarProps): ReactElement | null {
+  const { position, direction, controlsVisible, labelInsets, onShowControls } = props;
   const sliderRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
   const gestureRef = useRef<ActiveGesture | null>(null);
 
-  const [draftPage, setDraftPage] = useState<number | null>(null);
+  const [draft, setDraft] = useState<number | null>(null);
   const [measurements, setMeasurements] = useState<{ barLength: number; labelSize: number }>({
     barLength: 0,
     labelSize: 0,
@@ -111,11 +128,24 @@ export function ReaderProgressBar({
 
   const vertical = isVerticalBar(position);
   const reversed = isBarReversed(position, direction);
+  const continuous = props.kind === 'continuous';
+  const total = props.kind === 'continuous' ? 1 : props.total;
   const safeTotal = total > 0 && Number.isFinite(total) ? Math.floor(total) : 1;
-  const safePageIndex = clampPage(pageIndex, safeTotal);
-  const displayIndex = draftPage !== null ? clampPage(draftPage, safeTotal) : safePageIndex;
-  const isSegmented = safeTotal <= MAX_SEGMENTED_PAGES;
-  const labelText = READER_CONTROLS_LABELS.pageOf(displayIndex + 1, safeTotal);
+  const safePageIndex = props.kind === 'continuous' ? 0 : clampPage(props.pageIndex, safeTotal);
+  const displayIndex = draft !== null ? clampPage(draft, safeTotal) : safePageIndex;
+  const fraction = props.kind === 'continuous' ? clampFraction(props.fraction) : 0;
+  const displayFraction = draft !== null ? clampFraction(draft) : fraction;
+  const percent = Math.round(displayFraction * 100);
+  const isSegmented = !continuous && safeTotal <= MAX_SEGMENTED_PAGES;
+  const labelText = continuous
+    ? READER_CONTROLS_LABELS.bookPercent(percent)
+    : READER_CONTROLS_LABELS.pageOf(displayIndex + 1, safeTotal);
+
+  function valueAt(offset: number, length: number): number {
+    return continuous
+      ? fractionAtOffset(offset, length, reversed)
+      : pageAtOffset({ offset, length, total: safeTotal, reversed });
+  }
 
   // Drop any in-flight gesture if the bar moves, hides or unmounts mid-drag.
   useLayoutEffect(() => {
@@ -126,7 +156,7 @@ export function ReaderProgressBar({
       if (gesture !== null && slider !== null) {
         releasePointer(slider, gesture.pointerId);
       }
-      setDraftPage(null);
+      setDraft(null);
     };
   }, [position]);
 
@@ -185,10 +215,10 @@ export function ReaderProgressBar({
     // An unmeasurable bar must never jump: pageAtOffset returns page 0 when length is 0.
     if (!(length > 0)) return;
 
-    const nextPage = pageAtOffset({ offset, length, total: safeTotal, reversed });
-    gestureRef.current = { kind: 'scrub', pointerId: event.pointerId, draftPage: nextPage };
+    const next = valueAt(offset, length);
+    gestureRef.current = { kind: 'scrub', pointerId: event.pointerId, draft: next };
     capturePointer(event.currentTarget, event.pointerId);
-    setDraftPage(nextPage);
+    setDraft(next);
   }
 
   function handlePointerMove(event: PointerEvent<HTMLDivElement>): void {
@@ -206,9 +236,9 @@ export function ReaderProgressBar({
     );
     if (!(length > 0)) return;
 
-    const nextPage = pageAtOffset({ offset, length, total: safeTotal, reversed });
-    gesture.draftPage = nextPage;
-    setDraftPage(nextPage);
+    const next = valueAt(offset, length);
+    gesture.draft = next;
+    setDraft(next);
   }
 
   function handlePointerUp(event: PointerEvent<HTMLDivElement>): void {
@@ -217,7 +247,7 @@ export function ReaderProgressBar({
     if (gesture === null || gesture.pointerId !== event.pointerId) return;
 
     gestureRef.current = null;
-    setDraftPage(null);
+    setDraft(null);
     releasePointer(event.currentTarget, event.pointerId);
 
     if (gesture.kind === 'reveal') {
@@ -229,9 +259,14 @@ export function ReaderProgressBar({
     const length = vertical ? rect.height : rect.width;
     if (!(length > 0)) return;
 
-    const targetPage = clampPage(gesture.draftPage, safeTotal);
+    if (props.kind === 'continuous') {
+      props.onJump(clampFraction(gesture.draft), 'pointer');
+      return;
+    }
+
+    const targetPage = clampPage(gesture.draft, safeTotal);
     if (targetPage !== safePageIndex) {
-      onJump(targetPage);
+      props.onJump(targetPage);
     }
   }
 
@@ -241,7 +276,7 @@ export function ReaderProgressBar({
     if (gesture === null || gesture.pointerId !== event.pointerId) return;
 
     gestureRef.current = null;
-    setDraftPage(null);
+    setDraft(null);
     releasePointer(event.currentTarget, event.pointerId);
   }
 
@@ -250,25 +285,29 @@ export function ReaderProgressBar({
     if (gesture === null || gesture.pointerId !== event.pointerId) return;
 
     gestureRef.current = null;
-    setDraftPage(null);
+    setDraft(null);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     if (event.ctrlKey || event.altKey || event.metaKey) return;
 
+    // The continuous bar is a bar of 101 stops, one per percent.
     const target = barKeyTarget({
       key: event.key,
       position,
       direction,
-      pageIndex: safePageIndex,
-      total: safeTotal,
+      pageIndex: continuous ? Math.round(fraction * 100) : safePageIndex,
+      total: continuous ? 101 : safeTotal,
     });
     if (target === null) return;
 
     event.preventDefault();
     event.stopPropagation();
-    if (target !== safePageIndex) {
-      onJump(target);
+    if (props.kind === 'continuous') {
+      const atEnd = (target === 0 && fraction === 0) || (target === 100 && fraction === 1);
+      if (!atEnd) props.onJump(target / 100, 'key');
+    } else if (target !== safePageIndex) {
+      props.onJump(target);
     }
   }
 
@@ -276,12 +315,14 @@ export function ReaderProgressBar({
   const endInset = vertical ? Math.max(0, labelInsets?.end ?? 0) : 0;
   const labelStyle: CSSProperties = (() => {
     if (measurements.barLength > 0) {
-      const center = markCenter({
-        pageIndex: displayIndex,
-        length: measurements.barLength,
-        total: safeTotal,
-        reversed,
-      });
+      const center = continuous
+        ? (reversed ? 1 - displayFraction : displayFraction) * measurements.barLength
+        : markCenter({
+            pageIndex: displayIndex,
+            length: measurements.barLength,
+            total: safeTotal,
+            reversed,
+          });
       const start = clampLabel({
         center,
         size: measurements.labelSize,
@@ -294,7 +335,11 @@ export function ReaderProgressBar({
     return vertical ? { top: `${fallbackStart}px` } : { left: `${fallbackStart}px` };
   })();
 
-  const continuousRatio = safeTotal > 1 ? displayIndex / (safeTotal - 1) : 1;
+  const continuousRatio = continuous
+    ? displayFraction
+    : safeTotal > 1
+      ? displayIndex / (safeTotal - 1)
+      : 1;
   const continuousFillPercent = continuousRatio * 100;
   const continuousMarkPercent = (reversed ? 1 - continuousRatio : continuousRatio) * 100;
 
@@ -304,18 +349,22 @@ export function ReaderProgressBar({
       style={BAR_SIZE_VARS}
       data-position={position}
       data-reversed={reversed ? 'true' : undefined}
-      data-dragging={draftPage !== null ? 'true' : undefined}
+      data-dragging={draft !== null ? 'true' : undefined}
     >
       <div
         ref={sliderRef}
         role="slider"
         tabIndex={0}
-        aria-label={READER_CONTROLS_LABELS.pageBar}
+        aria-label={continuous ? READER_CONTROLS_LABELS.bookBar : READER_CONTROLS_LABELS.pageBar}
         aria-orientation={vertical ? 'vertical' : 'horizontal'}
-        aria-valuemin={1}
-        aria-valuemax={safeTotal}
-        aria-valuenow={displayIndex + 1}
-        aria-valuetext={READER_CONTROLS_LABELS.pageAnnouncement(displayIndex + 1, safeTotal)}
+        aria-valuemin={continuous ? 0 : 1}
+        aria-valuemax={continuous ? 100 : safeTotal}
+        aria-valuenow={continuous ? percent : displayIndex + 1}
+        aria-valuetext={
+          continuous
+            ? READER_CONTROLS_LABELS.bookAnnouncement(percent)
+            : READER_CONTROLS_LABELS.pageAnnouncement(displayIndex + 1, safeTotal)
+        }
         data-track-mode={isSegmented ? 'segmented' : 'continuous'}
         className={styles.hitArea}
         onKeyDown={handleKeyDown}

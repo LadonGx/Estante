@@ -10,7 +10,12 @@ import {
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_READER_SETTINGS } from '@estante/shared';
-import { LANDSCAPE_QUERY, TOUCH_ONLY_QUERY, TOUCH_QUERY } from '../../../app/use-media-query';
+import {
+  LANDSCAPE_QUERY,
+  READER_DESKTOP_QUERY,
+  TOUCH_ONLY_QUERY,
+  TOUCH_QUERY,
+} from '../../../app/use-media-query';
 import { FEEDBACK_LABELS, READER_OPTIONS_LABELS } from '../../../constants/labels';
 import { db, resetDbForTests } from '../../../data/db';
 import { readerSettingsRepo, workRepo, type ReaderSettingsValues } from '../../../data/repos';
@@ -116,7 +121,7 @@ function watchWrites() {
     const at = Date.now();
     const result = write(id, (current) => {
       const patch = typeof change === 'function' ? change(current) : change;
-      writes.push({ at, patch: patch.visual });
+      writes.push({ at, patch: { ...patch.visual, ...patch.text } });
       return patch;
     });
     running.push(result);
@@ -538,6 +543,78 @@ describe('"Restaurar padrões" and the sliders', () => {
     fireEvent.click(button(FEEDBACK_LABELS.undo));
     await watch.settled();
     expect((await stored()).visual.brightness).toBe(45);
+  });
+});
+
+describe('the sliders of the text', () => {
+  beforeEach(fakeClock);
+  beforeEach(() => media.add(READER_DESKTOP_QUERY));
+
+  const textProps = (extra: Partial<ReaderSettingsFormProps> = {}) =>
+    props({}, { sections: ['text'], ...extra });
+
+  it('gives the book the newest value while it moves, and writes it under the same rules', async () => {
+    const watch = watchWrites();
+    const onDraft = vi.fn();
+    const onTextDraft = vi.fn();
+    const given = textProps({ onDraft, onTextDraft });
+    const view = render(<ReaderSettingsForm {...given} />);
+
+    move('Tamanho da letra', 140);
+    move('Tamanho da letra', 160);
+    move('Largura da coluna', 55);
+    await tick(20);
+    expect(onTextDraft.mock.calls.at(-1)).toEqual([{ fontSize: 160, columnWidthCh: 55 }]);
+    for (let turn = 0; turn < 3; turn += 1) {
+      await tick(200);
+      await watch.settled();
+    }
+
+    expect(watch.patches()).toEqual([{ fontSize: 140 }, { fontSize: 160 }, { columnWidthCh: 55 }]);
+    const times = watch.writes.map((write) => write.at);
+    expect(times.slice(1).every((at, index) => at - times[index]! >= 200)).toBe(true);
+    view.rerender(<ReaderSettingsForm {...given} value={await stored()} />);
+    expect(onTextDraft.mock.calls.at(-1)).toEqual([null]);
+    // Nothing of the visual reader moved.
+    expect(onDraft.mock.calls.every(([patch]) => patch === null)).toBe(true);
+  });
+
+  it.each<[string, (unmount: () => void) => void]>([
+    ['the panel closes', (unmount) => unmount()],
+    ['the page is left', () => void window.dispatchEvent(new Event('pagehide'))],
+  ])('writes the last size at once when %s in the middle of a drag', async (_name, leave) => {
+    const watch = watchWrites();
+    const view = render(<ReaderSettingsForm {...textProps()} />);
+    move('Tamanho da letra', 140);
+    move('Tamanho da letra', 170);
+
+    act(() => leave(view.unmount));
+    await watch.settled();
+
+    expect((await stored()).text.fontSize).toBe(170);
+  });
+
+  it('lets the defaults win during a drag, and "Desfazer" gives back the last value', async () => {
+    const before = { ...values(), text: { ...values().text, fontSize: 130 } };
+    await readerSettingsRepo.save(workId, before);
+    const watch = watchWrites();
+    render(<ReaderSettingsForm {...textProps({ value: before })} />);
+
+    move('Tamanho da letra', 150);
+    await watch.settled();
+    move('Tamanho da letra', 180);
+    fireEvent.click(button('Restaurar padrões'));
+    expect(slider('Tamanho da letra')).toHaveValue('100');
+    for (let turn = 0; turn < 3; turn += 1) {
+      await tick(500);
+      await watch.settled();
+    }
+    expect((await stored()).text).toEqual(DEFAULT_READER_SETTINGS.text);
+    expect((await stored()).text.progressBar).toBeNull();
+
+    fireEvent.click(button(FEEDBACK_LABELS.undo));
+    await watch.settled();
+    expect((await stored()).text.fontSize).toBe(180);
   });
 });
 

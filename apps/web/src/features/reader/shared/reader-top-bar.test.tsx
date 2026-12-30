@@ -4,8 +4,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { newId, type WorkFile } from '@estante/shared';
 import { readerPath, workPath } from '../../../app/routes';
 import { READER_CONTROLS_LABELS } from '../../../constants/labels';
-import { chapterLabels } from './chapter-label';
-import { ReaderTopBar, type ReaderTopBarProps } from './reader-top-bar';
+import { chapterLabels, type ChapterLabels } from './chapter-label';
+import {
+  ReaderChaptersStepper,
+  ReaderTopBar,
+  ReaderTopButton,
+  ReaderTopStepper,
+  ReaderTopText,
+  type ReaderTopBarProps,
+} from './reader-top-bar';
 
 const NOW = '2026-01-01T12:00:00.000Z';
 const HASH = '0'.repeat(64);
@@ -37,10 +44,46 @@ function makeFile(workId: string, index: number, overrides: Partial<WorkFile> = 
   };
 }
 
-function renderTopBar(overrides: Partial<ReaderTopBarProps> = {}) {
+type ChaptersBarProps = Omit<ReaderTopBarProps, 'trailing'> & {
+  chapters: ChapterLabels | null;
+  previousFileHref: string | null;
+  nextFileHref: string | null;
+  chaptersOpen: boolean;
+  onOpenChapters: () => void;
+};
+
+/** The top bar as the visual reader puts it together. */
+function ChaptersBar({
+  chapters,
+  previousFileHref,
+  nextFileHref,
+  chaptersOpen,
+  onOpenChapters,
+  ...bar
+}: ChaptersBarProps) {
+  return (
+    <ReaderTopBar
+      {...bar}
+      trailing={
+        chapters !== null ? (
+          <ReaderChaptersStepper
+            layout={bar.layout}
+            chapters={chapters}
+            previousFileHref={previousFileHref}
+            nextFileHref={nextFileHref}
+            open={chaptersOpen}
+            onOpen={onOpenChapters}
+          />
+        ) : null
+      }
+    />
+  );
+}
+
+function renderTopBar(overrides: Partial<ChaptersBarProps> = {}) {
   const workId = newId();
   const files = [makeFile(workId, 1), makeFile(workId, 2), makeFile(workId, 3)];
-  const props: ReaderTopBarProps = {
+  const props: ChaptersBarProps = {
     workHref: workPath(workId),
     workTitle: 'Crônicas da Neblina',
     chapters: chapterLabels(files, files[1]!.id),
@@ -56,7 +99,7 @@ function renderTopBar(overrides: Partial<ReaderTopBarProps> = {}) {
   return {
     ...render(
       <MemoryRouter>
-        <ReaderTopBar {...props} />
+        <ChaptersBar {...props} />
       </MemoryRouter>,
     ),
     props,
@@ -73,7 +116,7 @@ describe('ReaderTopBar', () => {
 
     const { rerender } = render(
       <MemoryRouter>
-        <ReaderTopBar
+        <ChaptersBar
           workHref={workPath(workId)}
           workTitle="Crônicas da Neblina"
           chapters={chapterLabels(files, files[0]!.id)}
@@ -110,7 +153,7 @@ describe('ReaderTopBar', () => {
     // Last file: previous is link, next is disabled.
     rerender(
       <MemoryRouter>
-        <ReaderTopBar
+        <ChaptersBar
           workHref={workPath(workId)}
           workTitle="Crônicas da Neblina"
           chapters={chapterLabels(files, files[2]!.id)}
@@ -147,7 +190,7 @@ describe('ReaderTopBar', () => {
 
     rerender(
       <MemoryRouter>
-        <ReaderTopBar {...props} layout="phone-landscape" />
+        <ChaptersBar {...props} layout="phone-landscape" />
       </MemoryRouter>,
     );
     expect(screen.queryByText('Crônicas da Neblina')).toBeNull();
@@ -181,5 +224,102 @@ describe('ReaderTopBar', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: READER_CONTROLS_LABELS.nextVolume })).toBeDisabled();
     expect(container.firstElementChild).toHaveAttribute('data-bar', 'top');
+  });
+});
+
+function renderWith(trailing: ReaderTopBarProps['trailing']) {
+  return render(
+    <MemoryRouter>
+      <ReaderTopBar
+        workHref={workPath('obra')}
+        workTitle="Crônicas da Neblina"
+        layout="desktop"
+        barPosition="bottom"
+        trailing={trailing}
+      />
+    </MemoryRouter>,
+  );
+}
+
+describe('ReaderTopStepper', () => {
+  it('has links, buttons and disabled arrows around its content', () => {
+    const onPress = vi.fn();
+    const { container } = renderWith(
+      <ReaderTopStepper
+        layout="desktop"
+        previous={{ label: 'Anterior', onPress }}
+        next={{ label: 'Próxima', href: null }}
+      >
+        <span>meio</span>
+      </ReaderTopStepper>,
+    );
+
+    expect(container.firstElementChild).toHaveAttribute('data-has-chapters', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Anterior' }));
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Próxima' })).toBeDisabled();
+    expect(screen.getByText('meio')).toBeInTheDocument();
+  });
+
+  it('disables a button or a link when asked to', () => {
+    renderWith(
+      <ReaderTopStepper
+        layout="desktop"
+        previous={{ label: 'Anterior', onPress: vi.fn(), disabled: true }}
+        next={{ label: 'Próxima', href: '/ler/2', disabled: true }}
+      >
+        meio
+      </ReaderTopStepper>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Anterior' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Próxima' })).toBeDisabled();
+  });
+
+  it('has no arrows on a standing phone', () => {
+    renderWith(
+      <ReaderTopStepper
+        layout="phone"
+        previous={{ label: 'Anterior', onPress: vi.fn() }}
+        next={{ label: 'Próxima', onPress: vi.fn() }}
+      >
+        meio
+      </ReaderTopStepper>,
+    );
+
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('opens a list with the button in the middle, with or without its main text', () => {
+    const onPress = vi.fn();
+    const button = (main?: string) => (
+      <ReaderTopStepper layout="desktop" previous={null} next={null}>
+        <ReaderTopButton
+          name="Abrir o sumário"
+          expanded={false}
+          onPress={onPress}
+          main={main}
+          suffix="/ 6"
+        />
+      </ReaderTopStepper>
+    );
+    const { unmount } = renderWith(button('Cap. 3'));
+
+    const opener = screen.getByRole('button', { name: 'Abrir o sumário' });
+    expect(opener).toHaveAttribute('aria-expanded', 'false');
+    expect(opener).toHaveTextContent('Cap. 3 / 6');
+    fireEvent.click(opener);
+    expect(onPress).toHaveBeenCalledTimes(1);
+    unmount();
+
+    renderWith(button());
+    expect(screen.getByRole('button', { name: 'Abrir o sumário' }).textContent).toBe('/ 6');
+  });
+
+  it('shows a plain pill with nothing to press', () => {
+    renderWith(<ReaderTopText>42%</ReaderTopText>);
+
+    expect(screen.getByText('42%')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

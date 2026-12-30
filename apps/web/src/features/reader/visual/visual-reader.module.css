@@ -24,38 +24,6 @@
   min-height: 100dvh;
 }
 
-/* Viewport-pinned frame over the reading area so the bar, top row and rail stay still on scroll. */
-.chromeFrame {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: var(--drawer-width, 0px);
-  bottom: 0;
-  z-index: 20;
-  pointer-events: none;
-}
-
-.controlsLayer {
-  position: absolute;
-  inset: 0;
-  opacity: 1;
-  pointer-events: none;
-}
-
-.controlsHidden {
-  opacity: 0;
-}
-
-.controlsHidden * {
-  pointer-events: none;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .controlsLayer {
-    transition: opacity 160ms ease;
-  }
-}
-
 /* The end-of-file card of the single-page view: centered over the reading area, above page taps. */
 .endOverlay {
   position: fixed;

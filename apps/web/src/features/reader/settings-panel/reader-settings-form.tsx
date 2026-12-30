@@ -1,11 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { KeyboardEvent, ReactElement } from 'react';
-import { DEFAULT_APP_SETTINGS, DEFAULT_READER_SETTINGS } from '@estante/shared';
+import { DEFAULT_READER_SETTINGS } from '@estante/shared';
 import {
   LANDSCAPE_QUERY,
   TOUCH_ONLY_QUERY,
   TOUCH_QUERY,
   useMediaQuery,
+  useReaderLayout,
 } from '../../../app/use-media-query';
 import {
   PROGRESS_BAR_LABELS,
@@ -15,6 +16,7 @@ import {
 } from '../../../constants/labels';
 import { useAppSettings, type ReaderSettingsValues } from '../../../data/repos';
 import { Button, useToast } from '../../../ui';
+import { knownProgressBar } from '../shared/controls-placement';
 import { ProgressBarPicker } from '../shared/progress-bar-picker';
 import { FALLBACK_VIEWPORT_WIDTH } from '../visual/long-strip-metrics';
 import { stripBaseWidth, type Fit } from '../visual/page-size';
@@ -29,7 +31,7 @@ import {
   type ReaderSettingsSection,
 } from './save-reader-settings';
 import { SegmentedControl, type SegmentedOption } from './segmented-control';
-import type { SliderWriter } from './slider-writer';
+import { splitSliderDraft, type SliderDraft, type SliderWriter } from './slider-writer';
 import { useSliderWriter } from './use-slider-writer';
 import styles from './reader-settings-form.module.css';
 
@@ -47,6 +49,8 @@ export interface ReaderSettingsFormProps {
   zoom?: { value: number; onChange(zoom: number): void };
   /** What a slider shows while it moves, before it is written; `null` when nothing is moving. */
   onDraft?(patch: Partial<ReaderSettingsValues['visual']> | null): void;
+  /** The same for the sliders of the text: the book shows it while the slider moves. */
+  onTextDraft?(patch: Partial<ReaderSettingsValues['text']> | null): void;
   /** Width in px of the reading area, without the drawer. Only the reader knows it. */
   stageWidth?: number;
 }
@@ -66,7 +70,7 @@ interface ChoiceRadioGroupProps<T extends string> {
   options: ChoiceOption<T>[];
   value: T;
   onChange: (value: T) => void;
-  variant: 'samples' | 'swatches';
+  className?: string;
 }
 
 /** Radio group of color samples: the backgrounds of the pages and the themes of the text. */
@@ -75,7 +79,7 @@ function ChoiceRadioGroup<T extends string>({
   options,
   value,
   onChange,
-  variant,
+  className,
 }: ChoiceRadioGroupProps<T>): ReactElement {
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const selectedIndex = options.findIndex((option) => option.value === value);
@@ -118,12 +122,12 @@ function ChoiceRadioGroup<T extends string>({
     }
   }
 
-  const groupClassName = variant === 'samples' ? styles.samples : styles.swatches;
-  const optionClassName = variant === 'samples' ? styles.sample : styles.swatch;
-  const dotClassName = variant === 'samples' ? styles.sampleDot : styles.swatchDot;
-
   return (
-    <div role="radiogroup" aria-label={label} className={groupClassName}>
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className={[styles.samples, className].filter(Boolean).join(' ')}
+    >
       {options.map((option, index) => {
         const isSelected = option.value === value;
         const isTabbable = isSelected || (selectedIndex === -1 && index === 0);
@@ -138,12 +142,12 @@ function ChoiceRadioGroup<T extends string>({
             role="radio"
             aria-checked={isSelected}
             tabIndex={isTabbable ? 0 : -1}
-            className={optionClassName}
+            className={styles.sample}
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => handleKeyDown(event, index)}
           >
             <span
-              className={`${dotClassName} ${option.dotClassName ?? ''}`.trim()}
+              className={`${styles.sampleDot} ${option.dotClassName ?? ''}`.trim()}
               aria-hidden="true"
             />
             <span>{option.label}</span>
@@ -210,9 +214,10 @@ const THEME_OPTIONS: ChoiceOption<Text['theme']>[] = [
   { value: 'oled', label: READER_SETTINGS_LABELS.themeOled, dotClassName: styles.dotOled },
 ];
 
+/** Each sample is written in its own font. */
 const FONT_OPTIONS: SegmentedOption<Text['font']>[] = [
-  { value: 'serif', label: READER_SETTINGS_LABELS.fontSerif },
-  { value: 'sans', label: READER_SETTINGS_LABELS.fontSans },
+  { value: 'serif', label: READER_SETTINGS_LABELS.fontSerif, className: styles.fontSerif },
+  { value: 'sans', label: READER_SETTINGS_LABELS.fontSans, className: styles.fontSans },
 ];
 
 const MIN_FONT_SIZE = 50;
@@ -220,10 +225,6 @@ const MAX_FONT_SIZE = 300;
 const FONT_SIZE_STEP = 10;
 const MIN_COLUMN_WIDTH = 50;
 const MAX_COLUMN_WIDTH = 72;
-
-function clampFontSize(size: number): number {
-  return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, size));
-}
 
 function withPatch(values: ReaderSettingsValues, patch: ReaderSettingsPatch): ReaderSettingsValues {
   return {
@@ -325,7 +326,7 @@ function useAutomaticStripWidth(fit: Fit, readingWidth: number | undefined): num
 }
 
 export function ReaderSettingsForm(props: ReaderSettingsFormProps): ReactElement {
-  const writer = useSliderWriter(props.workId, props.value.visual, props.onDraft);
+  const writer = useSliderWriter(props.workId, props.value, props.onDraft, props.onTextDraft);
   return <ReaderSettingsFields {...props} writer={writer} />;
 }
 
@@ -343,8 +344,9 @@ export function ReaderSettingsFields({
   stageWidth,
   writer,
 }: ReaderSettingsFormProps & { writer: SliderWriter }): ReactElement {
-  const columnWidthId = useId();
   const barLabelId = useId();
+  const textTitleId = useId();
+  const textBarLabelId = useId();
   const barHintId = useId();
   const modeHintId = useId();
   const toast = useToast();
@@ -352,10 +354,11 @@ export function ReaderSettingsFields({
   const showVisual = sections.includes('visual');
   const showText = sections.includes('text');
   const { shown, showWhileWriting } = useShownSettings(workId, value);
+  const layout = useReaderLayout();
 
-  const draft = useSyncExternalStore(writer.subscribe, writer.getDraft);
-  const visual = { ...shown.visual, ...draft };
-  const text = shown.text;
+  const draft = splitSliderDraft(useSyncExternalStore(writer.subscribe, writer.getDraft));
+  const visual = { ...shown.visual, ...draft.visual };
+  const text = { ...shown.text, ...draft.text };
   const canShowDouble = useMediaQuery(LANDSCAPE_QUERY);
   const touch = useMediaQuery(TOUCH_QUERY);
   const touchOnly = useMediaQuery(TOUCH_ONLY_QUERY);
@@ -375,11 +378,8 @@ export function ReaderSettingsFields({
   // Closing the panel, or changing its frame, writes what a slider left waiting.
   useEffect(() => () => writer.flushNow(), [writer]);
   // A work without a choice follows the app; until that is read, nothing is selected.
-  const barPosition =
-    shown.visual.progressBar ??
-    (appSettings === undefined
-      ? null
-      : (appSettings?.progressBar ?? DEFAULT_APP_SETTINGS.progressBar));
+  const barPosition = knownProgressBar(shown.visual.progressBar, appSettings);
+  const textBarPosition = knownProgressBar(shown.text.progressBar, appSettings);
 
   function save(patch: ReaderSettingsPatch): void {
     showWhileWriting(patch, saveReaderSettings(workId, patch, toast));
@@ -398,10 +398,12 @@ export function ReaderSettingsFields({
     // back what the sliders showed.
     writer.flushNow();
     const restoring = restoreReaderSettings(workId, sections, toast);
-    if (showVisual) {
-      writer.reset(DEFAULT_READER_SETTINGS.visual, restoring);
-      zoomSlider.reset();
-    }
+    const defaults: SliderDraft = {
+      ...(showVisual ? DEFAULT_READER_SETTINGS.visual : null),
+      ...(showText ? DEFAULT_READER_SETTINGS.text : null),
+    };
+    writer.reset(defaults, restoring);
+    if (showVisual) zoomSlider.reset();
     showWhileWriting(
       {
         visual: showVisual ? { ...DEFAULT_READER_SETTINGS.visual } : undefined,
@@ -411,19 +413,11 @@ export function ReaderSettingsFields({
     );
   }
 
-  function changeFontSize(delta: number): void {
-    saveText({ fontSize: clampFontSize(text.fontSize + delta) });
-  }
-
   return (
     <div className={styles.form}>
       <div className={styles.options}>
         {hint ? (
-          <p className={styles.headerHint}>
-            {showVisual
-              ? READER_CONTROLS_LABELS.settingsSubtitle
-              : READER_SETTINGS_LABELS.savedForThisWork}
-          </p>
+          <p className={styles.headerHint}>{READER_CONTROLS_LABELS.settingsSubtitle}</p>
         ) : null}
 
         {showVisual ? (
@@ -557,7 +551,6 @@ export function ReaderSettingsFields({
                 <div className={styles.row}>
                   <span className={styles.blockLabel}>{READER_OPTIONS_LABELS.background}</span>
                   <ChoiceRadioGroup
-                    variant="samples"
                     label={READER_OPTIONS_LABELS.background}
                     options={BACKGROUND_OPTIONS}
                     value={visual.background}
@@ -677,77 +670,82 @@ export function ReaderSettingsFields({
         ) : null}
 
         {showText ? (
-          <div className={styles.group}>
-            <h3 className={styles.groupTitle}>{READER_SETTINGS_LABELS.text}</h3>
-            <div className={styles.blocks}>
-              <div className={styles.block}>
-                <span className={styles.blockLabel}>{READER_SETTINGS_LABELS.theme}</span>
+          <div className={styles.text}>
+            {/* A title of its own only where the visual options are there too. */}
+            {showVisual ? (
+              <h3 id={textTitleId} className={styles.groupTitle}>
+                {READER_SETTINGS_LABELS.text}
+              </h3>
+            ) : null}
+            <div className={styles.card}>
+              <div className={styles.row}>
+                <span className={styles.blockLabel}>{READER_SETTINGS_LABELS.pageTheme}</span>
                 <ChoiceRadioGroup
-                  variant="swatches"
-                  label={READER_SETTINGS_LABELS.theme}
+                  className={styles.themeSamples}
+                  label={READER_SETTINGS_LABELS.pageTheme}
                   options={THEME_OPTIONS}
                   value={text.theme}
                   onChange={(theme) => saveText({ theme })}
                 />
               </div>
-
-              <div className={styles.block}>
+              <div className={styles.row}>
                 <span className={styles.blockLabel}>{READER_SETTINGS_LABELS.font}</span>
                 <SegmentedControl
+                  variant="pill"
                   label={READER_SETTINGS_LABELS.font}
                   options={FONT_OPTIONS}
                   value={text.font}
                   onChange={(font) => saveText({ font })}
                 />
               </div>
+              <SliderRow
+                title={READER_SETTINGS_LABELS.letterSize}
+                valueText={READER_SETTINGS_LABELS.letterSizeValue(text.fontSize)}
+                value={text.fontSize}
+                min={MIN_FONT_SIZE}
+                max={MAX_FONT_SIZE}
+                step={FONT_SIZE_STEP}
+                onChange={(next) => writer.move('fontSize', next)}
+              />
+              {layout === 'desktop' ? (
+                <SliderRow
+                  title={READER_SETTINGS_LABELS.columnWidth}
+                  titlePrefixId={showVisual ? textTitleId : undefined}
+                  valueText={READER_SETTINGS_LABELS.columnLetters(text.columnWidthCh)}
+                  value={text.columnWidthCh}
+                  min={MIN_COLUMN_WIDTH}
+                  max={MAX_COLUMN_WIDTH}
+                  step={1}
+                  onChange={(next) => writer.move('columnWidthCh', next)}
+                />
+              ) : null}
+            </div>
 
-              <div className={styles.block}>
-                <span className={styles.blockLabel}>{READER_SETTINGS_LABELS.fontSize}</span>
-                <div
-                  className={styles.stepper}
-                  role="group"
-                  aria-label={READER_SETTINGS_LABELS.fontSize}
-                >
-                  <button
-                    type="button"
-                    className={styles.stepperButton}
-                    aria-label={READER_SETTINGS_LABELS.fontSizeDecrease}
-                    disabled={text.fontSize <= MIN_FONT_SIZE}
-                    onClick={() => changeFontSize(-FONT_SIZE_STEP)}
-                  >
-                    −
-                  </button>
-                  <span className={styles.monoValue}>{text.fontSize}</span>
-                  <button
-                    type="button"
-                    className={styles.stepperButton}
-                    aria-label={READER_SETTINGS_LABELS.fontSizeIncrease}
-                    disabled={text.fontSize >= MAX_FONT_SIZE}
-                    onClick={() => changeFontSize(FONT_SIZE_STEP)}
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-
-              <div className={styles.block}>
-                <label htmlFor={columnWidthId} className={styles.blockLabel}>
-                  {READER_SETTINGS_LABELS.columnWidth}
-                </label>
-                <div className={styles.rangeRow}>
-                  <input
-                    id={columnWidthId}
-                    type="range"
-                    min={MIN_COLUMN_WIDTH}
-                    max={MAX_COLUMN_WIDTH}
-                    step={1}
-                    value={text.columnWidthCh}
-                    className={styles.range}
-                    onChange={(event) => saveText({ columnWidthCh: Number(event.target.value) })}
+            <div className={styles.group}>
+              {showVisual ? (
+                <h4 className={styles.sectionTitle}>{READER_OPTIONS_LABELS.groups.controls}</h4>
+              ) : (
+                <h3 className={styles.sectionTitle}>{READER_OPTIONS_LABELS.groups.controls}</h3>
+              )}
+              <div className={styles.card}>
+                <div className={styles.row}>
+                  <div className={styles.rowHeader}>
+                    <span id={textBarLabelId} className={styles.blockLabel}>
+                      {PROGRESS_BAR_LABELS.title}
+                    </span>
+                    {textBarPosition !== null ? (
+                      <span className={styles.rowValue}>
+                        {PROGRESS_BAR_LABELS.positions[textBarPosition]}
+                      </span>
+                    ) : null}
+                  </div>
+                  <ProgressBarPicker
+                    // With both sections, "Texto Barra de progresso".
+                    labelledBy={showVisual ? `${textTitleId} ${textBarLabelId}` : textBarLabelId}
+                    value={textBarPosition}
+                    onChange={(progressBar) => saveText({ progressBar })}
+                    className={styles.barPicker}
                   />
-                  <span className={styles.monoValue}>
-                    {READER_SETTINGS_LABELS.columnWidthValue(text.columnWidthCh)}
-                  </span>
                 </div>
               </div>
             </div>

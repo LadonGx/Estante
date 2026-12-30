@@ -2,7 +2,12 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import type { ReaderSettingsValues } from '../../../data/repos';
 import { useToast } from '../../../ui';
 import { saveReaderSettings } from './save-reader-settings';
-import { createSliderWriter, type SliderDraft, type SliderWriter } from './slider-writer';
+import {
+  createSliderWriter,
+  splitSliderDraft,
+  type SliderDraft,
+  type SliderWriter,
+} from './slider-writer';
 
 /**
  * The slider writer of a work, for as long as the caller is mounted. The caller gives the stored
@@ -10,8 +15,9 @@ import { createSliderWriter, type SliderDraft, type SliderWriter } from './slide
  */
 export function useSliderWriter(
   workId: string,
-  stored: ReaderSettingsValues['visual'],
-  onDraft?: (patch: SliderDraft | null) => void,
+  stored: ReaderSettingsValues,
+  onDraft?: (patch: Partial<ReaderSettingsValues['visual']> | null) => void,
+  onTextDraft?: (patch: Partial<ReaderSettingsValues['text']> | null) => void,
 ): SliderWriter {
   const toast = useToast();
   // A writer belongs to one work: what it left waiting is written to that work.
@@ -21,14 +27,26 @@ export function useSliderWriter(
 
   useLayoutEffect(() => {
     writer.connect({
-      save: (patch) => saveReaderSettings(owned.workId, { visual: patch }, toast),
-      onDraft: (patch) => onDraft?.(patch),
+      save: (patch: SliderDraft) => {
+        const { visual, text } = splitSliderDraft(patch);
+        return saveReaderSettings(
+          owned.workId,
+          { visual: visual ?? undefined, text: text ?? undefined },
+          toast,
+        );
+      },
+      onDraft: (patch) => {
+        const { visual, text } = splitSliderDraft(patch);
+        onDraft?.(visual);
+        onTextDraft?.(text);
+      },
     });
-  }, [writer, owned.workId, toast, onDraft]);
+  }, [writer, owned.workId, toast, onDraft, onTextDraft]);
 
+  const { visual, text } = stored;
   useLayoutEffect(() => {
-    writer.observe(stored);
-  }, [writer, stored]);
+    writer.observe({ ...visual, ...text });
+  }, [writer, visual, text]);
 
   useEffect(() => {
     writer.attach();

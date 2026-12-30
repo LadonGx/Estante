@@ -11,18 +11,13 @@ import type { CSSProperties, ReactElement } from 'react';
 import { useNavigate } from 'react-router';
 import { DEFAULT_READER_SETTINGS, effectiveDirection } from '@estante/shared';
 import { readerPath, workPath } from '../../../app/routes';
-import {
-  LANDSCAPE_QUERY,
-  REDUCED_MOTION_QUERY,
-  useMediaQuery,
-  useReaderLayout,
-} from '../../../app/use-media-query';
+import { LANDSCAPE_QUERY, REDUCED_MOTION_QUERY, useMediaQuery } from '../../../app/use-media-query';
 import {
   READER_CONTROLS_LABELS,
   READER_CONTROLS_SHORTCUTS,
   READER_STRIP_SHORTCUTS,
 } from '../../../constants/labels';
-import { useAppSettings, type ReaderSession, type ReaderSettingsValues } from '../../../data/repos';
+import type { ReaderSession, ReaderSettingsValues } from '../../../data/repos';
 import { isFullscreenEscape, useToast } from '../../../ui';
 import { MissingFileScreen } from '../missing-file-screen';
 import { backdropOf } from '../reader-backdrop';
@@ -31,23 +26,21 @@ import type { ReaderEngineProps } from '../reader-route';
 import { useReaderSettled, useReaderShell } from '../reader-shell';
 import { saveReaderSettings } from '../settings-panel/save-reader-settings';
 import { chapterLabels } from '../shared/chapter-label';
-import { knownProgressBar, railSide } from '../shared/controls-placement';
+import { toggleDocumentFullscreen, useIsFullscreen } from '../shared/fullscreen';
+import { guardPanelScrollKey } from '../shared/panel-keys';
 import { ReaderProgressBar } from '../shared/progress-bar';
 import { ReaderChaptersPanel } from '../shared/reader-chapters-panel';
+import { ReaderControlsFrame } from '../shared/reader-controls-frame';
 import { escapeTarget } from '../shared/reader-escape';
 import { ReaderSettingsPanel } from '../shared/reader-settings-panel';
 import { ReaderShortcutsDialog, type ReaderShortcut } from '../shared/reader-shortcuts-dialog';
 import { ReaderToolRail } from '../shared/reader-tool-rail';
-import { ReaderTopBar } from '../shared/reader-top-bar';
-import {
-  PHONE_TOOL_ROW_GAP,
-  PHONE_TOOL_ROW_HEIGHT,
-  useReaderChrome,
-} from '../shared/use-reader-chrome';
+import { ReaderChaptersStepper, ReaderTopBar } from '../shared/reader-top-bar';
+import { readerLabelInsets, useReaderFrame } from '../shared/use-reader-frame';
 import { CropServiceContext, useCropService } from './crop-service';
 import { EndOfFileCard } from './end-of-file-card';
 import { DoublePageView } from './double-page-view';
-import { mapKey, SPACE_CONTROL_SELECTOR } from './input-map';
+import { mapKey } from './input-map';
 import { BOTTOM_SCROLL_EPSILON_PX } from './long-strip-metrics';
 import { LongStripView } from './long-strip-view';
 import { pageFilter } from './page-filter';
@@ -72,11 +65,6 @@ import { MIN_ZOOM, stepZoom } from './zoom';
 type VisualSettings = ReaderSettingsValues['visual'];
 type ReaderBackground = VisualSettings['background'];
 
-const MAX_DRAWER_WIDTH = 420;
-const DRAWER_VIEWPORT_FRACTION = 0.45;
-const PHONE_TOP_CLEARANCE = 56;
-const WIDE_TOP_CLEARANCE = 60;
-
 const NON_REPEAT_ACTIONS = new Set<ReaderAction>([
   'files',
   'settings',
@@ -89,16 +77,6 @@ const NON_REPEAT_ACTIONS = new Set<ReaderAction>([
 
 /** Pressed alone they are not a command: they do not stop `Contínua`. */
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock']);
-
-const PANEL_SCROLL_KEYS = new Set([
-  'ArrowUp',
-  'ArrowDown',
-  'PageUp',
-  'PageDown',
-  ' ',
-  'Home',
-  'End',
-]);
 
 /** The tools that open a panel: Capítulos (rail and top bar), Configurações and Atalhos. */
 const PANEL_TOOL_SELECTOR = '[data-reader-chrome] button[aria-expanded]';
@@ -161,123 +139,6 @@ function subscribeToShownPages(onChange: () => void): () => void {
   return () => observer.disconnect();
 }
 
-function isTextEntryElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  const tag = target.tagName.toLowerCase();
-  if (tag === 'textarea' || tag === 'select') return true;
-  if (tag === 'input') {
-    const type = target.getAttribute('type')?.toLowerCase() ?? 'text';
-    return !['checkbox', 'radio', 'range', 'button'].includes(type);
-  }
-  return false;
-}
-
-function findScrollableInPanel(target: EventTarget | null, panelEl: Element): HTMLElement | null {
-  let node = target instanceof Element ? target : null;
-  while (node && node !== panelEl) {
-    if (node instanceof HTMLElement) {
-      const overflowY = window.getComputedStyle(node).overflowY;
-      if (
-        (overflowY === 'auto' || overflowY === 'scroll') &&
-        node.scrollHeight > node.clientHeight + 1
-      ) {
-        return node;
-      }
-    }
-    node = node.parentElement;
-  }
-  return null;
-}
-
-function findPanelBody(panelEl: Element): HTMLElement | null {
-  const explicit = panelEl.querySelector<HTMLElement>('[data-panel-body]');
-  if (explicit) return explicit;
-  for (const candidate of panelEl.querySelectorAll<HTMLElement>('div')) {
-    const overflowY = window.getComputedStyle(candidate).overflowY;
-    if (overflowY === 'auto' || overflowY === 'scroll') return candidate;
-  }
-  return null;
-}
-
-/**
- * Keeps scroll keys from scrolling the reading document while any panel is open, while preserving
- * native text editing, button/control activation and scrolling inside the panel's own scroll box.
- */
-function guardPanelScrollKey(event: KeyboardEvent): boolean {
-  if (!PANEL_SCROLL_KEYS.has(event.key)) return false;
-  if (event.ctrlKey || event.metaKey || event.altKey) return false;
-  if (isTextEntryElement(event.target)) return false;
-
-  const targetEl = event.target instanceof Element ? event.target : null;
-  const panelEl = targetEl?.closest('[role="dialog"], dialog[open]') ?? null;
-
-  // Focus is outside any open panel (e.g. on the reading page behind the desktop drawer).
-  if (!panelEl) {
-    event.preventDefault();
-    return true;
-  }
-
-  // Space activates focused interactive controls inside the panel.
-  if (event.key === ' ' && targetEl?.closest(SPACE_CONTROL_SELECTOR) !== null) {
-    return false;
-  }
-
-  const scroller = findScrollableInPanel(event.target, panelEl);
-  const movesUp =
-    event.key === 'ArrowUp' ||
-    event.key === 'PageUp' ||
-    event.key === 'Home' ||
-    (event.key === ' ' && event.shiftKey);
-  const movesDown =
-    event.key === 'ArrowDown' ||
-    event.key === 'PageDown' ||
-    event.key === 'End' ||
-    (event.key === ' ' && !event.shiftKey);
-
-  if (scroller) {
-    const atTop = scroller.scrollTop <= 0;
-    const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
-    if ((movesUp && atTop) || (movesDown && atBottom)) {
-      event.preventDefault();
-    }
-    return true;
-  }
-
-  // Focus is on the panel header/title or inside a non-overflowing body: never scroll the document.
-  event.preventDefault();
-  const body = findPanelBody(panelEl);
-  if (body && body.scrollHeight > body.clientHeight + 1) {
-    const step = Math.round(body.clientHeight * 0.85);
-    switch (event.key) {
-      case 'ArrowDown':
-        body.scrollTop += 48;
-        break;
-      case 'ArrowUp':
-        body.scrollTop -= 48;
-        break;
-      case 'PageDown':
-        body.scrollTop += step;
-        break;
-      case 'PageUp':
-        body.scrollTop -= step;
-        break;
-      case ' ':
-        body.scrollTop += event.shiftKey ? -step : step;
-        break;
-      case 'Home':
-        body.scrollTop = 0;
-        break;
-      case 'End':
-        body.scrollTop = body.scrollHeight;
-        break;
-      default:
-        break;
-    }
-  }
-  return true;
-}
-
 const BACKGROUND_CLASS: Readonly<Record<ReaderBackground, string>> = {
   default: styles.bgDefault ?? '',
   oled: styles.bgOled ?? '',
@@ -297,26 +158,6 @@ function savedPageIndex(session: ReaderSession, total: number): number {
   const row = session.progress.find((progress) => progress.workFileId === session.file.id);
   const locator = row?.locator;
   return locator?.type === 'cbz' ? clampPage(locator.pageIndex, total) : 0;
-}
-
-/** Fullscreen API on the document; a refusal (no user gesture, policy) is swallowed. */
-function toggleDocumentFullscreen(): void {
-  if (!document.fullscreenEnabled) return;
-  void (async () => {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
-    } catch {
-      // Not allowed right now: the reader just stays as it is.
-    }
-  })();
-}
-
-function readViewportWidth(): number {
-  if (typeof window !== 'undefined' && window.innerWidth > 0) {
-    return window.innerWidth;
-  }
-  return 1440;
 }
 
 /** `chapters` is `null` for a work of one file, which has no list to open. */
@@ -361,11 +202,8 @@ function ReadyReader({
   const mode = shownMode(settings.mode, canShowDouble);
   const navigate = useNavigate();
   const toast = useToast();
-  const layout = useReaderLayout();
-  const appSettings = useAppSettings();
   const stripRef = useRef<LongStripHandle>(null);
   const doubleRef = useRef<DoublePageHandle>(null);
-  const chromeControlsRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
 
   // Computed once, when the document became ready (this component mounts at that moment).
@@ -375,8 +213,7 @@ function ReadyReader({
   const [endCardOpen, setEndCardOpen] = useState(false);
   /** Never stored: 1.0× on every open. */
   const [zoom, setZoom] = useState(MIN_ZOOM);
-  const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
-  const [viewportWidth, setViewportWidth] = useState(readViewportWidth);
+  const isFullscreen = useIsFullscreen();
 
   // The end card belongs to the paged views: changing the mode closes the card.
   const [previousMode, setPreviousMode] = useState(mode);
@@ -407,31 +244,16 @@ function ReadyReader({
   const chaptersNoun = chapters?.noun ?? 'chapters';
   const activePanel: ReaderPanel = panel === 'files' && !hasChapters ? 'none' : panel;
 
-  const ownProgressBar = session.readerSettings?.visual.progressBar ?? null;
-  const barPosition = knownProgressBar(ownProgressBar, appSettings);
-  const currentRailSide = barPosition !== null ? railSide(barPosition) : 'right';
-
-  const desktopDrawerOpen =
-    layout === 'desktop' && (activePanel === 'files' || activePanel === 'settings');
-  const drawerWidth = desktopDrawerOpen
-    ? Math.min(MAX_DRAWER_WIDTH, Math.floor(viewportWidth * DRAWER_VIEWPORT_FRACTION))
-    : 0;
-
-  useReaderChrome({
+  const {
     layout,
-    bar: barPosition,
+    barPosition,
     railSide: currentRailSide,
     drawerWidth,
+    viewportWidth,
+  } = useReaderFrame({
+    ownBar: session.readerSettings?.visual.progressBar ?? null,
+    panelInDrawer: activePanel === 'files' || activePanel === 'settings',
   });
-
-  useEffect(() => {
-    const syncWidth = (): void => {
-      const next = readViewportWidth();
-      setViewportWidth((current) => (current === next ? current : next));
-    };
-    window.addEventListener('resize', syncWidth, { passive: true });
-    return () => window.removeEventListener('resize', syncWidth);
-  }, []);
 
   /** Of the reading area: unlike `innerWidth`, without a classic scrollbar. 0 until measured. */
   const [areaWidth, setAreaWidth] = useState(0);
@@ -448,25 +270,10 @@ function ReadyReader({
   const stageWidth =
     areaWidth || (document.documentElement.clientWidth || viewportWidth) - drawerWidth;
 
-  // Hiding makes the controls inert: a control inside them must not keep the focus.
-  useLayoutEffect(() => {
-    if (hudVisible) return;
-    const focused = document.activeElement;
-    if (focused instanceof HTMLElement && chromeControlsRef.current?.contains(focused)) {
-      focused.blur();
-    }
-  }, [hudVisible]);
-
   const { report } = useReadingProgress({ workFileId: session.file.id, total });
   useEffect(() => {
     report(pageIndex);
   }, [pageIndex, report]);
-
-  useEffect(() => {
-    const sync = (): void => setIsFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener('fullscreenchange', sync);
-    return () => document.removeEventListener('fullscreenchange', sync);
-  }, []);
 
   /** Written at once, not after a render: the strip may tell its last page while it unmounts. */
   const readStripPage = useCallback(
@@ -753,14 +560,6 @@ function ReadyReader({
     [session.readerSettings],
   );
 
-  const labelInsets = useMemo(
-    () =>
-      layout === 'phone'
-        ? { start: PHONE_TOP_CLEARANCE, end: PHONE_TOOL_ROW_GAP + PHONE_TOOL_ROW_HEIGHT }
-        : { start: WIDE_TOP_CLEARANCE, end: 0 },
-    [layout],
-  );
-
   const modeTool = useMemo(
     () => ({
       current: mode,
@@ -789,9 +588,6 @@ function ReadyReader({
 
   const canFullscreen = typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
   const rootStyle = { '--drawer-width': `${drawerWidth}px` } as CSSProperties;
-  const controlsClassName = hudVisible
-    ? styles.controlsLayer
-    : `${styles.controlsLayer} ${styles.controlsHidden}`;
 
   return (
     <div
@@ -884,65 +680,66 @@ function ReadyReader({
           )}
         </CropServiceContext>
 
-        {/* Fixed chrome aligned with the reading area while the document scrolls. */}
-        <div className={styles.chromeFrame} data-reader-chrome="true">
-          <div
-            ref={chromeControlsRef}
-            className={controlsClassName}
-            inert={!hudVisible}
-            aria-hidden={!hudVisible}
-            data-testid="reader-controls"
-          >
-            <ReaderTopBar
-              workHref={workPath(session.work.id)}
-              workTitle={session.work.title}
-              chapters={chapters}
-              previousFileHref={previousFileHref}
-              nextFileHref={nextFileHref}
-              layout={layout}
-              barPosition={barPosition}
-              chaptersOpen={activePanel === 'files'}
-              onOpenChapters={() => togglePanel('files')}
-            />
-
-            {barPosition !== null ? (
-              <ReaderToolRail
-                layout={layout}
-                railSide={currentRailSide}
-                barPosition={barPosition}
-                hasChapters={hasChapters}
-                chaptersNoun={chaptersNoun}
-                previousFileHref={previousFileHref}
-                nextFileHref={nextFileHref}
-                mode={modeTool}
-                autoRead={{
-                  running: autoReading.running,
-                  disabled: autoReadDisabled,
-                  seconds: autoReading.secondsLeft,
-                  onToggle: toggleAutoReading,
-                }}
-                activePanel={activePanel}
-                onTogglePanel={togglePanel}
-                isFullscreen={isFullscreen}
-                canFullscreen={canFullscreen}
-                onToggleFullscreen={toggleDocumentFullscreen}
+        <ReaderControlsFrame
+          visible={hudVisible}
+          bar={
+            barPosition !== null ? (
+              <ReaderProgressBar
+                position={barPosition}
+                direction={direction}
+                pageIndex={pageIndex}
+                total={total}
+                controlsVisible={hudVisible}
+                labelInsets={readerLabelInsets(layout)}
+                onJump={jumpFromBar}
+                onShowControls={() => setHudVisible(true)}
               />
-            ) : null}
-          </div>
+            ) : null
+          }
+        >
+          <ReaderTopBar
+            workHref={workPath(session.work.id)}
+            workTitle={session.work.title}
+            layout={layout}
+            barPosition={barPosition}
+            trailing={
+              chapters !== null ? (
+                <ReaderChaptersStepper
+                  layout={layout}
+                  chapters={chapters}
+                  previousFileHref={previousFileHref}
+                  nextFileHref={nextFileHref}
+                  open={activePanel === 'files'}
+                  onOpen={() => togglePanel('files')}
+                />
+              ) : null
+            }
+          />
 
           {barPosition !== null ? (
-            <ReaderProgressBar
-              position={barPosition}
-              direction={direction}
-              pageIndex={pageIndex}
-              total={total}
-              controlsVisible={hudVisible}
-              labelInsets={labelInsets}
-              onJump={jumpFromBar}
-              onShowControls={() => setHudVisible(true)}
+            <ReaderToolRail
+              layout={layout}
+              railSide={currentRailSide}
+              barPosition={barPosition}
+              hasChapters={hasChapters}
+              chaptersNoun={chaptersNoun}
+              previousFileHref={previousFileHref}
+              nextFileHref={nextFileHref}
+              mode={modeTool}
+              autoRead={{
+                running: autoReading.running,
+                disabled: autoReadDisabled,
+                seconds: autoReading.secondsLeft,
+                onToggle: toggleAutoReading,
+              }}
+              activePanel={activePanel}
+              onTogglePanel={togglePanel}
+              isFullscreen={isFullscreen}
+              canFullscreen={canFullscreen}
+              onToggleFullscreen={toggleDocumentFullscreen}
             />
           ) : null}
-        </div>
+        </ReaderControlsFrame>
       </div>
 
       {hasChapters ? (
