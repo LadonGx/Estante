@@ -1,5 +1,14 @@
 /**
- * The moves of a fixed layout, one at a time.
+ * The moves of a book, one at a time.
+ *
+ * A jump into a section still loading would otherwise land after a turn made meanwhile, and take
+ * the reader away from it. So turns and jumps wait for each other, in the order they were asked,
+ * and a jump that another one replaced before its turn is not made.
+ *
+ * Set on the renderer because every move asked of it goes through it: the keys, the bar, the
+ * contents, a link of the book and the ends. A swipe moves the paginator from inside and does not.
+ *
+ * The rest is about a fixed layout.
  *
  * On a tall viewport foliate shows one page of a spread at a time. A jump to the hidden one shows
  * it without keeping the new side and without a `relocate`: the place would not be saved, and the
@@ -7,12 +16,7 @@
  * turn.
  *
  * While a spread loads, foliate is already on it but still reports the one before, and a second
- * move would take away the frames the first one waits for, which then never ends. So turns and
- * jumps wait for each other, in the order they were asked, and a jump that another one replaced
- * before its turn is not made.
- *
- * Set on the renderer because every move goes through it: the keys, the bar, the contents, a link
- * of the book and the ends.
+ * move would take away the frames the first one waits for, which then never ends.
  */
 import type { FoliateRenderer, View } from '../../../vendor/foliate-js/view.js';
 import { isPortrait } from './use-epub-progress';
@@ -24,7 +28,7 @@ export const MAX_WAITING_TURNS = 3;
 
 export function orderSpreadMoves(view: View): void {
   const { renderer } = view;
-  if (!view.isFixedLayout || !renderer.goTo || !renderer.next || !renderer.prev) return;
+  if (!renderer.goTo || !renderer.next || !renderer.prev) return;
   const goTo = renderer.goTo.bind(renderer);
   const next = renderer.next.bind(renderer);
   const prev = renderer.prev.bind(renderer);
@@ -33,7 +37,8 @@ export function orderSpreadMoves(view: View): void {
   let waitingTurns = 0;
 
   const enqueue = (move: () => Promise<void>): Promise<void> => {
-    const moved = last.then(move);
+    // Nothing still waiting is made once the reader left: it would load a section of a closed book.
+    const moved = last.then(() => (view.isConnected === false ? undefined : move()));
     // A move that failed is told to who asked for it, and does not stop the ones after it.
     last = moved.catch(() => undefined);
     return moved;

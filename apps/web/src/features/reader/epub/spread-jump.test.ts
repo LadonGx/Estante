@@ -35,6 +35,7 @@ function makeView({
   const goTo = vi.fn((target: { index: number }) => move(`to ${target.index}`, target.index)());
   const view = {
     isFixedLayout: fixed,
+    isConnected: true,
     book: { sections, dir },
     lastLocation: { section: { current: shown, total: 4 } },
     renderer: {
@@ -127,8 +128,29 @@ describe('orderSpreadMoves', () => {
     expect(made).toEqual(['next']);
   });
 
-  it('leaves a reflowable book alone', () => {
-    const { renderer, goTo } = makeView({ fixed: false });
-    expect(renderer.goTo).toBe(goTo);
+  it.each(['next', 'prev'] as const)(
+    'reflowable: %s asked while a section loads is made after the jump, not under it',
+    async (turn) => {
+      const { renderer, made, settle } = makeView({ fixed: false, slow: true });
+      const jump = renderer.goTo({ index: 3 });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const turned = renderer[turn]();
+      expect(made).toEqual(['to 3']);
+
+      await settle();
+      await Promise.all([jump, turned]);
+      expect(made).toEqual(['to 3', turn]);
+    },
+  );
+
+  it('makes nothing still waiting once the reader left', async () => {
+    const { view, renderer, made, settle } = makeView({ fixed: false, slow: true });
+    const all = [renderer.goTo({ index: 3 }), renderer.next()];
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    view.isConnected = false;
+
+    await settle();
+    await Promise.all(all);
+    expect(made).toEqual(['to 3']);
   });
 });
