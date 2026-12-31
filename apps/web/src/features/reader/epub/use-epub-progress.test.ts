@@ -1,6 +1,8 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { progressRepo } from '../../../data/repos';
+import { FEEDBACK_LABELS } from '../../../constants/labels';
+import type { WorkFile } from '@estante/shared';
+import { progressRepo, workFileRepo } from '../../../data/repos';
 import { ToastProvider } from '../../../ui';
 import {
   EPUB_PROGRESS_DEBOUNCE_MS,
@@ -268,7 +270,7 @@ describe('useEpubProgress reachedEnd', () => {
     expect(record).toHaveBeenNthCalledWith(2, saved(FILE_A, 2, 1, false));
   });
 
-  it('reads atEnd when the save happens, not when it was scheduled', () => {
+  it('reads atEnd at the turn: a layout that changes before the write does not answer for it', () => {
     let atEnd = false;
     const { result } = renderProgress(FILE_A, () => reflowable(atEnd));
     act(() => result.current.report(at(1, 0.1)));
@@ -277,20 +279,58 @@ describe('useEpubProgress reachedEnd', () => {
     act(() => result.current.report(at(2, 0.9)));
     atEnd = true;
     advance(EPUB_PROGRESS_DEBOUNCE_MS);
+    expect(record).toHaveBeenLastCalledWith(saved(FILE_A, 2, 0.9, false));
 
-    expect(record).toHaveBeenCalledWith(saved(FILE_A, 2, 0.9, true));
+    act(() => result.current.report(at(3, 1)));
+    atEnd = false;
+    advance(EPUB_PROGRESS_DEBOUNCE_MS);
+    expect(record).toHaveBeenLastCalledWith(saved(FILE_A, 3, 1, true));
   });
 
   it('uses the latest probe passed to the hook', () => {
     const hook = renderProgress(FILE_A, () => reflowable(false));
     act(() => hook.result.current.report(at(1, 0.1)));
     record.mockClear();
-    act(() => hook.result.current.report(at(2, 0.2)));
 
     hook.rerender({ workFileId: FILE_A, getEndProbe: () => reflowable(true) });
+    act(() => hook.result.current.report(at(2, 0.2)));
     advance(EPUB_PROGRESS_DEBOUNCE_MS);
 
     expect(record).toHaveBeenCalledWith(saved(FILE_A, 2, 0.2, true));
+  });
+
+  it('takes the answer it is given over the probe: an opened saved position is not read', () => {
+    const { result } = renderProgress(FILE_A, () => reflowable(true));
+
+    act(() => result.current.report({ ...at(4, 0.9), reachedEnd: false }));
+
+    expect(record).toHaveBeenCalledWith(saved(FILE_A, 4, 0.9, false));
+  });
+
+  it('a retry of a failed write keeps what was read at the turn', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let atEnd = true;
+    record.mockRejectedValueOnce(new Error('disk full'));
+    // The retry asks first whether the file is still there and untouched.
+    vi.spyOn(workFileRepo, 'get').mockResolvedValue({} as WorkFile);
+    vi.spyOn(progressRepo, 'getByWorkFileId').mockResolvedValue(undefined);
+    const hook = renderProgress(FILE_A, () => reflowable(atEnd));
+    act(() => hook.result.current.report(at(1, 0.9)));
+    atEnd = false;
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    record.mockClear();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: FEEDBACK_LABELS.retry }));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+
+    expect(record).toHaveBeenCalledWith(saved(FILE_A, 1, 0.9, true));
   });
 
   it('is false when there is no probe or it throws (view torn down)', () => {
@@ -330,6 +370,89 @@ describe('useEpubProgress reachedEnd', () => {
   });
 });
 
+describe('useEpubProgress reportEnd', () => {
+  it('saves the same place again, as read, at once', () => {
+    const { result } = renderProgress(FILE_A, () => reflowable(false));
+    act(() => result.current.report(at(2, 0.9)));
+    record.mockClear();
+
+    act(() => result.current.reportEnd(at(2, 0.9)));
+
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith(saved(FILE_A, 2, 0.9, true));
+  });
+
+  it('takes the place of a waiting save, and is written only once', () => {
+    const { result } = renderProgress(FILE_A, () => reflowable(false));
+    act(() => result.current.report(at(1, 0.1)));
+    act(() => result.current.report(at(2, 0.5)));
+    record.mockClear();
+
+    act(() => result.current.reportEnd(at(3, 0.9)));
+    act(() => result.current.reportEnd(at(3, 0.9)));
+    advance(5 * EPUB_PROGRESS_DEBOUNCE_MS);
+
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith(saved(FILE_A, 3, 0.9, true));
+  });
+});
+
+describe('useEpubProgress while a jump settles', () => {
+  const settling = { settling: true };
+
+  function afterOpening() {
+    const utils = renderProgress(FILE_A, () => reflowable(false));
+    act(() => utils.result.current.report(at(1)));
+    record.mockClear();
+    return utils;
+  }
+
+  it('does not write by itself, however long the jump takes', () => {
+    const { result } = afterOpening();
+
+    act(() => result.current.report(at(2), settling));
+    advance(10 * EPUB_PROGRESS_DEBOUNCE_MS);
+
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('writes it after release, about a second later and once', () => {
+    const { result } = afterOpening();
+    act(() => result.current.report(at(2), settling));
+
+    act(() => result.current.release());
+    act(() => result.current.release());
+    expect(record).not.toHaveBeenCalled();
+    advance(5 * EPUB_PROGRESS_DEBOUNCE_MS);
+
+    expect(record.mock.calls).toEqual([[saved(FILE_A, 2, 0.2)]]);
+  });
+
+  it('writes it when the page is hidden in between', () => {
+    const { result } = afterOpening();
+    act(() => result.current.report(at(2), settling));
+
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    act(() => result.current.release());
+    advance(5 * EPUB_PROGRESS_DEBOUNCE_MS);
+
+    expect(record.mock.calls).toEqual([[saved(FILE_A, 2, 0.2)]]);
+  });
+
+  it('release does not shorten or restart a debounce already running', () => {
+    const { result } = afterOpening();
+    act(() => result.current.report(at(2)));
+    advance(EPUB_PROGRESS_DEBOUNCE_MS - 1);
+
+    act(() => result.current.release());
+    advance(1);
+
+    expect(record).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('isAtBookEnd', () => {
   const fixedSections = [{}, {}, {}, {}, { linear: 'no' }];
 
@@ -338,6 +461,13 @@ describe('isAtBookEnd', () => {
     expect(isAtBookEnd(reflowable(false), 0)).toBe(false);
     expect(isAtBookEnd({ ...reflowable(true), renderer: {} }, 0)).toBe(false);
     expect(isAtBookEnd({ ...reflowable(true), renderer: null }, 0)).toBe(false);
+  });
+
+  it('reflowable: notes after the last linear section are not the end of the book', () => {
+    const probe = { ...reflowable(true), sections: [{}, {}, { linear: 'no' }] };
+    expect(isAtBookEnd(probe, 2)).toBe(false);
+    expect(isAtBookEnd(probe, 1)).toBe(true);
+    expect(isAtBookEnd({ ...probe, sections: [{ linear: 'no' }] }, 0)).toBe(true);
   });
 
   it('fixed layout: section.current must be the last linear section', () => {

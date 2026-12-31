@@ -36,24 +36,7 @@
 }
 
 /*
- * Reader: above the bottom tools and progress chip (68px on desktop, 128px on phones), clear of the
- * side tool rail on desktop and of the page slider on phones.
- */
-:global(:root[data-toast-area='reader']) {
-  --toast-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
-  --toast-right: calc(82px + env(safe-area-inset-right, 0px));
-}
-
-@media (max-width: 767px) {
-  :global(:root[data-toast-area='reader']) {
-    --toast-bottom: calc(128px + env(safe-area-inset-bottom, 0px));
-    --toast-left: calc(28px + env(safe-area-inset-left, 0px));
-    --toast-right: calc(12px + env(safe-area-inset-right, 0px));
-  }
-}
-
-/*
- * Shared reader controls (feature 17): above `--reader-bottom-inset`, clear of the tool rail
+ * Reader controls (feature 17): above `--reader-bottom-inset`, clear of the tool rail
  * (52px wide, 28px from the edge = 80px + 12px gap) and any side progress bar (24px hit area +
  * 12px gap = 36px), and never over the desktop drawer (`--reader-drawer-width`).
  */

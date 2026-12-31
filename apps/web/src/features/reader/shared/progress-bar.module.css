@@ -15,7 +15,7 @@
   pointer-events: none;
 }
 
-:global([data-theme='light']) .root {
+:global([data-theme='light']) .root:not(:global([data-theme='matte']) *) {
   --bar-track-bg: color-mix(in srgb, var(--text) 14%, transparent);
   --bar-current: color-mix(in srgb, var(--accent) 20%, var(--surface));
   --bar-label-bg: color-mix(in srgb, var(--accent) 30%, var(--surface));

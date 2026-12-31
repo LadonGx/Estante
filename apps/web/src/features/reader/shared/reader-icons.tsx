@@ -49,6 +49,16 @@ export function IconList({ size = 20, ...props }: ReaderIconProps): ReactElement
   );
 }
 
+export function IconContents({ size = 20, ...props }: ReaderIconProps): ReactElement {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M5.5 6.5h13" />
+      <path d="M5.5 12h8" />
+      <path d="M5.5 17.5h11" />
+    </svg>
+  );
+}
+
 export function IconSinglePage({ size = 20, ...props }: ReaderIconProps): ReactElement {
   return (
     <svg {...baseProps(size, props)}>

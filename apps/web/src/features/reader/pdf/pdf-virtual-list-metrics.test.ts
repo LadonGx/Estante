@@ -1,24 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
-  PAGE_GAP_PX,
-  buildPageSpans,
-  captureHorizontalRatio,
-  captureScrollAnchor,
   clampPdfPageNumber,
   computeContentWidth,
   computePageCssSize,
-  computePageSpan,
   computePdfOverscan,
+  computeSideFraction,
   getPageSizeAt1,
   hasPageSizeChanged,
+  isPushedToEnd,
   resolveCurrentPdfPage,
-  restoreScrollLeftForAnchor,
-  restoreScrollTopForAnchor,
+  scrollLeftForSide,
 } from './pdf-virtual-list-metrics';
 import type { PdfPageSpan } from './pdf-virtual-list-metrics';
 import type { PdfPageSize } from './types';
-import { FIT_WIDTH, PAGE_SIDE_PADDING_PX, zoomScale } from './zoom';
-import type { PdfZoom } from './zoom';
+import { PAGE_SIDE_PADDING_PX, zoomScale } from './zoom';
 
 describe('clampPdfPageNumber', () => {
   it('clamps 1-based page numbers to 1..numPages', () => {
@@ -44,23 +39,21 @@ describe('item sizes from zoom and size map', () => {
     expect(getPageSizeAt1(pageSizes, 3, portrait)).toEqual(portrait);
   });
 
-  it('computes CSS dimensions from zoomScale for fit-width and percent modes', () => {
-    // Viewport 1200 -> fit-width target = min(1200 - 48, 960) = 960
-    const fitPortrait = computePageCssSize(portrait, FIT_WIDTH, 1200);
+  it('computes CSS dimensions from zoomScale: a percent of the fitted width', () => {
+    // Area 1200 -> a page is min(1200 - 48, 960) = 960 px wide at 100 %
+    const fitPortrait = computePageCssSize(portrait, 100, 1200);
     expect(fitPortrait.width).toBeCloseTo(960, 4);
     expect(fitPortrait.height).toBeCloseTo(1280, 4);
 
-    // Landscape at fit-width also fits 960 px wide, with shorter height (640 px)
-    const fitLandscape = computePageCssSize(landscape, FIT_WIDTH, 1200);
+    // A landscape page is 960 px wide too, and shorter
+    const fitLandscape = computePageCssSize(landscape, 100, 1200);
     expect(fitLandscape.width).toBeCloseTo(960, 4);
     expect(fitLandscape.height).toBeCloseTo(640, 4);
 
-    // Percent zoom uses zoomScale(percent) directly
-    const zoom150: PdfZoom = { mode: 'percent', percent: 150 };
-    const scale150 = zoomScale(zoom150, portrait.width, 1200);
-    const pctPortrait = computePageCssSize(portrait, zoom150, 1200);
-    expect(pctPortrait.width).toBeCloseTo(portrait.width * scale150, 4);
-    expect(pctPortrait.height).toBeCloseTo(portrait.height * scale150, 4);
+    const scale150 = zoomScale(150, portrait.width, 1200);
+    const zoomed = computePageCssSize(portrait, 150, 1200);
+    expect(zoomed.width).toBeCloseTo(portrait.width * scale150, 4);
+    expect(zoomed.height).toBeCloseTo(1920, 4);
   });
 
   it('detects meaningful scale-1 size changes and ignores sub-0.01 noise', () => {
@@ -238,140 +231,38 @@ describe('resolveCurrentPdfPage', () => {
   });
 });
 
-describe('scroll anchor capture and restore', () => {
-  const initialSize: PdfPageSize = { width: 600, height: 800 };
-  const mixedSizes = new Map<number, PdfPageSize>([
-    [1, { width: 600, height: 800 }],
-    [2, { width: 900, height: 600 }], // landscape
-    [3, { width: 600, height: 1000 }], // tall portrait
-    [4, { width: 600, height: 800 }],
-  ]);
-
-  it('round-trips page number and vertical ratio across scale changes with mixed page sizes', () => {
-    const viewportWidth = 1200;
-    const viewportHeight = 800;
-    const oldZoom: PdfZoom = { mode: 'percent', percent: 100 };
-    const newZoom: PdfZoom = { mode: 'percent', percent: 200 };
-
-    const oldSpans = buildPageSpans(
-      4,
-      mixedSizes,
-      initialSize,
-      oldZoom,
-      viewportWidth,
-      PAGE_GAP_PX,
-    );
-    const oldLastEnd = oldSpans[oldSpans.length - 1]!.end;
-    const oldPage3 = oldSpans[2]!;
-    // Place viewport center 35% into page 3
-    const expectedRatio = 0.35;
-    const oldScrollY = Math.round(
-      oldPage3.start + expectedRatio * (oldPage3.end - oldPage3.start) - viewportHeight / 2,
-    );
-
-    const anchor = captureScrollAnchor({
-      items: oldSpans,
-      numPages: 4,
-      scrollY: oldScrollY,
-      scrollX: 0,
-      viewportWidth,
-      viewportHeight,
-      scrollHeight: oldLastEnd + 300,
-      contentWidth: viewportWidth,
-    });
-
-    expect(anchor.pageNumber).toBe(3);
-    expect(anchor.ratio).toBeCloseTo(expectedRatio, 2);
-
-    // Restore at 200% zoom
-    const newPage3 = computePageSpan(
-      anchor.pageNumber,
-      4,
-      mixedSizes,
-      initialSize,
-      newZoom,
-      viewportWidth,
-      PAGE_GAP_PX,
-    );
-    const restoredScrollY = restoreScrollTopForAnchor(anchor, newPage3, viewportHeight);
-
-    // Capturing again at the restored scroll position yields the exact same page and ratio
-    const newSpans = buildPageSpans(
-      4,
-      mixedSizes,
-      initialSize,
-      newZoom,
-      viewportWidth,
-      PAGE_GAP_PX,
-    );
-    const newLastEnd = newSpans[newSpans.length - 1]!.end;
-    const roundTripped = captureScrollAnchor({
-      items: newSpans,
-      numPages: 4,
-      scrollY: restoredScrollY,
-      scrollX: 0,
-      viewportWidth,
-      viewportHeight,
-      scrollHeight: newLastEnd + 300,
-      contentWidth: viewportWidth,
-    });
-
-    expect(roundTripped.pageNumber).toBe(3);
-    expect(roundTripped.ratio).toBeCloseTo(anchor.ratio, 2);
+describe('the sideways point', () => {
+  it('is the middle of a page that fits, and comes back after zooming in', () => {
+    const fraction = computeSideFraction(0, 1000, 1000, 952);
+    expect(fraction).toBe(0.5);
+    // 2000 px of content in 1000: the middle is at scrollLeft 500
+    expect(scrollLeftForSide(fraction, 1000, 2000, 1952)).toBe(500);
   });
 
-  it('round-trips across fit-width and viewport resize with mixed page sizes', () => {
-    const oldSpans = buildPageSpans(4, mixedSizes, initialSize, FIT_WIDTH, 1200, PAGE_GAP_PX);
-    const oldPage2 = oldSpans[1]!;
-    const oldScrollY = Math.round(oldPage2.start + 0.6 * (oldPage2.end - oldPage2.start) - 800 / 2);
-
-    const anchor = captureScrollAnchor({
-      items: oldSpans,
-      numPages: 4,
-      scrollY: oldScrollY,
-      scrollX: 0,
-      viewportWidth: 1200,
-      viewportHeight: 800,
-      scrollHeight: 5000,
-      contentWidth: 1200,
-    });
-
-    expect(anchor.pageNumber).toBe(2);
-    expect(anchor.ratio).toBeCloseTo(0.6, 2);
-
-    // Resize to a narrow mobile viewport (480x700)
-    const newPage2 = computePageSpan(2, 4, mixedSizes, initialSize, FIT_WIDTH, 480, PAGE_GAP_PX);
-    const restoredScrollY = restoreScrollTopForAnchor(anchor, newPage2, 700);
-    const newSpans = buildPageSpans(4, mixedSizes, initialSize, FIT_WIDTH, 480, PAGE_GAP_PX);
-    const afterResize = captureScrollAnchor({
-      items: newSpans,
-      numPages: 4,
-      scrollY: restoredScrollY,
-      scrollX: 0,
-      viewportWidth: 480,
-      viewportHeight: 700,
-      scrollHeight: 5000,
-      contentWidth: 480,
-    });
-
-    expect(afterResize.pageNumber).toBe(2);
-    expect(afterResize.ratio).toBeCloseTo(anchor.ratio, 2);
+  it('round-trips across content widths and clamps to the range', () => {
+    const fraction = computeSideFraction(800, 1000, 2000, 1952);
+    expect(scrollLeftForSide(fraction, 1000, 2000, 1952)).toBeCloseTo(800, 6);
+    expect(scrollLeftForSide(fraction, 1000, 2600, 2552)).toBeGreaterThan(800);
+    expect(scrollLeftForSide(fraction, 1000, 1000, 952)).toBe(0);
+    expect(scrollLeftForSide(2, 1000, 2000, 1952)).toBe(1000);
   });
 
-  it('preserves horizontal center ratio when zooming in and clamps to 0 when zooming out', () => {
-    // Centered before zoom (content fits viewport): ratio = 0.5
-    const centeredRatio = captureHorizontalRatio(0, 1000, 1000);
-    expect(centeredRatio).toBe(0.5);
-    // Zooming in to 2000 px wide centers at scrollX = 500
-    expect(restoreScrollLeftForAnchor(centeredRatio, 1000, 2000)).toBe(500);
+  it('is the middle while the page width is unknown', () => {
+    expect(computeSideFraction(10, 1000, 1000, 0)).toBe(0.5);
+  });
+});
 
-    // Scrolled right while zoomed (scrollX = 800, viewport = 1000, content = 2000 -> center = 1300 -> ratio = 0.65)
-    const rightRatio = captureHorizontalRatio(800, 1000, 2000);
-    expect(rightRatio).toBeCloseTo(0.65, 4);
-    // Zooming further to 2600 px -> center = 1690 -> scrollX = 1190
-    expect(restoreScrollLeftForAnchor(rightRatio, 1000, 2600)).toBe(1190);
+describe('isPushedToEnd', () => {
+  it('is a position the document no longer reaches, now at its end', () => {
+    expect(isPushedToEnd(5000, 3000, 3000)).toBe(true);
+    expect(isPushedToEnd(3040, 3000, 3000)).toBe(true);
+  });
 
-    // Zooming back out to fit viewport -> scrollX = 0
-    expect(restoreScrollLeftForAnchor(rightRatio, 1000, 1000)).toBe(0);
+  it('is not a person leaving the end, nor any scroll that could have stayed', () => {
+    expect(isPushedToEnd(3000, 2999, 3000)).toBe(false);
+    expect(isPushedToEnd(3000, 2900, 3000)).toBe(false);
+    expect(isPushedToEnd(1000, 900, 3000)).toBe(false);
+    // The document got shorter, but the window is nowhere near its end: somebody scrolled.
+    expect(isPushedToEnd(5000, 1000, 3000)).toBe(false);
   });
 });

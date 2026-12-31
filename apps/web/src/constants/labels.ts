@@ -7,6 +7,7 @@ import {
   type WorkKind,
 } from '@estante/shared';
 import type { LibraryKind } from '../app/routes';
+import type { ReaderShortcut } from '../features/reader/shared/reader-shortcuts-dialog';
 import type { ThemeName } from '../features/settings/theme';
 
 export const APP_NAME = 'Estante';
@@ -350,9 +351,7 @@ export const TECH_LABELS = {
 } as const;
 
 export const READER_SETTINGS_LABELS = {
-  savedForThisWork: 'Salvo apenas para esta obra.',
   text: 'Texto',
-  theme: 'Tema',
   themePaper: 'Papel',
   themeSepia: 'Sépia',
   themeDark: 'Escuro',
@@ -360,11 +359,11 @@ export const READER_SETTINGS_LABELS = {
   font: 'Fonte',
   fontSerif: 'Serifada',
   fontSans: 'Sem serifa',
-  fontSize: 'Tamanho da fonte',
-  fontSizeDecrease: 'Diminuir tamanho da fonte',
-  fontSizeIncrease: 'Aumentar tamanho da fonte',
   columnWidth: 'Largura da coluna',
-  columnWidthValue: (ch: number): string => `${ch} ch`,
+  pageTheme: 'Tema da página',
+  letterSize: 'Tamanho da letra',
+  letterSizeValue: (n: number): string => `${n}%`,
+  columnLetters: (n: number): string => `${n} letras`,
 } as const;
 
 /** Texts of the visual reader (feature 07). */
@@ -376,19 +375,9 @@ export const READER_LABELS = {
   nextUp: (label: string): string => `Próximo: ${label}`,
   readNext: 'Ler próximo',
   finishedWork: 'Você terminou esta obra',
-  previousFile: 'Arquivo anterior',
-  nextFile: 'Próximo arquivo',
-  filePosition: (position: number, count: number): string => `${position}/${count}`,
-  tools: 'Ferramentas do leitor',
-  back: 'Voltar',
   files: 'Arquivos',
   fullscreen: 'Tela cheia',
-  exitFullscreen: 'Sair da tela cheia',
   settings: 'Configurações',
-  shortcuts: 'Atalhos',
-  close: 'Fechar',
-  done: 'Concluir',
-  currentFile: 'Arquivo atual',
 } as const;
 
 export const PROGRESS_BAR_LABELS = {
@@ -439,6 +428,29 @@ export const READER_CONTROLS_LABELS = {
   pageOf: (page: number, total: number): string => `${page} de ${total}`,
   pageAnnouncement: (page: number, total: number): string => `Página ${page} de ${total}`,
   pageShort: (page: number, total: number): string => `Pág. ${page} de ${total}`,
+  files: 'Arquivos',
+  contents: 'Sumário',
+  appearance: 'Aparência',
+  appearanceIcon: 'Aa',
+  previousEntry: 'Item anterior do sumário',
+  nextEntry: 'Próximo item do sumário',
+  previousPage: 'Página anterior',
+  nextPage: 'Próxima página',
+  /** Position in the contents, on the top: "Cap. 3". */
+  entryLabel: (position: number): string => `Cap. ${position}`,
+  entryTotal: (count: number): string => `/ ${count}`,
+  /** Accessible name of the position. `null` before the first entry. */
+  openContents: (current: { position: number; title: string } | null, count: number): string =>
+    current === null
+      ? `Abrir o sumário. ${count} ${count === 1 ? 'item' : 'itens'}`
+      : `Abrir o sumário. Atual: ${current.position} de ${count}, ${current.title}`,
+  currentEntry: 'Lendo agora',
+  /** Where an entry of the contents starts. */
+  entryStart: (percent: number): string => `${percent}%`,
+  entryStartFull: (percent: number): string => `Começa em ${percent}% do livro`,
+  bookBar: 'Progresso no livro',
+  bookPercent: (percent: number): string => `${percent}%`,
+  bookAnnouncement: (percent: number): string => `${percent}% do livro`,
 } as const;
 
 /** Shortcut cheat sheet of the shared reader controls (feature 17). */
@@ -476,6 +488,45 @@ export const READER_CONTROLS_SHORTCUTS: ReadonlyArray<{
     action: 'back',
     description: 'Fechar o painel, voltar o zoom ou voltar para a obra',
   },
+];
+
+/** A row of a reader's cheat sheet; `action` marks the rows the reader may leave out. */
+type ReaderShortcutRow = ReaderShortcut & {
+  action?: 'pages' | 'contents' | 'files' | 'appearance';
+};
+
+/** What replaces the page keys of the visual reader in long strip, where ← and → do nothing. */
+export const READER_STRIP_SHORTCUTS: ReadonlyArray<ReaderShortcutRow> = [
+  { keys: ['Espaço', 'PageDown', '↓'], action: 'pages', description: 'Descer' },
+  { keys: ['Shift + Espaço', 'PageUp', '↑'], action: 'pages', description: 'Subir' },
+  { keys: ['Home', 'End'], action: 'pages', description: 'Primeira e última página' },
+];
+
+export const EPUB_READER_SHORTCUTS: ReadonlyArray<ReaderShortcutRow> = [
+  { keys: ['←', '→'], action: 'pages', description: 'Virar a página, na direção do livro' },
+  { keys: ['Espaço'], description: 'Próxima página' },
+  { keys: ['Home', 'End'], description: 'Início e fim do livro' },
+  { keys: ['X'], description: 'Mostrar ou esconder os controles' },
+  { keys: ['T'], action: 'contents', description: 'Sumário' },
+  { keys: ['C'], action: 'files', description: 'Arquivos' },
+  { keys: ['S'], action: 'appearance', description: 'Aparência' },
+  { keys: ['F'], description: 'Tela cheia' },
+  { keys: ['?'], description: 'Atalhos de teclado' },
+  { keys: ['Esc'], description: 'Fechar o painel ou voltar para a obra' },
+];
+
+export const PDF_READER_SHORTCUTS: ReadonlyArray<ReaderShortcutRow> = [
+  { keys: ['PageUp', 'PageDown'], description: 'Página anterior e próxima' },
+  { keys: ['Home', 'End'], description: 'Primeira e última página' },
+  { keys: ['↑', '↓', 'Espaço'], description: 'Rolar o documento' },
+  { keys: ['+', '−'], description: 'Aumentar e diminuir o zoom' },
+  { keys: ['0'], description: 'Voltar para Ajustar à largura' },
+  { keys: ['X'], description: 'Mostrar ou esconder os controles' },
+  { keys: ['T'], action: 'contents', description: 'Sumário' },
+  { keys: ['C'], action: 'files', description: 'Arquivos' },
+  { keys: ['F'], description: 'Tela cheia' },
+  { keys: ['?'], description: 'Atalhos de teclado' },
+  { keys: ['Esc'], description: 'Fechar o painel ou voltar para a obra' },
 ];
 
 /** Labels of the reader options panel (feature 17). */
@@ -547,11 +598,6 @@ export const READER_OPTIONS_LABELS = {
 export const EPUB_LABELS = {
   toc: 'Sumário',
   appearance: 'Aparência',
-  appearanceIcon: 'Aa',
-  emptyToc: 'Este livro não possui sumário.',
-  progress: 'Progresso no livro',
-  progressChip: (chapter: string | null, percent: number): string =>
-    chapter ? `${chapter} · ${percent}%` : `${percent}%`,
   externalLinkTitle: 'Abrir link externo?',
   openLink: 'Abrir',
   cancel: 'Cancelar',
@@ -559,51 +605,20 @@ export const EPUB_LABELS = {
   book: 'Conteúdo do livro',
 } as const;
 
-/** Shortcut cheat sheet of the EPUB reader (feature 08). */
-export const EPUB_SHORTCUTS: ReadonlyArray<{ keys: string; description: string }> = [
-  { keys: '← / →', description: 'Página anterior / próxima (segue a direção do livro)' },
-  { keys: 'Espaço', description: 'Próxima página' },
-  { keys: 'Home / End', description: 'Início / fim do livro' },
-  { keys: 'X', description: 'Mostrar ou ocultar os controles' },
-  { keys: 'T', description: 'Sumário' },
-  { keys: 'C', description: 'Arquivos' },
-  { keys: 'S', description: 'Aparência' },
-  { keys: 'F', description: 'Tela cheia' },
-  { keys: '?', description: 'Atalhos' },
-  { keys: 'Esc', description: 'Fechar o painel aberto ou voltar para a obra' },
-];
-
 /** Texts of the PDF reader (feature 09). */
 export const PDF_LABELS = {
   document: 'Páginas do PDF',
-  pageControls: 'Página e zoom',
   pageIndicator: (page: number, total: number): string =>
     `Página ${page} de ${total}. Editar página`,
   pageInput: 'Ir para a página',
   pageOf: (total: number): string => `/ ${total}`,
   zoomIn: 'Aumentar zoom',
   zoomOut: 'Diminuir zoom',
-  fitWidth: 'Ajustar',
-  fitWidthFull: 'Ajustar à largura',
-  zoomPercent: (percent: number): string => `${percent} %`,
-  zoomReset: (percent: number): string => `Zoom em ${percent} %. Voltar para Ajustar à largura`,
   outlineUnavailable: 'Destino indisponível',
+  zoomGroup: 'Zoom',
+  zoomValue: (percent: number): string => `${percent}%`,
+  zoomValueFull: (percent: number): string => `Zoom em ${percent}%. Voltar para Ajustar à largura`,
 } as const;
-
-/** Shortcut cheat sheet of the PDF reader (feature 09). */
-export const PDF_SHORTCUTS: ReadonlyArray<{ keys: string; description: string }> = [
-  { keys: 'PageUp / PageDown', description: 'Página anterior / próxima' },
-  { keys: 'Home / End', description: 'Primeira / última página' },
-  { keys: '↑ / ↓ / Espaço', description: 'Rolar o documento' },
-  { keys: '+ / −', description: 'Aumentar / diminuir o zoom' },
-  { keys: '0', description: 'Ajustar à largura' },
-  { keys: 'X', description: 'Mostrar ou ocultar os controles' },
-  { keys: 'T', description: 'Sumário' },
-  { keys: 'C', description: 'Arquivos' },
-  { keys: 'F', description: 'Tela cheia' },
-  { keys: '?', description: 'Atalhos' },
-  { keys: 'Esc', description: 'Fechar o painel aberto ou voltar para a obra' },
-];
 
 /** Texts of the History page (feature 10). */
 export const HISTORY_LABELS = {

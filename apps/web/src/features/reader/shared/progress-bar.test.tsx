@@ -77,10 +77,12 @@ function installPointerCapture(element: HTMLElement) {
   return { captured, setPointerCapture, releasePointerCapture, hasPointerCapture };
 }
 
-function renderBar(overrides: Partial<ReaderProgressBarProps> = {}) {
+type PagesBarProps = Extract<ReaderProgressBarProps, { pageIndex: number }>;
+
+function renderBar(overrides: Partial<PagesBarProps> = {}) {
   const onJump = vi.fn();
   const onShowControls = vi.fn();
-  const props: ReaderProgressBarProps = {
+  const props: PagesBarProps = {
     position: 'bottom',
     direction: 'ltr',
     pageIndex: 4,
@@ -894,5 +896,185 @@ describe('ReaderProgressBar keyboard navigation', () => {
       }
       unmount();
     }
+  });
+});
+
+type ContinuousBarProps = Extract<ReaderProgressBarProps, { kind: 'continuous' }>;
+
+function renderContinuousBar(overrides: Partial<ContinuousBarProps> = {}) {
+  const onJump = vi.fn();
+  const onShowControls = vi.fn();
+  const props: ContinuousBarProps = {
+    kind: 'continuous',
+    position: 'bottom',
+    direction: 'ltr',
+    fraction: 0.42,
+    controlsVisible: true,
+    onJump,
+    onShowControls,
+    ...overrides,
+  };
+  const result = render(<ReaderProgressBar {...props} />);
+  return { ...result, props, onJump, onShowControls };
+}
+
+const PRIMARY = { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0 } as const;
+
+describe('ReaderProgressBar continuous kind', () => {
+  it.each(VISIBLE_POSITIONS)('is a slider in percent with a continuous track (%s)', (position) => {
+    const { container } = renderContinuousBar({ position, fraction: 0.424 });
+    const slider = screen.getByRole('slider', { name: READER_CONTROLS_LABELS.bookBar });
+
+    expect(slider).toHaveAttribute('aria-valuemin', '0');
+    expect(slider).toHaveAttribute('aria-valuemax', '100');
+    expect(slider).toHaveAttribute('aria-valuenow', '42');
+    expect(slider).toHaveAttribute('aria-valuetext', READER_CONTROLS_LABELS.bookAnnouncement(42));
+    expect(slider).toHaveAttribute('data-track-mode', 'continuous');
+    expect(container.querySelectorAll('[data-segment="true"]')).toHaveLength(0);
+    expect(screen.getByText(READER_CONTROLS_LABELS.bookPercent(42))).toBeInTheDocument();
+  });
+
+  it.each(VISIBLE_POSITIONS)('jumps to the exact point once, on release only (%s)', (position) => {
+    const { onJump } = renderContinuousBar({ position });
+    const slider = screen.getByRole('slider');
+    stubSliderRect(slider, position, 400);
+    installPointerCapture(slider);
+
+    fireEvent.pointerDown(slider, { ...PRIMARY, ...pointFor(position, 101) });
+    fireEvent.pointerMove(slider, { ...PRIMARY, ...pointFor(position, 133) });
+    expect(onJump).not.toHaveBeenCalled();
+    expect(slider).toHaveAttribute('aria-valuenow', '33');
+
+    fireEvent.pointerUp(slider, { ...PRIMARY });
+    expect(onJump).toHaveBeenCalledExactlyOnceWith(133 / 400, 'pointer');
+  });
+
+  it.each([
+    ['ltr', 'bottom', 0, 0],
+    ['ltr', 'bottom', 400, 1],
+    ['ltr', 'bottom', -30, 0],
+    ['ltr', 'bottom', 460, 1],
+    ['rtl', 'bottom', 0, 1],
+    ['rtl', 'bottom', 399, 0],
+    ['rtl', 'left', 0, 0],
+    ['ltr', 'right', 399, 1],
+  ] as const)(
+    'reaches the two ends exactly (%s, %s, at %i px)',
+    (direction, position, offset, fraction) => {
+      const { onJump } = renderContinuousBar({ direction, position });
+      const slider = screen.getByRole('slider');
+      stubSliderRect(slider, position, 400);
+      installPointerCapture(slider);
+
+      fireEvent.pointerDown(slider, { ...PRIMARY, ...pointFor(position, offset) });
+      fireEvent.pointerUp(slider, { ...PRIMARY });
+
+      expect(onJump).toHaveBeenCalledExactlyOnceWith(fraction, 'pointer');
+    },
+  );
+
+  it.each([
+    ['ltr', 'bottom', 'ArrowRight', 0.43],
+    ['ltr', 'bottom', 'ArrowLeft', 0.41],
+    ['rtl', 'bottom', 'ArrowLeft', 0.43],
+    ['rtl', 'top', 'ArrowRight', 0.41],
+    ['rtl', 'left', 'ArrowDown', 0.43],
+    ['ltr', 'right', 'ArrowUp', 0.41],
+    ['ltr', 'bottom', 'PageDown', 0.52],
+    ['rtl', 'bottom', 'PageUp', 0.32],
+    ['ltr', 'bottom', 'Home', 0],
+    ['rtl', 'bottom', 'End', 1],
+  ] as const)(
+    'steps in whole percents with the keys (%s, %s, %s)',
+    (direction, position, key, expected) => {
+      // 0.424 reads as 42%: the steps start there.
+      const { onJump } = renderContinuousBar({ direction, position, fraction: 0.424 });
+
+      fireEvent.keyDown(screen.getByRole('slider'), { key });
+
+      expect(onJump).toHaveBeenCalledExactlyOnceWith(expected, 'key');
+    },
+  );
+
+  it.each([
+    [0, 'Home', null],
+    [0, 'ArrowLeft', null],
+    [1, 'End', null],
+    [1, 'ArrowRight', null],
+    // Shown as 0% but not at the start yet.
+    [0.004, 'Home', 0],
+    [0.996, 'End', 1],
+  ] as const)('at %d, %s jumps only when not at that end already', (fraction, key, expected) => {
+    const { onJump } = renderContinuousBar({ fraction });
+
+    fireEvent.keyDown(screen.getByRole('slider'), { key });
+
+    if (expected === null) expect(onJump).not.toHaveBeenCalled();
+    else expect(onJump).toHaveBeenCalledExactlyOnceWith(expected, 'key');
+  });
+
+  it.each(['pointerCancel', 'lostPointerCapture'] as const)('drops a drag on %s', (end) => {
+    const { onJump } = renderContinuousBar();
+    const slider = screen.getByRole('slider');
+    stubSliderRect(slider, 'bottom', 400);
+    installPointerCapture(slider);
+
+    fireEvent.pointerDown(slider, { ...PRIMARY, ...pointFor('bottom', 300) });
+    fireEvent[end](slider, { ...PRIMARY });
+    fireEvent.pointerUp(slider, { ...PRIMARY });
+
+    expect(onJump).not.toHaveBeenCalled();
+    expect(slider).toHaveAttribute('aria-valuenow', '42');
+  });
+
+  it('a key during a drag does not jump before the release, when asked so', () => {
+    const { onJump } = renderContinuousBar({ keysOffInDrag: true });
+    const slider = screen.getByRole('slider');
+    stubSliderRect(slider, 'bottom', 400);
+    installPointerCapture(slider);
+
+    fireEvent.pointerDown(slider, { ...PRIMARY, ...pointFor('bottom', 300) });
+    fireEvent.keyDown(slider, { key: 'End' });
+    fireEvent.pointerCancel(slider, { ...PRIMARY });
+    expect(onJump).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(slider, { key: 'End' });
+    expect(onJump).toHaveBeenCalledTimes(1);
+  });
+
+  it('only shows the controls when a finger touches the hidden ones', () => {
+    const { onJump, onShowControls } = renderContinuousBar({ controlsVisible: false });
+    const slider = screen.getByRole('slider');
+    stubSliderRect(slider, 'bottom', 400);
+    const touch = { pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0 };
+
+    fireEvent.pointerDown(slider, { ...touch, ...pointFor('bottom', 300) });
+    fireEvent.pointerUp(slider, touch);
+
+    expect(onShowControls).toHaveBeenCalledTimes(1);
+    expect(onJump).not.toHaveBeenCalled();
+  });
+
+  it('does not jump from a bar that cannot be measured', () => {
+    const { onJump } = renderContinuousBar();
+    const slider = screen.getByRole('slider');
+    stubSliderRect(slider, 'bottom', 0);
+
+    fireEvent.pointerDown(slider, { ...PRIMARY, ...pointFor('bottom', 100) });
+    fireEvent.pointerUp(slider, { ...PRIMARY });
+
+    expect(onJump).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [Number.NaN, '0'],
+    [Number.POSITIVE_INFINITY, '100'],
+    [Number.NEGATIVE_INFINITY, '0'],
+    [-0.5, '0'],
+    [7, '100'],
+  ] as const)('clamps a fraction of %d to %s%%', (fraction, now) => {
+    renderContinuousBar({ fraction });
+
+    expect(screen.getByRole('slider')).toHaveAttribute('aria-valuenow', now);
   });
 });

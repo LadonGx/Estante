@@ -9,6 +9,7 @@ import {
 import { useEffect, type ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_APP_SETTINGS, DEFAULT_READER_SETTINGS } from '@estante/shared';
+import { READER_DESKTOP_QUERY } from '../../../app/use-media-query';
 import { FEEDBACK_LABELS, READER_OPTIONS_LABELS } from '../../../constants/labels';
 import { db, resetDbForTests } from '../../../data/db';
 import { appSettingsRepo, readerSettingsRepo, workRepo } from '../../../data/repos';
@@ -120,7 +121,30 @@ const checkedIn = (group: string): string | null =>
     .map((option) => option.getAttribute('aria-label') ?? option.textContent)
     .join() || null;
 
+const slider = (name: string) => screen.getByRole<HTMLInputElement>('slider', { name });
+const moveSlider = (name: string, value: number) =>
+  fireEvent.change(slider(name), { target: { value: String(value) } });
+const letterSize = (value: number) => moveSlider('Tamanho da letra', value);
+const expectLetterSize = (value: number) => {
+  expect(slider('Tamanho da letra')).toHaveValue(String(value));
+  expect(slider('Tamanho da letra')).toHaveAttribute('aria-valuetext', `${value}%`);
+};
+
+/** Only the window of a computer has the width of the column among the options. */
+function onWindow(computer: boolean): void {
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (media) =>
+      ({
+        media,
+        matches: computer && media === READER_DESKTOP_QUERY,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }) as unknown as MediaQueryList,
+  );
+}
+
 beforeEach(async () => {
+  vi.restoreAllMocks();
   await resetDbForTests();
 });
 
@@ -179,6 +203,7 @@ describe('ReaderSettingsForm', () => {
   });
 
   it('writes only the chosen field from every text control', async () => {
+    onWindow(true);
     const workId = await createWork();
     const visual = { mode: 'longStrip', direction: 'ltr', background: 'oled' } as const;
     await readerSettingsRepo.save(workId, values(visual));
@@ -193,20 +218,30 @@ describe('ReaderSettingsForm', () => {
     await waitForStored(workId, values(visual, { theme: 'sepia', font: 'sans' }));
     await syncValue(result, props);
 
-    fireEvent.click(button('Aumentar tamanho da fonte'));
+    letterSize(110);
     await waitForStored(workId, values(visual, { theme: 'sepia', font: 'sans', fontSize: 110 }));
     await syncValue(result, props);
-    expect(screen.getByText('110')).toBeInTheDocument();
+    expectLetterSize(110);
 
-    fireEvent.change(screen.getByRole('slider', { name: 'Largura da coluna' }), {
-      target: { value: '60' },
-    });
+    moveSlider('Largura da coluna', 60);
     await waitForStored(
       workId,
       values(visual, { theme: 'sepia', font: 'sans', fontSize: 110, columnWidthCh: 60 }),
     );
     await syncValue(result, props);
-    expect(screen.getByText('60 ch')).toBeInTheDocument();
+    expect(screen.getByText('60 letras')).toBeInTheDocument();
+
+    fireEvent.click(radio('Topo'));
+    await waitForStored(
+      workId,
+      values(visual, {
+        theme: 'sepia',
+        font: 'sans',
+        fontSize: 110,
+        columnWidthCh: 60,
+        progressBar: 'top',
+      }),
+    );
   });
 
   it('maps "Automática" to no direction of its own, both ways', async () => {
@@ -254,14 +289,55 @@ describe('ReaderSettingsForm', () => {
       'Virar a página a cada',
     ]);
 
-    result.rerender(<ReaderSettingsForm {...props} sections={['text']} />);
+    onWindow(false);
+    result.rerender(<ReaderSettingsForm {...props} key="phone" sections={['text']} />);
 
-    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Texto']);
-    expect(screen.getAllByRole('radiogroup').map((group) => accessibleName(group))).toEqual([
-      'Tema',
-      'Fonte',
+    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
+      'Controles',
     ]);
-    expect(screen.getByRole('slider', { name: 'Largura da coluna' })).toBeInTheDocument();
+    expect(screen.getAllByRole('radiogroup').map((group) => accessibleName(group))).toEqual([
+      'Tema da página',
+      'Fonte',
+      'Barra de progresso',
+    ]);
+    // Not a computer: no width of the column.
+    expect(screen.getAllByRole('slider').map((each) => accessibleName(each))).toEqual([
+      'Tamanho da letra',
+    ]);
+    expect(screen.queryByText(/mostra a página/)).not.toBeInTheDocument();
+  });
+
+  it('gives the width of the column only to a computer', async () => {
+    onWindow(true);
+    const workId = await createWork();
+    render(<ReaderSettingsForm {...formProps(workId, ['text'])} />);
+
+    expect(slider('Largura da coluna')).toHaveAttribute('min', '50');
+    expect(slider('Largura da coluna')).toHaveAttribute('max', '72');
+  });
+
+  it('tells the two sections apart, also by name', async () => {
+    onWindow(true);
+    const workId = await createWork();
+    await readerSettingsRepo.save(workId, values({ mode: 'longStrip' }));
+    const value = await readerSettingsRepo.getForWork(workId);
+    render(<ReaderSettingsForm {...formProps(workId, ['visual', 'text'], value)} />);
+
+    expect(screen.getAllByRole('heading', { level: 3 }).map((each) => each.textContent)).toEqual(
+      expect.arrayContaining(['Controles', 'Texto']),
+    );
+    expect(slider('Largura da coluna')).toHaveAttribute('aria-valuetext', 'Automática');
+    expect(slider('Texto Largura da coluna')).toHaveAttribute('aria-valuetext', '66 letras');
+
+    const visualBar = screen.getByRole('radiogroup', { name: 'Barra de progresso' });
+    const textBar = screen.getByRole('radiogroup', { name: 'Texto Barra de progresso' });
+    fireEvent.click(within(textBar).getByRole('radio', { name: 'Topo' }));
+    await waitForStored(workId, values({ mode: 'longStrip' }, { progressBar: 'top' }));
+    fireEvent.click(within(visualBar).getByRole('radio', { name: 'Direita' }));
+    await waitForStored(
+      workId,
+      values({ mode: 'longStrip', progressBar: 'right' }, { progressBar: 'top' }),
+    );
   });
 
   it('shows a stored double as one page where it does not fit, and writes over it only when chosen', async () => {
@@ -290,14 +366,14 @@ describe('ReaderSettingsForm', () => {
     await waitForStored(workId, values({ mode: 'single', fit: 'original', background: 'oled' }));
   });
 
-  it('puts the hint at the top: the new text with the visual options, the old one with text only', async () => {
+  it('puts the same hint at the top whatever the sections', async () => {
     const workId = await createWork();
     const props = formProps(workId, ['visual', 'text']);
     const result = render(<ReaderSettingsForm {...props} />);
     expect(screen.getByText('Salvas só para esta obra.')).toBeInTheDocument();
 
     result.rerender(<ReaderSettingsForm {...props} sections={['text']} />);
-    expect(screen.getByText('Salvo apenas para esta obra.')).toBeInTheDocument();
+    expect(screen.getByText('Salvas só para esta obra.')).toBeInTheDocument();
 
     result.rerender(<ReaderSettingsForm {...props} hint={false} />);
     expect(screen.queryByText(/para esta obra/)).not.toBeInTheDocument();
@@ -333,7 +409,7 @@ describe('ReaderSettingsForm', () => {
 
     // On screen at once.
     expectChecked('Página única');
-    expect(screen.getByText('100')).toBeInTheDocument();
+    expectLetterSize(100);
     await waitForStored(workId, DEFAULT_VALUES);
     expect((await readerSettingsRepo.getForWork(workId)).visual.direction).toBeNull();
     expect(await screen.findByText(READER_OPTIONS_LABELS.restored)).toBeInTheDocument();
@@ -378,39 +454,34 @@ describe('ReaderSettingsForm', () => {
     expectChecked('Largura');
   });
 
-  it('disables the font size stepper at the 50 and 300 bounds and steps by 10', async () => {
+  it('has the size of the letter from 50 to 300 in steps of 10', async () => {
     const workId = await createWork();
     await readerSettingsRepo.save(workId, values({}, { fontSize: 300 }));
     const props = formProps(workId, ['text'], await readerSettingsRepo.getForWork(workId));
     const result = render(<ReaderSettingsForm {...props} />);
 
-    expect(button('Aumentar tamanho da fonte')).toBeDisabled();
-    expect(button('Diminuir tamanho da fonte')).toBeEnabled();
-    expect(screen.getByText('300')).toBeInTheDocument();
+    expect(slider('Tamanho da letra')).toHaveAttribute('min', '50');
+    expect(slider('Tamanho da letra')).toHaveAttribute('max', '300');
+    expect(slider('Tamanho da letra')).toHaveAttribute('step', '10');
+    expectLetterSize(300);
 
-    fireEvent.click(button('Diminuir tamanho da fonte'));
+    letterSize(290);
     await waitForStored(workId, values({}, { fontSize: 290 }));
     await syncValue(result, props);
-    expect(screen.getByText('290')).toBeInTheDocument();
+    expectLetterSize(290);
 
     result.rerender(<ReaderSettingsForm {...props} value={values({}, { fontSize: 50 })} />);
-    expect(button('Diminuir tamanho da fonte')).toBeDisabled();
-    expect(button('Aumentar tamanho da fonte')).toBeEnabled();
-
-    fireEvent.click(button('Aumentar tamanho da fonte'));
-    await waitForStored(workId, values({}, { fontSize: 60 }));
-    await syncValue(result, props);
-    expect(screen.getByText('60')).toBeInTheDocument();
+    expectLetterSize(50);
   });
 
-  it('applies two quick font size increases from the optimistic value', async () => {
+  it('shows two quick font size changes at once and stores the last', async () => {
     const workId = await createWork();
     render(<ReaderSettingsForm {...formProps(workId, ['text'])} />);
 
-    fireEvent.click(button('Aumentar tamanho da fonte'));
-    fireEvent.click(button('Aumentar tamanho da fonte'));
+    letterSize(110);
+    letterSize(120);
 
-    expect(screen.getByText('120')).toBeInTheDocument();
+    expectLetterSize(120);
     await waitForStored(workId, values({}, { fontSize: 120 }));
   });
 
@@ -419,25 +490,25 @@ describe('ReaderSettingsForm', () => {
     const props = formProps(workId, ['text']);
     const result = render(<ReaderSettingsForm {...props} />);
 
-    fireEvent.click(button('Aumentar tamanho da fonte'));
-    fireEvent.click(button('Aumentar tamanho da fonte'));
-    // The live query of the first save (110) arrives after the second click (120).
+    letterSize(110);
+    letterSize(120);
+    // The live query of the first save (110) arrives after the second movement (120).
     result.rerender(<ReaderSettingsForm {...props} value={values({}, { fontSize: 110 })} />);
-    expect(screen.getByText('120')).toBeInTheDocument();
+    expectLetterSize(120);
 
-    fireEvent.click(button('Aumentar tamanho da fonte'));
-    expect(screen.getByText('130')).toBeInTheDocument();
+    letterSize(130);
+    expectLetterSize(130);
     await waitForStored(workId, values({}, { fontSize: 130 }));
 
     // Once the writes are over, the form follows the caller again.
     await act(async () => {});
     await syncValue(result, props);
-    expect(screen.getByText('130')).toBeInTheDocument();
+    expectLetterSize(130);
     result.rerender(<ReaderSettingsForm {...props} value={values({}, { fontSize: 90 })} />);
-    expect(screen.getByText('90')).toBeInTheDocument();
+    expectLetterSize(90);
   });
 
-  it('keeps the newer choice when an older save fails', async () => {
+  it('keeps the newer size when an older save fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const workId = await createWork();
     let failFirst!: (error: Error) => void;
@@ -449,16 +520,18 @@ describe('ReaderSettingsForm', () => {
     );
     render(<ReaderSettingsForm {...formProps(workId, ['text'])} />);
 
-    fireEvent.click(button('Aumentar tamanho da fonte'));
-    fireEvent.click(button('Aumentar tamanho da fonte'));
+    letterSize(110);
+    letterSize(120);
     await waitFor(() => expect(update).toHaveBeenCalled());
     await act(async () => failFirst(new Error('disk')));
 
-    expect(screen.getByText('120')).toBeInTheDocument();
-    expect(screen.queryByText(FEEDBACK_LABELS.readerSettingsFailed)).not.toBeInTheDocument();
-    // The next change builds on the newest choice, not on the stored value.
-    fireEvent.click(button('Aumentar tamanho da fonte'));
-    await waitForStored(workId, values({}, { fontSize: 130 }));
+    expectLetterSize(120);
+    await waitForStored(workId, values({}, { fontSize: 120 }));
+    expectLetterSize(120);
+    // The size waiting its turn was stored: no failure is left on screen.
+    await waitFor(() =>
+      expect(screen.queryByText(FEEDBACK_LABELS.readerSettingsFailed)).not.toBeInTheDocument(),
+    );
   });
 
   it('keeps two different controls changed back-to-back, on screen and stored', async () => {

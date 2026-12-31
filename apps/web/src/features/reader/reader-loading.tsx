@@ -3,19 +3,17 @@
  * which covers the engine while it opens underneath.
  */
 import { useEffect, useState } from 'react';
-import type { CSSProperties, ReactElement } from 'react';
-import { Link } from 'react-router';
+import type { ReactElement } from 'react';
 import { DEFAULT_READER_SETTINGS } from '@estante/shared';
 import { workPath } from '../../app/routes';
 import { LANDSCAPE_QUERY, useMediaQuery, useReaderLayout } from '../../app/use-media-query';
-import { LOADING_LABELS, READER_ERROR_LABELS } from '../../constants/labels';
+import { LOADING_LABELS } from '../../constants/labels';
 import { useAppSettings, type ReaderSession } from '../../data/repos';
-import { IconArrowLeft, Skeleton, SkeletonScreen } from '../../ui';
+import { Skeleton, SkeletonScreen } from '../../ui';
 import { backdropOf } from './reader-backdrop';
 import styles from './reader-loading.module.css';
 import { knownProgressBar } from './shared/controls-placement';
-import { IconChevronLeft } from './shared/reader-icons';
-import { PROGRESS_BAR_BOTTOM_INSET, PROGRESS_BAR_HIT_SIZE } from './shared/use-reader-chrome';
+import { ReaderTopBar } from './shared/reader-top-bar';
 import { SPREAD_GAP_PX } from './visual/page-size';
 import { shownMode } from './visual/reader-options';
 
@@ -134,21 +132,21 @@ export interface ReaderLoadingProps {
   show: boolean;
 }
 
-const VISUAL_BACK_VARS = {
-  '--top-bar-offset': `${PROGRESS_BAR_BOTTOM_INSET}px`,
-  '--side-bar-offset': `${PROGRESS_BAR_HIT_SIZE + 8}px`,
-} as CSSProperties;
+/** The bar position the reader of this file will use; the PDF only follows the app. */
+function ownProgressBar(session: ReaderSession) {
+  if (session.file.format === 'cbz') return session.readerSettings?.visual.progressBar ?? null;
+  if (session.file.format === 'epub') return session.readerSettings?.text.progressBar ?? null;
+  return null;
+}
 
 export function ReaderLoading({ session, show }: ReaderLoadingProps): ReactElement {
   const layout = useReaderLayout();
   const appSettings = useAppSettings();
   const backdrop = backdropOf(session);
   const label = session ? LOADING_LABELS.opening(session.file.label) : LOADING_LABELS.openingFile;
-  const isVisual = session?.file.format === 'cbz';
-  const barPosition = isVisual
-    ? knownProgressBar(session.readerSettings?.visual.progressBar ?? null, appSettings)
-    : null;
-  const isPhoneLandscape = layout === 'phone-landscape';
+  const barPosition = session ? knownProgressBar(ownProgressBar(session), appSettings) : null;
+  // The EPUB and the PDF always have something on the right; the visual reader, with other files.
+  const hasTrailing = session ? session.file.format !== 'cbz' || session.files.length > 1 : false;
 
   return (
     <div
@@ -159,35 +157,16 @@ export function ReaderLoading({ session, show }: ReaderLoadingProps): ReactEleme
     >
       <SkeletonScreen label={label} className={styles.screen}>
         {session ? (
-          isVisual ? (
-            <Link
-              to={workPath(session.work.id)}
-              className={
-                isPhoneLandscape
-                  ? `${styles.backVisual} ${styles.backVisualIconOnly}`
-                  : styles.backVisual
-              }
-              style={VISUAL_BACK_VARS}
-              data-layout={layout}
-              data-bar={barPosition ?? undefined}
-              data-has-chapters={session.files.length > 1 ? 'true' : undefined}
-              aria-label={isPhoneLandscape ? READER_ERROR_LABELS.backToWork : undefined}
-            >
-              <IconChevronLeft size={18} />
-              {!isPhoneLandscape ? (
-                <>
-                  <span className="visually-hidden">{READER_ERROR_LABELS.backToWork}: </span>
-                  <span className={styles.backTitle}>{session.work.title}</span>
-                </>
-              ) : null}
-            </Link>
-          ) : (
-            <Link to={workPath(session.work.id)} className={styles.back}>
-              <IconArrowLeft size={18} />
-              <span className="visually-hidden">{READER_ERROR_LABELS.backToWork}</span>
-              <span className={styles.backTitle}>{session.work.title}</span>
-            </Link>
-          )
+          // The back link of the three readers, exactly where each one puts it.
+          <div className={styles.top}>
+            <ReaderTopBar
+              workHref={workPath(session.work.id)}
+              workTitle={session.work.title}
+              layout={layout}
+              barPosition={barPosition}
+              trailing={hasTrailing ? <></> : undefined}
+            />
+          </div>
         ) : null}
         {show ? (
           <>

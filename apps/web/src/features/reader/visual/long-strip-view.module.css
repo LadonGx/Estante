@@ -61,3 +61,13 @@
   padding: 48px 16px 64px;
   box-sizing: border-box;
 }
+
+/*
+ * The strip is scrolled in the same task that sizes it. Under reduced motion the global rule gives
+ * every property a 0.01 ms transition, so a new size would only apply on the next frame and the
+ * browser would stop the scroll at the old end.
+ */
+.list,
+.pageItem {
+  transition: none !important;
+}

@@ -63,6 +63,8 @@ function keepSliderKeys(event: KeyboardEvent<HTMLInputElement>): void {
 
 export interface SliderRowProps {
   title: string;
+  /** An element read before the title, where another slider has the same one. */
+  titlePrefixId?: string;
   /** The text on the right, also read as the value of the slider. */
   valueText: string;
   value: number;
@@ -74,6 +76,7 @@ export interface SliderRowProps {
 
 export function SliderRow({
   title,
+  titlePrefixId,
   valueText,
   value,
   min,
@@ -94,7 +97,7 @@ export function SliderRow({
       <input
         type="range"
         className={styles.slider}
-        aria-labelledby={titleId}
+        aria-labelledby={titlePrefixId === undefined ? titleId : `${titlePrefixId} ${titleId}`}
         aria-valuetext={valueText}
         min={min}
         max={max}

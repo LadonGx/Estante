@@ -20,6 +20,9 @@ export interface ReaderSettingsPanelProps {
   value: ReaderSettingsValues;
   zoom?: ReaderSettingsFormProps['zoom'];
   onDraft?: ReaderSettingsFormProps['onDraft'];
+  onTextDraft?: ReaderSettingsFormProps['onTextDraft'];
+  /** "Aparência" in the EPUB. */
+  title?: string;
   stageWidth?: ReaderSettingsFormProps['stageWidth'];
   onClose: () => void;
 }
@@ -32,12 +35,13 @@ export function ReaderSettingsPanel({
   value,
   zoom,
   onDraft,
+  onTextDraft,
+  title = READER_CONTROLS_LABELS.settingsTitle,
   stageWidth,
   onClose,
 }: ReaderSettingsPanelProps): ReactElement | null {
   // Lives here, and not in the form: it keeps the draft of a slider after the panel closes.
-  const writer = useSliderWriter(workId, value.visual, onDraft);
-  const title = READER_CONTROLS_LABELS.settingsTitle;
+  const writer = useSliderWriter(workId, value, onDraft, onTextDraft);
   const subtitle = READER_CONTROLS_LABELS.settingsSubtitle;
 
   if (layout === 'desktop') {

@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import type { CSSProperties, MouseEvent, PointerEvent, ReactElement } from 'react';
+import type { CSSProperties, MouseEvent, PointerEvent, ReactElement, ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { ProgressBarPosition } from '@estante/shared';
 import type { ReaderLayout } from '../../../app/use-media-query';
@@ -7,6 +7,7 @@ import { READER_CONTROLS_LABELS } from '../../../constants/labels';
 import {
   IconChevronLeft,
   IconChevronRight,
+  IconContents,
   IconDoublePage,
   IconFullscreenEnter,
   IconFullscreenExit,
@@ -18,6 +19,7 @@ import {
   IconSinglePage,
   IconSliders,
 } from './reader-icons';
+import type { StepTarget } from './reader-top-bar';
 import {
   PHONE_TOOL_ROW_GAP,
   PHONE_TOOL_ROW_HEIGHT,
@@ -27,7 +29,7 @@ import {
 } from './use-reader-chrome';
 import styles from './reader-tool-rail.module.css';
 
-export type ReaderControlsPanel = 'none' | 'files' | 'settings' | 'shortcuts';
+export type ReaderControlsPanel = 'none' | 'contents' | 'files' | 'settings' | 'shortcuts';
 
 export interface ReaderModeTool {
   current: 'single' | 'double' | 'longStrip';
@@ -48,14 +50,26 @@ export interface ReaderToolRailProps {
   layout: ReaderLayout;
   railSide: 'left' | 'right';
   barPosition: ProgressBarPosition;
-  hasChapters: boolean;
-  chaptersNoun: 'chapters' | 'volumes';
-  previousFileHref: string | null;
-  nextFileHref: string | null;
+  /** The visual reader: the tool of its chapters, and their arrows on a standing phone. */
+  hasChapters?: boolean;
+  chaptersNoun?: 'chapters' | 'volumes';
+  previousFileHref?: string | null;
+  nextFileHref?: string | null;
+  /** "Sumário", before every other tool. */
+  contents?: boolean;
+  /** EPUB and PDF: the name of the tool of the files of the work ("Arquivos"), without arrows. */
+  files?: string | null;
+  /** `appearance` is the "Aa" of the EPUB, before "Tela cheia" in every layout; `null`, no tool. */
+  settings?: 'settings' | 'appearance' | null;
+  /** The arrows at the ends of the row of a standing phone, when they are not those of the chapters. */
+  phoneSteps?: { previous: StepTarget; next: StepTarget } | null;
+  /** In the row of a standing phone, before "Tela cheia": the zoom of the PDF. */
+  phoneMiddle?: ReactNode;
   mode?: ReaderModeTool;
   autoRead?: ReaderAutoReadTool;
   activePanel: ReaderControlsPanel;
-  onTogglePanel: (panel: Exclude<ReaderControlsPanel, 'none'>) => void;
+  // A method, so that a reader may take only the panels it has.
+  onTogglePanel(panel: Exclude<ReaderControlsPanel, 'none'>): void;
   isFullscreen: boolean;
   canFullscreen: boolean;
   onToggleFullscreen: () => void;
@@ -124,14 +138,84 @@ function AutoReadButton({
   );
 }
 
+const itemClass = (active: boolean): string | undefined =>
+  active ? `${styles.item} ${styles.itemActive}` : styles.item;
+
+interface PanelButtonProps {
+  panel: Exclude<ReaderControlsPanel, 'none'>;
+  activePanel: ReaderControlsPanel;
+  onToggle: ReaderToolRailProps['onTogglePanel'];
+  label: string;
+  shortcut: string;
+  /** Only the rail has a tooltip. */
+  tooltip: boolean;
+  children: ReactNode;
+}
+
+/** A tool that opens a panel. */
+function PanelButton({
+  panel,
+  activePanel,
+  onToggle,
+  label,
+  shortcut,
+  tooltip,
+  children,
+}: PanelButtonProps): ReactElement {
+  return (
+    <button
+      type="button"
+      className={itemClass(activePanel === panel)}
+      aria-label={label}
+      aria-expanded={activePanel === panel}
+      onClick={() => onToggle(panel)}
+    >
+      {children}
+      {tooltip ? (
+        <span className={styles.tooltip} aria-hidden="true">
+          {label} ({shortcut})
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+/** An arrow of the row of a standing phone. */
+function PhoneStep({ target, icon }: { target: StepTarget; icon: ReactNode }): ReactElement {
+  const { label, href, onPress, disabled = false } = target;
+  if (typeof href === 'string' && !disabled) {
+    return (
+      <Link to={href} className={styles.item} aria-label={label}>
+        {icon}
+      </Link>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={styles.item}
+      aria-label={label}
+      disabled={disabled || href === null}
+      onClick={onPress}
+    >
+      {icon}
+    </button>
+  );
+}
+
 export function ReaderToolRail({
   layout,
   railSide,
   barPosition,
-  hasChapters,
-  chaptersNoun,
-  previousFileHref,
-  nextFileHref,
+  hasChapters = false,
+  chaptersNoun = 'chapters',
+  previousFileHref = null,
+  nextFileHref = null,
+  contents = false,
+  files = null,
+  settings = 'settings',
+  phoneSteps = null,
+  phoneMiddle,
   mode,
   autoRead,
   activePanel,
@@ -142,17 +226,89 @@ export function ReaderToolRail({
 }: ReaderToolRailProps): ReactElement {
   const chaptersLabel =
     chaptersNoun === 'volumes' ? READER_CONTROLS_LABELS.volumes : READER_CONTROLS_LABELS.chapters;
-  const previousLabel =
-    chaptersNoun === 'volumes'
-      ? READER_CONTROLS_LABELS.previousVolume
-      : READER_CONTROLS_LABELS.previousChapter;
-  const nextLabel =
-    chaptersNoun === 'volumes'
-      ? READER_CONTROLS_LABELS.nextVolume
-      : READER_CONTROLS_LABELS.nextChapter;
+  const filesLabel = files ?? (hasChapters ? chaptersLabel : null);
+  const chapterSteps = hasChapters
+    ? {
+        previous: {
+          label:
+            chaptersNoun === 'volumes'
+              ? READER_CONTROLS_LABELS.previousVolume
+              : READER_CONTROLS_LABELS.previousChapter,
+          href: previousFileHref,
+        },
+        next: {
+          label:
+            chaptersNoun === 'volumes'
+              ? READER_CONTROLS_LABELS.nextVolume
+              : READER_CONTROLS_LABELS.nextChapter,
+          href: nextFileHref,
+        },
+      }
+    : null;
+  const steps = phoneSteps ?? chapterSteps;
   const fullscreenLabel = isFullscreen
     ? READER_CONTROLS_LABELS.exitFullscreen
     : READER_CONTROLS_LABELS.fullscreen;
+  const panel = { activePanel, onToggle: onTogglePanel, tooltip: layout !== 'phone' };
+
+  const listTools = (
+    <>
+      {contents ? (
+        <PanelButton
+          {...panel}
+          panel="contents"
+          label={READER_CONTROLS_LABELS.contents}
+          shortcut="T"
+        >
+          <IconContents size={20} />
+        </PanelButton>
+      ) : null}
+
+      {filesLabel !== null ? (
+        <PanelButton {...panel} panel="files" label={filesLabel} shortcut="C">
+          <IconList size={20} />
+        </PanelButton>
+      ) : null}
+    </>
+  );
+
+  const settingsTool =
+    settings === 'settings' ? (
+      <PanelButton {...panel} panel="settings" label={READER_CONTROLS_LABELS.settings} shortcut="S">
+        <IconSliders size={20} />
+      </PanelButton>
+    ) : null;
+
+  const appearanceTool =
+    settings === 'appearance' ? (
+      <PanelButton
+        {...panel}
+        panel="settings"
+        label={READER_CONTROLS_LABELS.appearance}
+        shortcut="S"
+      >
+        <span className={styles.appearanceIcon} aria-hidden="true">
+          {READER_CONTROLS_LABELS.appearanceIcon}
+        </span>
+      </PanelButton>
+    ) : null;
+
+  const fullscreenTool = canFullscreen ? (
+    <button
+      type="button"
+      className={itemClass(isFullscreen)}
+      aria-label={fullscreenLabel}
+      aria-pressed={isFullscreen}
+      onClick={onToggleFullscreen}
+    >
+      {isFullscreen ? <IconFullscreenExit size={20} /> : <IconFullscreenEnter size={20} />}
+      {layout !== 'phone' ? (
+        <span className={styles.tooltip} aria-hidden="true">
+          {fullscreenLabel} (F)
+        </span>
+      ) : null}
+    </button>
+  ) : null;
 
   if (layout === 'phone') {
     return (
@@ -161,72 +317,29 @@ export function ReaderToolRail({
           role="toolbar"
           aria-label={READER_CONTROLS_LABELS.tools}
           aria-orientation="horizontal"
-          className={styles.phoneRow}
+          className={
+            phoneMiddle !== undefined && phoneMiddle !== null
+              ? `${styles.phoneRow} ${styles.phoneRowTight}`
+              : styles.phoneRow
+          }
           onPointerDown={stopEvent}
           onClick={stopEvent}
         >
-          {hasChapters ? (
-            previousFileHref !== null ? (
-              <Link to={previousFileHref} className={styles.item} aria-label={previousLabel}>
-                <IconChevronLeft size={20} />
-              </Link>
-            ) : (
-              <button type="button" className={styles.item} aria-label={previousLabel} disabled>
-                <IconChevronLeft size={20} />
-              </button>
-            )
+          {steps !== null ? (
+            <PhoneStep target={steps.previous} icon={<IconChevronLeft size={20} />} />
           ) : null}
 
-          {hasChapters ? (
-            <button
-              type="button"
-              className={
-                activePanel === 'files' ? `${styles.item} ${styles.itemActive}` : styles.item
-              }
-              aria-label={chaptersLabel}
-              aria-expanded={activePanel === 'files'}
-              onClick={() => onTogglePanel('files')}
-            >
-              <IconList size={20} />
-            </button>
-          ) : null}
+          {listTools}
 
           {autoRead ? <AutoReadButton tool={autoRead} tooltip={false} /> : null}
 
-          <button
-            type="button"
-            className={
-              activePanel === 'settings' ? `${styles.item} ${styles.itemActive}` : styles.item
-            }
-            aria-label={READER_CONTROLS_LABELS.settings}
-            aria-expanded={activePanel === 'settings'}
-            onClick={() => onTogglePanel('settings')}
-          >
-            <IconSliders size={20} />
-          </button>
+          {settingsTool}
+          {appearanceTool}
+          {phoneMiddle}
+          {fullscreenTool}
 
-          {canFullscreen ? (
-            <button
-              type="button"
-              className={isFullscreen ? `${styles.item} ${styles.itemActive}` : styles.item}
-              aria-label={fullscreenLabel}
-              aria-pressed={isFullscreen}
-              onClick={onToggleFullscreen}
-            >
-              {isFullscreen ? <IconFullscreenExit size={20} /> : <IconFullscreenEnter size={20} />}
-            </button>
-          ) : null}
-
-          {hasChapters ? (
-            nextFileHref !== null ? (
-              <Link to={nextFileHref} className={styles.item} aria-label={nextLabel}>
-                <IconChevronRight size={20} />
-              </Link>
-            ) : (
-              <button type="button" className={styles.item} aria-label={nextLabel} disabled>
-                <IconChevronRight size={20} />
-              </button>
-            )
+          {steps !== null ? (
+            <PhoneStep target={steps.next} icon={<IconChevronRight size={20} />} />
           ) : null}
         </div>
       </div>
@@ -252,22 +365,7 @@ export function ReaderToolRail({
         onPointerDown={stopEvent}
         onClick={stopEvent}
       >
-        {hasChapters ? (
-          <button
-            type="button"
-            className={
-              activePanel === 'files' ? `${styles.item} ${styles.itemActive}` : styles.item
-            }
-            aria-label={chaptersLabel}
-            aria-expanded={activePanel === 'files'}
-            onClick={() => onTogglePanel('files')}
-          >
-            <IconList size={20} />
-            <span className={styles.tooltip} aria-hidden="true">
-              {chaptersLabel} (C)
-            </span>
-          </button>
-        ) : null}
+        {listTools}
 
         {!isPhoneLandscape && mode ? (
           <button
@@ -291,69 +389,22 @@ export function ReaderToolRail({
 
         {autoRead ? <AutoReadButton tool={autoRead} tooltip /> : null}
 
-        {isPhoneLandscape ? (
-          <button
-            type="button"
-            className={
-              activePanel === 'settings' ? `${styles.item} ${styles.itemActive}` : styles.item
-            }
-            aria-label={READER_CONTROLS_LABELS.settings}
-            aria-expanded={activePanel === 'settings'}
-            onClick={() => onTogglePanel('settings')}
-          >
-            <IconSliders size={20} />
-            <span className={styles.tooltip} aria-hidden="true">
-              {READER_CONTROLS_LABELS.settings} (S)
-            </span>
-          </button>
-        ) : null}
-
-        {canFullscreen ? (
-          <button
-            type="button"
-            className={isFullscreen ? `${styles.item} ${styles.itemActive}` : styles.item}
-            aria-label={fullscreenLabel}
-            aria-pressed={isFullscreen}
-            onClick={onToggleFullscreen}
-          >
-            {isFullscreen ? <IconFullscreenExit size={20} /> : <IconFullscreenEnter size={20} />}
-            <span className={styles.tooltip} aria-hidden="true">
-              {fullscreenLabel} (F)
-            </span>
-          </button>
-        ) : null}
+        {isPhoneLandscape ? settingsTool : null}
+        {appearanceTool}
+        {fullscreenTool}
 
         {!isPhoneLandscape ? (
           <>
-            <button
-              type="button"
-              className={
-                activePanel === 'settings' ? `${styles.item} ${styles.itemActive}` : styles.item
-              }
-              aria-label={READER_CONTROLS_LABELS.settings}
-              aria-expanded={activePanel === 'settings'}
-              onClick={() => onTogglePanel('settings')}
-            >
-              <IconSliders size={20} />
-              <span className={styles.tooltip} aria-hidden="true">
-                {READER_CONTROLS_LABELS.settings} (S)
-              </span>
-            </button>
+            {settingsTool}
 
-            <button
-              type="button"
-              className={
-                activePanel === 'shortcuts' ? `${styles.item} ${styles.itemActive}` : styles.item
-              }
-              aria-label={READER_CONTROLS_LABELS.shortcuts}
-              aria-expanded={activePanel === 'shortcuts'}
-              onClick={() => onTogglePanel('shortcuts')}
+            <PanelButton
+              {...panel}
+              panel="shortcuts"
+              label={READER_CONTROLS_LABELS.shortcuts}
+              shortcut="?"
             >
               <IconKeyboard size={20} />
-              <span className={styles.tooltip} aria-hidden="true">
-                {READER_CONTROLS_LABELS.shortcuts} (?)
-              </span>
-            </button>
+            </PanelButton>
           </>
         ) : null}
       </div>

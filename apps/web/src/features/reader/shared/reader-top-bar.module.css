@@ -154,6 +154,24 @@
   padding: 0 16px;
 }
 
+/* Only "/ 6": too short to be a 44 px target by itself. */
+.chapterButtonBare {
+  justify-content: center;
+  min-width: 44px;
+}
+
+.textPill {
+  justify-content: center;
+  min-width: 44px;
+  padding: 0 16px;
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
 .chapterButton:hover {
   background-color: var(--elevated);
 }

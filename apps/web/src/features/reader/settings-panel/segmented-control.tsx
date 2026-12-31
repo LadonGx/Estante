@@ -7,6 +7,7 @@ export interface SegmentedOption<T extends string> {
   label: string;
   /** Shown where the panel is narrow; the accessible name stays `label`. */
   shortLabel?: string;
+  className?: string;
 }
 
 export interface SegmentedControlProps<T extends string> {
@@ -97,7 +98,9 @@ export function SegmentedControl<T extends string>({
             aria-checked={isSelected}
             aria-label={option.shortLabel === undefined ? undefined : option.label}
             tabIndex={isTabbable ? 0 : -1}
-            className={isSelected ? `${styles.option} ${styles.selected}` : styles.option}
+            className={[styles.option, isSelected ? styles.selected : undefined, option.className]
+              .filter(Boolean)
+              .join(' ')}
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => handleKeyDown(event, index)}
           >

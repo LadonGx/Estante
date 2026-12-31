@@ -1,0 +1,79 @@
+.group {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.floating .value {
+  min-width: 52px;
+}
+
+/* Centered in the reading area, above the progress bar and its label. */
+.floating {
+  position: absolute;
+  bottom: max(calc(16px + env(safe-area-inset-bottom, 0px)), var(--reader-bottom-inset, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface);
+  box-shadow:
+    0 6px 20px color-mix(in srgb, var(--reader-bg) 40%, transparent),
+    0 1px 3px color-mix(in srgb, var(--reader-bg) 25%, transparent);
+  pointer-events: auto;
+}
+
+.step,
+.value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  cursor: pointer;
+}
+
+.step {
+  width: 44px;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+/* 44 px in the phone row, which at 320 px has no room to spare beside a side progress bar. */
+.value {
+  min-width: 44px;
+  padding: 0 2px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.step:hover:not(:disabled),
+.value:hover {
+  background-color: var(--elevated);
+}
+
+.step:disabled {
+  color: var(--dim);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.step:focus-visible,
+.value:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .step,
+  .value {
+    transition: background-color 140ms ease;
+  }
+}

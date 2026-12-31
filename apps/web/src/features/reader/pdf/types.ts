@@ -24,9 +24,6 @@ export interface OutlineItem {
 
 export type PdfStatus = 'loading' | 'ready' | 'missing' | 'password' | 'corrupt';
 
-/** Panels of the PDF HUD; at most one is open. */
-export type PdfPanel = 'none' | 'outline' | 'files' | 'shortcuts';
-
 /** What a key asks the reader to do (`input-handler.ts`). */
 export type PdfAction =
   | 'previousPage'

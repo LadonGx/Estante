@@ -1,52 +1,64 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactElement } from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactElement } from 'react';
 import { useNavigate } from 'react-router';
 import { workPath } from '../../../app/routes';
+import { PDF_READER_SHORTCUTS, READER_CONTROLS_LABELS } from '../../../constants/labels';
 import type { ReaderSession } from '../../../data/repos';
+import { isFullscreenEscape } from '../../../ui';
 import { ExternalLinkDialog } from '../epub/hud/external-link-dialog';
 import { MissingFileScreen } from '../missing-file-screen';
 import { backdropOf } from '../reader-backdrop';
 import { BackToWorkLink, ReaderErrorScreen, RetryActions } from '../reader-error';
 import type { ReaderEngineProps } from '../reader-route';
 import { useReaderSettled, useReaderShell } from '../reader-shell';
+import { toggleDocumentFullscreen, useIsFullscreen } from '../shared/fullscreen';
+import { guardPanelScrollKey } from '../shared/panel-keys';
+import { ReaderProgressBar } from '../shared/progress-bar';
+import { ReaderChaptersPanel } from '../shared/reader-chapters-panel';
+import { ReaderContentsPanel } from '../shared/reader-contents-panel';
+import { ReaderControlsFrame } from '../shared/reader-controls-frame';
+import { ReaderShortcutsDialog } from '../shared/reader-shortcuts-dialog';
+import { ReaderToolRail, type ReaderControlsPanel } from '../shared/reader-tool-rail';
+import { ReaderTopBar, ReaderTopStepper } from '../shared/reader-top-bar';
+import { readerLabelInsets, useReaderFrame } from '../shared/use-reader-frame';
 import { EndOfFileCard } from '../visual/end-of-file-card';
-import { PdfHud } from './hud/pdf-hud';
+import { toContents } from './contents-nodes';
+import { PdfPageField } from './hud/pdf-page-field';
+import { PdfZoomGroup } from './hud/pdf-zoom-group';
 import { hasTextSelection, isInteractiveTarget, mapPdfKey } from './input-handler';
 import { usePdfDocument, type PdfDocumentState } from './open-document';
 import { normalizeOutline, resolveOutlineTarget } from './outline';
 import { PdfPageView } from './pdf-page-view';
 import { PdfVirtualList } from './pdf-virtual-list';
 import type { PdfPageSlot, PdfVirtualListHandle } from './pdf-virtual-list';
-import type { OutlineItem, PdfAction, PdfPanel } from './types';
+import type { OutlineItem, PdfAction } from './types';
 import { savedPdfPage, usePdfProgress } from './use-pdf-progress';
-import { FIT_WIDTH, zoomIn, zoomOut } from './zoom';
+import { DEFAULT_ZOOM, zoomIn, zoomOut } from './zoom';
 import type { PdfZoom } from './zoom';
 import styles from './pdf-reader.module.css';
 
 type ReadyDocument = Extract<PdfDocumentState, { status: 'ready' }>;
+type Panel = Exclude<ReaderControlsPanel, 'none' | 'settings'>;
 
-const PANEL_OF_ACTION: Partial<Record<PdfAction, Exclude<PdfPanel, 'none'>>> = {
-  outline: 'outline',
+const PANEL_OF_ACTION: Partial<Record<PdfAction, Panel>> = {
+  outline: 'contents',
   files: 'files',
   shortcuts: 'shortcuts',
 };
 
+/** Held down, these would flicker; the pages and the zoom may repeat. */
+const NON_REPEAT_ACTIONS = new Set<PdfAction>([
+  'outline',
+  'files',
+  'shortcuts',
+  'toggleHud',
+  'fullscreen',
+  'escape',
+]);
+
 function nextFileOf(session: ReaderSession): ReaderSession['file'] | null {
   const index = session.files.findIndex((file) => file.id === session.file.id);
   return index < 0 ? null : (session.files[index + 1] ?? null);
-}
-
-/** Fullscreen API on the document; a refusal (no user gesture, policy) is swallowed. */
-function toggleDocumentFullscreen(): void {
-  if (!document.fullscreenEnabled) return;
-  void (async () => {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
-    } catch {
-      // Not allowed right now: the reader just stays as it is.
-    }
-  })();
 }
 
 /**
@@ -74,7 +86,7 @@ interface ReadyReaderProps {
   opened: ReadyDocument;
 }
 
-/** The reader once the PDF is open: zoom, page, outline, progress, input and HUD. */
+/** The reader once the PDF is open: zoom, page, outline, progress, input and controls. */
 function ReadyReader({ session, opened }: ReadyReaderProps): ReactElement {
   const { pdf, numPages, initialPageNumber, initialPageSize, getPage } = opened;
   const navigate = useNavigate();
@@ -82,14 +94,16 @@ function ReadyReader({ session, opened }: ReadyReaderProps): ReactElement {
   const listRef = useRef<PdfVirtualListHandle>(null);
   const outlineRequestRef = useRef(0);
 
-  const [zoom, setZoom] = useState<PdfZoom>(FIT_WIDTH);
-  const [effectivePercentValue, setEffectivePercentValue] = useState(100);
+  const [zoom, setZoom] = useState<PdfZoom>(DEFAULT_ZOOM);
+  /** The page on screen, for the controls. A correction may change it. */
   const [currentPage, setCurrentPage] = useState(initialPageNumber);
+  /** The page the person read: the only one that is saved. */
+  const [readPage, setReadPage] = useState(initialPageNumber);
   const [jumpDone, setJumpDone] = useState(false);
   const [hudVisible, setHudVisible] = useState(true);
-  const [panel, setPanel] = useState<PdfPanel>('none');
+  const [panel, setPanel] = useState<ReaderControlsPanel>('none');
   const [pendingHref, setPendingHref] = useState<string | null>(null);
-  const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
+  const isFullscreen = useIsFullscreen();
   const [outline, setOutline] = useState<OutlineItem[]>([]);
   const [resolvedOutline, setResolvedOutline] = useState<ReadonlyMap<OutlineItem, number>>(
     () => new Map(),
@@ -102,13 +116,19 @@ function ReadyReader({ session, opened }: ReadyReaderProps): ReactElement {
   usePdfProgress({
     workFileId: session.file.id,
     numPages,
-    pageNumber: currentPage,
+    pageNumber: readPage,
     ready: jumpDone,
   });
 
   const nextFile = nextFileOf(session);
   const hasMultipleFiles = session.files.length >= 2;
-  const fullscreenSupported = Boolean(document.fullscreenEnabled);
+  const hasOutline = outline.length > 0;
+  const canFullscreen = Boolean(document.fullscreenEnabled);
+
+  const { layout, barPosition, railSide, drawerWidth } = useReaderFrame({
+    ownBar: null,
+    panelInDrawer: panel === 'contents' || panel === 'files',
+  });
 
   // The outline is read once, after opening; any failure just means "no outline".
   useEffect(() => {
@@ -133,20 +153,29 @@ function ReadyReader({ session, opened }: ReadyReaderProps): ReactElement {
     };
   }, []);
 
-  useEffect(() => {
-    const sync = (): void => setIsFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener('fullscreenchange', sync);
-    return () => document.removeEventListener('fullscreenchange', sync);
-  }, []);
-
-  const currentOutlineItem = useMemo(
+  const contents = useMemo(
+    () => toContents(outline, unresolvedOutline),
+    [outline, unresolvedOutline],
+  );
+  const currentEntry = useMemo(
     () => pickCurrentOutlineItem(resolvedOutline, currentPage),
     [resolvedOutline, currentPage],
   );
 
+  /** Read without waiting for a render, so that fast presses count from the page asked for. */
+  const currentPageRef = useRef(initialPageNumber);
+  const showPage = useCallback((pageNumber: number): void => {
+    currentPageRef.current = pageNumber;
+    setCurrentPage(pageNumber);
+  }, []);
+
   const scrollToPage = useCallback((pageNumber: number): void => {
     listRef.current?.scrollToPage(pageNumber);
   }, []);
+  const turnPage = useCallback(
+    (step: 1 | -1): void => scrollToPage(currentPageRef.current + step),
+    [scrollToPage],
+  );
 
   const handleInitialJumpDone = useCallback((): void => setJumpDone(true), []);
 
@@ -171,9 +200,16 @@ function ReadyReader({ session, opened }: ReadyReaderProps): ReactElement {
     [numPages, getPage, skipPage],
   );
 
-  const handleZoomIn = (): void => setZoom(zoomIn(zoom, effectivePercentValue));
-  const handleZoomOut = (): void => setZoom(zoomOut(zoom, effectivePercentValue));
-  const handleZoomReset = (): void => setZoom(FIT_WIDTH);
+  const handleZoomIn = (): void => setZoom(zoomIn);
+  const handleZoomOut = (): void => setZoom(zoomOut);
+  const handleZoomReset = (): void => setZoom(DEFAULT_ZOOM);
+
+  const togglePanel = (target: Exclude<ReaderControlsPanel, 'none'>): void => {
+    if (target === 'contents' && !hasOutline) return;
+    if (target === 'files' && !hasMultipleFiles) return;
+    setPanel((current) => (current === target ? 'none' : target));
+  };
+  const closePanel = useCallback((): void => setPanel('none'), []);
 
   const selectOutlineItem = async (item: OutlineItem): Promise<void> => {
     // Only the latest click may act: a slower, earlier destination must not override it.
@@ -193,6 +229,22 @@ function ReadyReader({ session, opened }: ReadyReaderProps): ReactElement {
     setResolvedOutline((current) => new Map(current).set(item, target.pageNumber));
   };
 
+  /**
+   * The contents panel asks to close right after a choice. Here it closes only once the destination
+   * is known to be a page: an entry that fails, or leads out, keeps it open.
+   */
+  const choosingRef = useRef(false);
+  const chooseEntry = (id: string): void => {
+    const item = contents.itemOf.get(id);
+    if (item === undefined) return;
+    choosingRef.current = true;
+    void selectOutlineItem(item);
+  };
+  const closeContents = (): void => {
+    if (choosingRef.current) choosingRef.current = false;
+    else setPanel('none');
+  };
+
   const confirmExternalLink = (): void => {
     if (pendingHref !== null) window.open(pendingHref, '_blank', 'noopener,noreferrer');
     setPendingHref(null);
@@ -201,18 +253,16 @@ function ReadyReader({ session, opened }: ReadyReaderProps): ReactElement {
   const runAction = (action: PdfAction): void => {
     const panelOfAction = PANEL_OF_ACTION[action];
     if (panelOfAction !== undefined) {
-      if (panelOfAction === 'outline' && outline.length === 0) return;
-      if (panelOfAction === 'files' && !hasMultipleFiles) return;
-      setPanel((current) => (current === panelOfAction ? 'none' : panelOfAction));
+      togglePanel(panelOfAction);
       return;
     }
 
     switch (action) {
       case 'previousPage':
-        scrollToPage(Math.max(1, currentPage - 1));
+        turnPage(-1);
         return;
       case 'nextPage':
-        scrollToPage(Math.min(numPages, currentPage + 1));
+        turnPage(1);
         return;
       case 'firstPage':
         scrollToPage(1);
@@ -233,7 +283,7 @@ function ReadyReader({ session, opened }: ReadyReaderProps): ReactElement {
         setHudVisible((visible) => !visible);
         return;
       case 'fullscreen':
-        if (fullscreenSupported) toggleDocumentFullscreen();
+        toggleDocumentFullscreen();
         return;
       case 'escape':
         // Closes the topmost thing: link dialog → open panel → back to the work.
@@ -248,12 +298,26 @@ function ReadyReader({ session, opened }: ReadyReaderProps): ReactElement {
   const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   useLayoutEffect(() => {
     onKeyDownRef.current = (event) => {
-      // The dialog and the form controls (the page input) handle and consume their own keys.
+      // The bar, open dialogs and the page field consume their own keys.
       if (event.defaultPrevented) return;
       const action = mapPdfKey(event);
-      if (action === null) return;
-      // The link dialog is modal: only Esc reaches the reader while it is open.
-      if (pendingHref !== null && action !== 'escape') return;
+      if (action === null) {
+        if (panel !== 'none' || pendingHref !== null) guardPanelScrollKey(event);
+        return;
+      }
+      // The link dialog is modal: only Esc reaches the reader while it is open, and the document
+      // behind it does not scroll.
+      if (pendingHref !== null && action !== 'escape') {
+        guardPanelScrollKey(event);
+        return;
+      }
+      if (event.repeat && NON_REPEAT_ACTIONS.has(action)) return;
+      // Esc in full screen belongs to the browser.
+      if (action === 'escape' && isFullscreenEscape()) return;
+      if (panel !== 'none' && action !== 'escape' && PANEL_OF_ACTION[action] !== panel) {
+        guardPanelScrollKey(event);
+        return;
+      }
       event.preventDefault();
       runAction(action);
     };
@@ -265,52 +329,162 @@ function ReadyReader({ session, opened }: ReadyReaderProps): ReactElement {
     return () => window.removeEventListener('keydown', listener);
   }, []);
 
-  // Selecting or copying text, or pressing a control, must never toggle the HUD.
+  /** A selection was there when the pointer went down: that click only clears it. */
+  const clearingSelectionRef = useRef(false);
+  /** How the controls were before the first click of a double or triple click. */
+  const visibleBeforeClicksRef = useRef(true);
+
+  // Selecting or copying text, or pressing a control, must never toggle the controls.
   const handleStageClick = (event: ReactMouseEvent<HTMLDivElement>): void => {
+    const clearing = clearingSelectionRef.current;
+    clearingSelectionRef.current = false;
+    if (event.detail <= 1) visibleBeforeClicksRef.current = hudVisible;
     if (isInteractiveTarget(event.target)) return;
-    if (hasTextSelection(window.getSelection())) return;
+    if (hasTextSelection(window.getSelection())) {
+      // A word taken by a double click: undo what its first click did.
+      if (event.detail > 1) setHudVisible(visibleBeforeClicksRef.current);
+      return;
+    }
+    if (clearing) return;
     setHudVisible((visible) => !visible);
   };
 
+  const shortcuts = PDF_READER_SHORTCUTS.filter(
+    (row) =>
+      (hasOutline || row.action !== 'contents') && (hasMultipleFiles || row.action !== 'files'),
+  );
+
+  const zoomGroup = (
+    <PdfZoomGroup
+      zoom={zoom}
+      onZoomIn={handleZoomIn}
+      onZoomOut={handleZoomOut}
+      onZoomReset={handleZoomReset}
+      floating={layout !== 'phone'}
+    />
+  );
+
+  const rootStyle = { '--drawer-width': `${drawerWidth}px` } as CSSProperties;
+
   return (
-    <div className={styles.root} data-testid="pdf-reader">
-      <div className={styles.stage} onClick={handleStageClick}>
+    <div className={styles.root} style={rootStyle} data-testid="pdf-reader">
+      <div
+        className={styles.stage}
+        onPointerDown={() => {
+          clearingSelectionRef.current = hasTextSelection(window.getSelection());
+        }}
+        onClick={handleStageClick}
+      >
         <PdfVirtualList
           ref={listRef}
           numPages={numPages}
           initialPageNumber={initialPageNumber}
           initialPageSize={initialPageSize}
           zoom={zoom}
+          drawerWidth={drawerWidth}
           renderPage={renderPage}
           endCard={<EndOfFileCard nextFile={nextFile} workId={workId} autoFocus={false} />}
           onInitialJumpDone={handleInitialJumpDone}
-          onCurrentPageChange={setCurrentPage}
-          onEffectivePercentChange={setEffectivePercentValue}
+          onCurrentPageChange={showPage}
+          onPageRead={setReadPage}
         />
       </div>
 
-      {/* Outside the stage: HUD clicks never toggle the HUD. */}
-      <PdfHud
+      {/* Outside the stage: clicks on the controls never toggle them. */}
+      <ReaderControlsFrame
         visible={hudVisible}
-        session={session}
-        pageNumber={currentPage}
-        numPages={numPages}
-        onPageJump={scrollToPage}
-        zoom={zoom}
-        effectivePercent={effectivePercentValue}
-        onZoomIn={handleZoomIn}
-        onZoomOut={handleZoomOut}
-        onZoomReset={handleZoomReset}
-        outline={outline}
-        currentOutlineItem={currentOutlineItem}
-        unresolvedOutline={unresolvedOutline}
-        onOutlineSelect={(item) => void selectOutlineItem(item)}
-        panel={panel}
-        onPanelChange={setPanel}
-        isFullscreen={isFullscreen}
-        fullscreenSupported={fullscreenSupported}
-        onToggleFullscreen={toggleDocumentFullscreen}
-      />
+        bar={
+          barPosition !== null ? (
+            <ReaderProgressBar
+              position={barPosition}
+              direction="ltr"
+              pageIndex={currentPage - 1}
+              total={numPages}
+              controlsVisible={hudVisible}
+              labelInsets={readerLabelInsets(layout)}
+              keysOffInDrag
+              onJump={(pageIndex) => scrollToPage(pageIndex + 1)}
+              onShowControls={() => setHudVisible(true)}
+            />
+          ) : null
+        }
+      >
+        <ReaderTopBar
+          workHref={workPath(workId)}
+          workTitle={session.work.title}
+          layout={layout}
+          barPosition={barPosition}
+          trailing={
+            <ReaderTopStepper
+              layout={layout}
+              previous={{
+                label: READER_CONTROLS_LABELS.previousPage,
+                disabled: currentPage <= 1,
+                onPress: () => turnPage(-1),
+              }}
+              next={{
+                label: READER_CONTROLS_LABELS.nextPage,
+                disabled: currentPage >= numPages,
+                onPress: () => turnPage(1),
+              }}
+            >
+              <PdfPageField
+                pageNumber={currentPage}
+                numPages={numPages}
+                onPageJump={scrollToPage}
+              />
+            </ReaderTopStepper>
+          }
+        />
+
+        {barPosition !== null ? (
+          <ReaderToolRail
+            layout={layout}
+            railSide={railSide}
+            barPosition={barPosition}
+            contents={hasOutline}
+            files={hasMultipleFiles ? READER_CONTROLS_LABELS.files : null}
+            settings={null}
+            phoneMiddle={layout === 'phone' ? zoomGroup : undefined}
+            activePanel={panel}
+            onTogglePanel={togglePanel}
+            isFullscreen={isFullscreen}
+            canFullscreen={canFullscreen}
+            onToggleFullscreen={toggleDocumentFullscreen}
+          />
+        ) : null}
+
+        {layout !== 'phone' ? zoomGroup : null}
+      </ReaderControlsFrame>
+
+      {hasOutline ? (
+        <ReaderContentsPanel
+          open={panel === 'contents'}
+          layout={layout}
+          workTitle={session.work.title}
+          nodes={contents.nodes}
+          currentId={currentEntry === null ? null : (contents.idOf.get(currentEntry) ?? null)}
+          onSelect={chooseEntry}
+          onClose={closeContents}
+        />
+      ) : null}
+
+      {hasMultipleFiles ? (
+        <ReaderChaptersPanel
+          open={panel === 'files'}
+          layout={layout}
+          noun="chapters"
+          title={READER_CONTROLS_LABELS.files}
+          workTitle={session.work.title}
+          files={session.files}
+          currentFileId={session.file.id}
+          progress={session.progress}
+          currentProgressText={READER_CONTROLS_LABELS.pageShort(currentPage, numPages)}
+          onClose={closePanel}
+        />
+      ) : null}
+
+      <ReaderShortcutsDialog open={panel === 'shortcuts'} items={shortcuts} onClose={closePanel} />
 
       <ExternalLinkDialog
         href={pendingHref}

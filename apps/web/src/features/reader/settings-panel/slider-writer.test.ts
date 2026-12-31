@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_READER_SETTINGS } from '@estante/shared';
 import type { ReaderSettingsValues } from '../../../data/repos';
-import { createSliderWriter, type SliderDraft } from './slider-writer';
+import { createSliderWriter, splitSliderDraft, type SliderDraft } from './slider-writer';
 
 type Visual = ReaderSettingsValues['visual'];
 
@@ -303,5 +303,64 @@ describe('restoring the defaults', () => {
     await tick(20);
 
     expect(writer.getDraft()).toBeNull();
+  });
+});
+
+describe('the sliders of the text', () => {
+  const text = (patch: Partial<ReaderSettingsValues['text']> = {}) => ({
+    ...DEFAULT_READER_SETTINGS.text,
+    ...patch,
+  });
+  const both = () => ({ ...visual(), ...text() });
+
+  it('keeps one gap for both sections, and the last value of each', async () => {
+    const { writer, writes, patches } = setup();
+    writer.observe(both());
+
+    writer.move('brightness', 50);
+    writer.move('fontSize', 120);
+    writer.move('fontSize', 140);
+    writer.move('columnWidthCh', 55);
+    await tick(1000);
+
+    expect(patches()).toEqual([{ brightness: 50 }, { fontSize: 140 }, { columnWidthCh: 55 }]);
+    expect(writes[1]!.at - writes[0]!.at).toBe(200);
+    expect(writes[2]!.at - writes[1]!.at).toBe(200);
+  });
+
+  it('covers for the stored value until it arrives', async () => {
+    const { writer } = setup();
+    writer.observe(both());
+
+    writer.move('fontSize', 130);
+    await tick(1000);
+    expect(writer.getDraft()).toEqual({ fontSize: 130 });
+
+    writer.observe({ ...both(), fontSize: 130 });
+    expect(writer.getDraft()).toBeNull();
+  });
+
+  it('restores only the fields of the sections restored', async () => {
+    const { writer } = setup();
+    writer.observe(both());
+    writer.move('brightness', 50);
+    writer.move('fontSize', 140);
+
+    writer.reset(text(), Promise.resolve(true));
+
+    expect(writer.getDraft()).toEqual({ brightness: 50, fontSize: 100 });
+    await tick(1000);
+  });
+
+  it('gives each section its own part of the draft', () => {
+    expect(splitSliderDraft({ brightness: 50, fontSize: 140 })).toEqual({
+      visual: { brightness: 50 },
+      text: { fontSize: 140 },
+    });
+    expect(splitSliderDraft({ columnWidthCh: 60 })).toEqual({
+      visual: null,
+      text: { columnWidthCh: 60 },
+    });
+    expect(splitSliderDraft(null)).toEqual({ visual: null, text: null });
   });
 });

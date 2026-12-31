@@ -87,15 +87,19 @@ export interface TapPosition {
  * Where a click inside the book landed, relative to the reading stage. The paginator stretches its
  * iframe over *all* the pages of the section, so `clientX` (iframe-relative) says nothing about
  * the visible page: the iframe's own offset and the stage rectangle (`foliate-view`) are used. A
- * stage with no layout, or an iframe that cannot be reached, falls back to the iframe's viewport.
+ * fixed layout scales its iframes, so `clientX` is scaled the same way. A stage with no layout,
+ * or an iframe that cannot be reached, falls back to the iframe's viewport.
  */
 export function tapPosition(event: MouseEvent, doc: Document, stage: Element | null): TapPosition {
   const view = doc.defaultView;
   const stageRect = stage?.getBoundingClientRect();
   const frame = view?.frameElement ?? null;
   if (stageRect && stageRect.width > 0 && frame) {
-    const frameLeft = frame.getBoundingClientRect().left;
-    return { x: frameLeft + event.clientX - stageRect.left, width: stageRect.width };
+    const frameRect = frame.getBoundingClientRect();
+    // The rectangle is the scaled one, the layout width is not.
+    const layoutWidth = (frame as HTMLElement).offsetWidth;
+    const scale = layoutWidth > 0 && frameRect.width > 0 ? frameRect.width / layoutWidth : 1;
+    return { x: frameRect.left + event.clientX * scale - stageRect.left, width: stageRect.width };
   }
   return { x: event.clientX, width: view?.innerWidth ?? 0 };
 }

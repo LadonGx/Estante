@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactElement } from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactElement } from 'react';
 import { useNavigate } from 'react-router';
 import { DEFAULT_READER_SETTINGS } from '@estante/shared';
 import { guardDocumentFileDrop } from '../../../app/file-drop';
 import { workPath } from '../../../app/routes';
 import { EPUB_LABELS } from '../../../constants/labels';
 import { getFileStore } from '../../../data/file-store';
-import type { ReaderSession } from '../../../data/repos';
+import { useAppSettings, type ReaderSession, type ReaderSettingsValues } from '../../../data/repos';
+import { isFullscreenEscape } from '../../../ui';
 import type { EPUB } from '../../../vendor/foliate-js/epub.js';
 import type {
   FoliateExternalLinkDetail,
@@ -19,15 +20,24 @@ import { backdropOf } from '../reader-backdrop';
 import { PageFailed, ReaderErrorScreen, RetryActions } from '../reader-error';
 import type { ReaderEngineProps } from '../reader-route';
 import { useReaderSettled, useReaderShell } from '../reader-shell';
+import { toggleDocumentFullscreen } from '../shared/fullscreen';
+import { guardPanelScrollKey } from '../shared/panel-keys';
+import { escapeTarget } from '../shared/reader-escape';
+import type { ReaderControlsPanel } from '../shared/reader-tool-rail';
+import { useReaderFrame } from '../shared/use-reader-frame';
 import { EndOfFileCard } from '../visual/end-of-file-card';
 import { loadBookFonts, measureChWidthPx } from './book-fonts';
-import { EpubHud } from './hud/epub-hud';
+import { buildContents, NO_CONTENTS, type BookContents } from './contents';
+import { EpubControls } from './hud/epub-controls';
 import { ExternalLinkDialog } from './hud/external-link-dialog';
 import { mapEpubKey, mapEpubTap, shouldIgnoreBookClick, tapPosition } from './input-handler';
 import { createBookView, openEpub, type OpenedEpub } from './open-book';
+import { createPassagePin, type PassagePin } from './same-passage';
+import { orderSpreadMoves } from './spread-jump';
 import { adjacentSection, guardSections, type SectionGuard } from './section-guard';
 import { BOOK_THEMES, columnWidthPx, textSettingsToCss, type BookText } from './text-styles';
-import type { BookFontUrls, EpubAction, EpubPanel, EpubStatus, EpubTocItem } from './types';
+import type { BookFontUrls, EpubAction, EpubStatus } from './types';
+import { useAskedEntry } from './use-asked-entry';
 import {
   isAtBookEnd,
   lastLinearIndex,
@@ -42,14 +52,16 @@ interface Engine {
   view: View;
   book: EPUB;
   fonts: BookFontUrls;
+  pin: PassagePin;
   /** The text settings the view was last laid out with (`applyTextSettings` skips repeats). */
   appliedKey: string | null;
 }
 
 interface LocationState {
-  fraction: number;
-  chapterLabel: string | null;
-  tocHref: string | null;
+  /** `null` without progress information. */
+  fraction: number | null;
+  /** The contents entry the engine is in: the same object as in `book.toc`. */
+  tocItem: object | null;
 }
 
 // Used when the fonts cannot be fetched: the `@font-face` rules point to nothing, and the book
@@ -66,12 +78,23 @@ const OPENABLE_PROTOCOLS: ReadonlySet<string> = new Set(['http:', 'https:', 'mai
 const INTERACTIVE_SELECTOR =
   'button, a[href], summary, [role="button"], [role="menuitem"], [role="tab"], [role="link"]';
 
-const ACTION_PANEL: Partial<Record<EpubAction, Exclude<EpubPanel, 'none'>>> = {
-  toc: 'toc',
+const ACTION_PANEL: Partial<Record<EpubAction, Exclude<ReaderControlsPanel, 'none'>>> = {
+  toc: 'contents',
   files: 'files',
-  appearance: 'appearance',
+  appearance: 'settings',
   shortcuts: 'shortcuts',
 };
+
+/** A held key does not switch these on and off. */
+const NON_REPEAT_ACTIONS: ReadonlySet<EpubAction> = new Set([
+  'toc',
+  'files',
+  'appearance',
+  'shortcuts',
+  'toggleHud',
+  'fullscreen',
+  'escape',
+]);
 
 function isNotFoundError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'NotFoundError';
@@ -98,26 +121,17 @@ function isOpenableExternalHref(href: string): boolean {
   }
 }
 
-function clamp01(value: number | undefined): number {
-  if (typeof value !== 'number' || Number.isNaN(value)) return 0;
+function clamp01(value: number): number {
   return Math.min(Math.max(value, 0), 1);
+}
+
+/** Sizes are what the progress of a book is counted with. */
+function hasSizedSection(book: EPUB): boolean {
+  return book.sections.some((section) => section.linear !== 'no' && (section.size ?? 0) > 0);
 }
 
 function fire(promise: Promise<unknown> | undefined): void {
   void Promise.resolve(promise).catch((error: unknown) => console.error(error));
-}
-
-/** Fullscreen API on the document; a refusal (no user gesture, policy) is swallowed. */
-function toggleDocumentFullscreen(): void {
-  if (!document.fullscreenEnabled) return;
-  void (async () => {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
-    } catch {
-      // Not allowed right now: the reader just stays as it is.
-    }
-  })();
 }
 
 /**
@@ -210,27 +224,28 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
   const workId = session.work.id;
   const { storageKey, sizeBytes } = session.file;
   const { retry } = useReaderShell();
-  const { theme, font, fontSize, columnWidthCh } = (
-    session.readerSettings ?? DEFAULT_READER_SETTINGS
-  ).text;
+  const appTheme = useAppSettings()?.theme;
+  const stored = (session.readerSettings ?? DEFAULT_READER_SETTINGS).text;
+  /** What a slider shows before it is written: only for the screen. */
+  const [draft, setDraft] = useState<Partial<ReaderSettingsValues['text']> | null>(null);
+  const { theme, font, fontSize, columnWidthCh } =
+    draft === null ? stored : { ...stored, ...draft };
 
   // Computed once, when the reader mounts (the route remounts it per file).
   const [initialPosition] = useState(() => savedEpubPosition(session));
   const initialCfi = initialPosition?.cfi ?? null;
 
   const [status, setStatus] = useState<EpubStatus>('loading');
-  const [toc, setToc] = useState<EpubTocItem[]>([]);
+  const [contents, setContents] = useState<BookContents>(NO_CONTENTS);
   const [isFixedLayout, setIsFixedLayout] = useState(false);
-  const [location, setLocation] = useState<LocationState>({
-    fraction: 0,
-    chapterLabel: null,
-    tocHref: null,
-  });
-  const [hudVisible, setHudVisible] = useState(true);
-  const [panel, setPanel] = useState<EpubPanel>('none');
+  const [direction, setDirection] = useState<'ltr' | 'rtl'>('ltr');
+  /** False once a book turns out to have no size to count its progress with. */
+  const [sized, setSized] = useState(true);
+  const [location, setLocation] = useState<LocationState>({ fraction: null, tocItem: null });
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [panel, setPanel] = useState<ReaderControlsPanel>('none');
   const [endCardOpen, setEndCardOpen] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
-  const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
 
   const stageRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<Engine | null>(null);
@@ -238,7 +253,10 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
   // The section on screen that did not load; `null` when what is on screen is fine.
   const [failedSection, setFailedSection] = useState<number | null>(null);
   const lastCfiRef = useRef<string | null>(initialCfi);
+  /** The page on screen, whoever brought it there. */
+  const shownCfiRef = useRef<string | null>(null);
   const retryingRef = useRef(false);
+  const barJumpRef = useRef(0);
   useReaderSettled(status !== 'loading');
 
   const getEndProbe = useCallback((): EndProbe | null => {
@@ -250,14 +268,109 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
       renderer: engine.view.renderer,
     };
   }, []);
-  const { report } = useEpubProgress({ workFileId: session.file.id, getEndProbe });
+  const { report, reportEnd, release } = useEpubProgress({
+    workFileId: session.file.id,
+    getEndProbe,
+  });
+
+  const jumpToEntry = async (id: string): Promise<boolean> => {
+    const entry = contents.entries.find((candidate) => candidate.id === id);
+    const view = engineRef.current?.view;
+    if (!entry || !view) return false;
+    engineRef.current?.pin.cancel();
+    return (await view.goTo(entry.href)) !== undefined;
+  };
+  const { asked, askedRef, ask, clear: clearAsked, isJumping } = useAskedEntry(jumpToEntry);
+
+  const hasContents = contents.entries.length > 0;
+  const currentEntry = contents.indexOf(location.tocItem);
+  const askedEntry = asked === null ? -1 : contents.entries.findIndex(({ id }) => id === asked);
+  const entryIndex = askedEntry >= 0 ? askedEntry : currentEntry;
+
+  const multipleFiles = session.files.length >= 2;
+  const isAvailable = (target: Exclude<ReaderControlsPanel, 'none'>): boolean =>
+    target === 'contents'
+      ? hasContents
+      : target === 'files'
+        ? multipleFiles
+        : target !== 'settings' || !isFixedLayout;
+  const activePanel: ReaderControlsPanel = panel !== 'none' && isAvailable(panel) ? panel : 'none';
+
+  const fraction = sized ? location.fraction : null;
+  const { layout, barPosition, railSide, drawerWidth } = useReaderFrame({
+    // A fixed layout has no Aparência to choose a bar in: it follows the app.
+    ownBar: isFixedLayout ? null : (session.readerSettings?.text.progressBar ?? null),
+    panelInDrawer:
+      activePanel === 'contents' || activePanel === 'files' || activePanel === 'settings',
+    barHidden: !sized || (status === 'ready' && fraction === null),
+  });
+
+  // Only the drawer of the desktop leaves the page in reach: a sheet or a dialog covers it.
+  const pageCovered =
+    activePanel === 'shortcuts' || (activePanel !== 'none' && layout !== 'desktop');
 
   // The latest text settings, for the open flow (it runs once and outlives several renders).
   const textRef = useRef<BookText>({ theme, font, fontSize, columnWidthCh });
   // Listeners attached once (window, view, book documents) always run the latest closures.
   const onKeyDownRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   const onBookClickRef = useRef<(event: MouseEvent, doc: Document) => void>(() => undefined);
-  const reportRef = useRef(report);
+  const saverRef = useRef({ report, release });
+
+  const togglePanel = (target: Exclude<ReaderControlsPanel, 'none'>): void => {
+    if (isAvailable(target)) setPanel((current) => (current === target ? 'none' : target));
+  };
+
+  /** The person moves: whatever was still on its way for an earlier move is dropped. */
+  const beginMove = (): void => {
+    barJumpRef.current += 1;
+    engineRef.current?.pin.cancel();
+    if (isJumping()) clearAsked();
+  };
+
+  /** A jump of the contents or of a link: a bar key still on its way has no page left to turn. */
+  const dropBarTurn = (): void => {
+    barJumpRef.current += 1;
+  };
+
+  /** True when the book is at its end and the card took the place of a turn. */
+  const askedPastTheEnd = (): boolean => {
+    const probe = getEndProbe();
+    if (!probe || !isAtBookEnd(probe, sectionIndexRef.current)) return false;
+    // A new layout may have brought the end on screen without anyone reading it: now they did.
+    engineRef.current?.pin.cancel();
+    const shown = engineRef.current?.view.lastLocation;
+    const failed = failedSection !== null;
+    if (!failed && shown?.cfi && Number.isFinite(shown.fraction)) {
+      lastCfiRef.current = shown.cfi;
+      reportEnd({
+        cfi: shown.cfi,
+        fraction: shown.fraction as number,
+        sectionIndex: sectionIndexRef.current,
+      });
+    }
+    setEndCardOpen(true);
+    return true;
+  };
+
+  // Going forward at the end of the book asks for the next file; going back closes that card.
+  const turn = (forward: boolean, go: (view: View) => Promise<unknown>): void => {
+    const view = engineRef.current?.view;
+    if (!view) return;
+    if (forward) {
+      if (askedPastTheEnd()) return;
+    } else if (endCardOpen) {
+      setEndCardOpen(false);
+      return;
+    }
+    beginMove();
+    fire(go(view));
+  };
+
+  const turnSide = (side: 'left' | 'right'): void => {
+    turn((side === 'right') === (direction === 'ltr'), (view) =>
+      side === 'left' ? view.goLeft() : view.goRight(),
+    );
+  };
 
   const runAction = (action: EpubAction): void => {
     // Until the book is open there is nothing to control, except leaving.
@@ -265,82 +378,132 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
 
     const panelOfAction = ACTION_PANEL[action];
     if (panelOfAction !== undefined) {
-      if (panelOfAction === 'files' && session.files.length < 2) return;
-      if (panelOfAction === 'appearance' && isFixedLayout) return;
-      setPanel((current) => (current === panelOfAction ? 'none' : panelOfAction));
+      togglePanel(panelOfAction);
       return;
     }
-
-    if (action === 'escape') {
-      // Closes the topmost thing: panel → end card → back to the work.
-      if (panel !== 'none') setPanel('none');
-      else if (endCardOpen) setEndCardOpen(false);
-      else void navigate(workPath(workId));
-      return;
-    }
-
-    const engine = engineRef.current;
-    if (!engine) return;
-    const { view, book } = engine;
-    const rtl = book.dir === 'rtl';
-
-    // Going forward at the end of the book asks for the next file; going back closes that card.
-    const move = (forward: boolean, go: () => Promise<unknown>): void => {
-      if (forward) {
-        const probe = getEndProbe();
-        if (probe && isAtBookEnd(probe, sectionIndexRef.current)) {
-          setEndCardOpen(true);
-          return;
-        }
-      } else if (endCardOpen) {
-        setEndCardOpen(false);
-        return;
-      }
-      fire(go());
-    };
 
     switch (action) {
+      case 'escape': {
+        const target = escapeTarget({ panelOpen: activePanel !== 'none', endCardOpen });
+        if (target === 'panel') setPanel('none');
+        else if (target === 'endCard') setEndCardOpen(false);
+        else void navigate(workPath(workId));
+        return;
+      }
       case 'toggleHud':
-        setHudVisible((visible) => !visible);
+        setControlsVisible((visible) => !visible);
         return;
       case 'fullscreen':
         toggleDocumentFullscreen();
         return;
       case 'left':
-        move(rtl, () => view.goLeft());
-        return;
       case 'right':
-        move(!rtl, () => view.goRight());
+        turnSide(action);
         return;
       case 'next':
-        move(true, () => view.next());
+        turn(true, (view) => view.next());
         return;
       case 'first':
-      case 'last':
+      case 'last': {
+        const engine = engineRef.current;
+        if (!engine) return;
         setEndCardOpen(false);
+        beginMove();
         fire(goToEdge(engine, action));
         return;
+      }
     }
+  };
+
+  const stepEntry = (step: 1 | -1): void => {
+    const from =
+      askedRef.current === null
+        ? currentEntry
+        : contents.entries.findIndex(({ id }) => id === askedRef.current);
+    const target = contents.entries[from + step];
+    if (!target) return;
+    setEndCardOpen(false);
+    dropBarTurn();
+    ask(target.id);
+  };
+
+  const selectEntry = (id: string): void => {
+    setEndCardOpen(false);
+    dropBarTurn();
+    ask(id);
+  };
+
+  const jumpFromBar = (target: number, by: 'pointer' | 'key'): void => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const { view } = engine;
+    setEndCardOpen(false);
+    beginMove();
+    const jump = barJumpRef.current;
+    const before = view.lastLocation;
+    const from = Math.round((fraction ?? 0) * 100) / 100;
+    const moved =
+      target <= 0
+        ? goToEdge(engine, 'first')
+        : target >= 1
+          ? goToEdge(engine, 'last')
+          : view.goToFraction(target);
+    if (by !== 'key') {
+      fire(moved);
+      return;
+    }
+
+    // One percent may be less than a page, and a jump lands on the page nearest to it, which may
+    // be the one on screen or one the other way. A key still moves the way it points.
+    // Near the end the bar already says 100%, with pages left: there the target says the way.
+    const forward = target >= 1 || (target > 0 && target > from);
+    const keepGoing = async (): Promise<void> => {
+      await moved;
+      if (jump !== barJumpRef.current) return;
+      const after = view.lastLocation;
+      const stayed = after?.cfi === before?.cfi;
+      const change = (after?.fraction ?? 0) - (before?.fraction ?? 0);
+      if (!stayed && (forward ? change >= 0 : change <= 0)) return;
+      engine.pin.cancel();
+      if (!stayed && before?.cfi) await view.goTo(before.cfi);
+      if (jump !== barJumpRef.current) return;
+      // Neither goes beyond an end of the book, nor opens the end card.
+      engine.pin.cancel();
+      await (forward ? view.next() : view.prev());
+    };
+    fire(keepGoing());
   };
 
   useLayoutEffect(() => {
     textRef.current = { theme, font, fontSize, columnWidthCh };
-    reportRef.current = report;
+    saverRef.current = { report, release };
 
     onKeyDownRef.current = (event) => {
-      // The dialog and the form controls handle (and consume) their own keys.
+      // The bar, the dialogs and the form controls handle (and consume) their own keys.
       if (event.defaultPrevented) return;
+      const action = mapEpubKey(event);
+      // In full screen the press only leaves it, which the browser does by itself.
+      if (action === 'escape' && (event.repeat || isFullscreenEscape())) return;
       if (pendingHref !== null) {
         // The dialog consumes its own Esc; with the focus still in the book frame it is ours.
-        if (event.key === 'Escape') {
+        if (action === 'escape') {
           event.preventDefault();
           setPendingHref(null);
         }
         return;
       }
-      const action = mapEpubKey(event);
-      if (action === null) return;
-      if (panel !== 'none' && action !== 'escape') return;
+      if (action === null) {
+        if (activePanel !== 'none') guardPanelScrollKey(event);
+        return;
+      }
+      if (event.repeat && NON_REPEAT_ACTIONS.has(action)) return;
+      const panelOfAction = ACTION_PANEL[action];
+      if (panelOfAction !== undefined && !isAvailable(panelOfAction)) return;
+      // With a panel open there is only Esc and the key of that panel.
+      if (activePanel !== 'none' && action !== 'escape' && panelOfAction !== activePanel) {
+        guardPanelScrollKey(event);
+        return;
+      }
       // Space on a focused button or link activates it: it must not turn the page too.
       if (event.key === ' ' && (event.target as Element | null)?.closest?.(INTERACTIVE_SELECTOR)) {
         return;
@@ -350,8 +513,7 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
     };
 
     onBookClickRef.current = (event, doc) => {
-      if (panel !== 'none' || pendingHref !== null) return;
-      if (shouldIgnoreBookClick(event, doc)) return;
+      if (pageCovered || pendingHref !== null || shouldIgnoreBookClick(event, doc)) return;
       const { x, width } = tapPosition(event, doc, engineRef.current?.view ?? null);
       runAction(mapEpubTap(x, width));
     };
@@ -364,12 +526,6 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
     return () => window.removeEventListener('keydown', listener);
   }, []);
 
-  useEffect(() => {
-    const sync = (): void => setIsFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener('fullscreenchange', sync);
-    return () => document.removeEventListener('fullscreenchange', sync);
-  }, []);
-
   // Open the book: file store → EPUB (security hooks installed) → view → saved position.
   useEffect(() => {
     const stageElement = stageRef.current;
@@ -379,6 +535,7 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
     let cancelled = false;
     let opened: OpenedEpub | null = null;
     let view: View | null = null;
+    let pin: PassagePin | null = null;
     let guard: SectionGuard | null = null;
     // The documents of the book sections that carry our key/click listeners.
     const attached = new Map<Document, () => void>();
@@ -391,6 +548,7 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
     const teardown = (): void => {
       for (const doc of [...attached.keys()]) detach(doc);
       engineRef.current = null;
+      pin?.cancel();
       if (view) {
         try {
           view.close();
@@ -436,39 +594,78 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
     let opening = true;
     let reached: EpubRelocation | null = null;
 
-    const keepPosition = (position: EpubRelocation): void => {
+    const keepPosition = (position: EpubRelocation, settling = false): void => {
       if (position.cfi) lastCfiRef.current = position.cfi;
-      reportRef.current(position);
+      saverRef.current.report(position, { settling });
     };
 
+    /** The place on screen, when it is one to save. */
+    const placeOf = (shown: View['lastLocation']): EpubRelocation | null => {
+      if (!shown) return null;
+      const sectionIndex = shown.section?.current ?? null;
+      // A section that did not open is not where the reader is, nor is the neighbor a retry passes
+      // through: the saved position stays.
+      if (sectionIndex !== null && guard?.failed.has(sectionIndex)) return null;
+      if (retryingRef.current) return null;
+      // Before the first layout the paginator divides by zero pages and points to the start of the
+      // section: that is not where the reader is.
+      if (Number.isNaN(shown.fraction)) return null;
+      return { cfi: shown.cfi, fraction: shown.fraction, sectionIndex };
+    };
+
+    /** Where a jump settles is where the person asked to go, whatever it showed on the way. */
+    const jumpWatch = {
+      layoutKey: (): string => {
+        const size = view?.getBoundingClientRect();
+        return `${size?.width}x${size?.height} ${engineRef.current?.appliedKey}`;
+      },
+      end: (settled: boolean): void => {
+        const place = settled ? placeOf(view?.lastLocation) : null;
+        if (place) keepPosition(place);
+        saverRef.current.release();
+      },
+    };
+
+    /**
+     * Listens to the renderer, not to the view: only its event says why the book moved. The view
+     * listened first, so `lastLocation` is already the new one.
+     */
     const onRelocate = (event: Event): void => {
-      const detail = (event as CustomEvent<FoliateRelocateDetail>).detail;
-      const sectionIndex = detail.section?.current ?? null;
+      const shown = view?.lastLocation;
+      if (!shown) return;
+      const { reason } = (event as CustomEvent<FoliateRelocateDetail>).detail;
+      const sectionIndex = shown.section?.current ?? null;
       sectionIndexRef.current = sectionIndex;
 
-      setLocation({
-        fraction: clamp01(detail.fraction),
-        chapterLabel: detail.tocItem?.label ?? null,
-        tocHref: detail.tocItem?.href ?? null,
-      });
+      const position = Number.isFinite(shown.fraction) ? clamp01(shown.fraction as number) : null;
+      setLocation((current) => ({
+        fraction: position ?? current.fraction,
+        tocItem: shown.tocItem ?? null,
+      }));
       // The end card only makes sense while the reader is still at the end.
       const probe = getEndProbe();
       if (!probe || !isAtBookEnd(probe, sectionIndex)) setEndCardOpen(false);
 
       const failed = sectionIndex !== null && guard?.failed.has(sectionIndex) === true;
       setFailedSection(failed ? sectionIndex : null);
-      // A section that did not open is not where the reader is, nor is the neighbor a retry passes
-      // through: the saved position stays.
-      if (failed || retryingRef.current) return;
-      // Before the first layout the paginator divides by zero pages and points to the start of the
-      // section: that is not where the reader is.
-      if (Number.isNaN(detail.fraction)) return;
-      const position = { cfi: detail.cfi, fraction: detail.fraction, sectionIndex };
+      const relocation = placeOf(shown);
+      if (!relocation) return;
+
+      // A tap makes the paginator snap back to the page it is on: nobody moved.
+      const stayed = reason === 'snap' && shown.cfi === shownCfiRef.current;
+      shownCfiRef.current = shown.cfi ?? null;
       if (opening) {
-        reached = position;
+        reached = relocation;
         return;
       }
-      keepPosition(position);
+      // `anchor` is the layout keeping its place: a correction, never reading.
+      if (reason === 'anchor' || stayed || pin?.pinning) return;
+
+      if (!isJumping()) clearAsked();
+      pin?.cancel();
+      const jumped = reason === 'navigation';
+      keepPosition(relocation, jumped);
+      if (jumped) pin?.schedule();
     };
 
     const onExternalLink = (event: Event): void => {
@@ -510,26 +707,37 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
         view = element;
         if (abandoned()) return;
 
-        const engine: Engine = { view: element, book, fonts, appliedKey: null };
+        const passage = createPassagePin(element, jumpWatch);
+        pin = passage;
+        const engine: Engine = { view: element, book, fonts, pin: passage, appliedKey: null };
         engineRef.current = engine;
         element.addEventListener('load', onLoad);
-        element.addEventListener('relocate', onRelocate);
         element.addEventListener('external-link', onExternalLink);
+        element.addEventListener('link', () => {
+          barJumpRef.current += 1;
+        });
         stage.append(element);
 
         await element.open(book);
         if (abandoned()) return;
+        orderSpreadMoves(element);
+        element.renderer.addEventListener('relocate', onRelocate);
 
-        setToc(book.toc ?? []);
+        setContents(buildContents(book.toc, book, element.getSectionFractions()));
         setIsFixedLayout(element.isFixedLayout);
+        setDirection(book.dir === 'rtl' ? 'rtl' : 'ltr');
+        setSized(hasSizedSection(book));
         // Before the first section loads: the paginator applies its styles to every section.
         applyTextSettings(engine, textRef.current);
 
         const restored = await openAtSavedPosition(element, book, initialCfi, guard.failed);
         if (abandoned()) return;
         opening = false;
-        // Opening counts as reading, but it never moves the saved position.
-        if (reached) keepPosition(restored ? { ...reached, ...initialPosition } : reached);
+        // Opening counts as reading, but it never moves the saved position, and a wider window that
+        // makes the saved page the last one does not mark the book as read.
+        if (reached) {
+          keepPosition(restored ? { ...reached, ...initialPosition, reachedEnd: false } : reached);
+        }
         setStatus('ready');
       } catch (error) {
         teardown();
@@ -545,7 +753,7 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
       cancelled = true;
       teardown();
     };
-  }, [storageKey, sizeBytes, initialCfi, initialPosition, getEndProbe]);
+  }, [storageKey, sizeBytes, initialCfi, initialPosition, getEndProbe, clearAsked, isJumping]);
 
   // Theme, font, size and column width apply live, without reopening the book.
   useEffect(() => {
@@ -560,14 +768,9 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
   const handleStageClick = (event: ReactMouseEvent<HTMLDivElement>): void => {
     const view = engineRef.current?.view;
     if (!view || (event.target !== event.currentTarget && event.target !== view)) return;
-    if (panel !== 'none' || pendingHref !== null) return;
+    if (pageCovered || pendingHref !== null) return;
     const { left, width } = event.currentTarget.getBoundingClientRect();
     runAction(mapEpubTap(event.clientX - left, width));
-  };
-
-  const selectToc = (href: string): void => {
-    setEndCardOpen(false);
-    fire(engineRef.current?.view.goTo(href));
   };
 
   const confirmExternalLink = (): void => {
@@ -625,17 +828,23 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
   }
 
   const ready = status === 'ready';
+  const pageBackground = BOOK_THEMES[theme].background;
+  const lightPage = theme === 'paper' || theme === 'sepia';
 
   return (
     <div
       className={styles.root}
-      style={{ backgroundColor: BOOK_THEMES[theme].background }}
+      style={
+        { backgroundColor: pageBackground, '--drawer-width': `${drawerWidth}px` } as CSSProperties
+      }
       data-testid="epub-reader"
       aria-busy={!ready}
     >
       <div
         ref={stageRef}
         className={styles.stage}
+        data-fixed={isFixedLayout ? 'true' : undefined}
+        data-bar={barPosition ?? undefined}
         role="region"
         aria-label={EPUB_LABELS.book}
         onClick={handleStageClick}
@@ -645,7 +854,7 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
         <div
           className={styles.sectionFailed}
           data-theme={backdropOf(session).theme}
-          style={{ backgroundColor: BOOK_THEMES[theme].background }}
+          style={{ backgroundColor: pageBackground }}
         >
           <PageFailed
             pageNumber={failedSection + 1}
@@ -661,22 +870,29 @@ export function EpubReader({ session }: ReaderEngineProps): ReactElement {
         </div>
       ) : null}
 
-      {/* Outside the stage: HUD clicks never turn pages. */}
+      {/* Outside the stage: clicks on the controls never turn pages. */}
       {ready ? (
-        <EpubHud
-          visible={hudVisible}
+        <EpubControls
           session={session}
-          toc={toc}
-          currentTocHref={location.tocHref}
-          chapterLabel={location.chapterLabel}
-          fraction={location.fraction}
+          layout={layout}
+          barPosition={barPosition}
+          railSide={railSide}
+          visible={controlsVisible}
+          controlsTheme={appTheme === 'light' && lightPage ? 'matte' : undefined}
+          panel={activePanel}
+          contents={contents}
+          entryIndex={entryIndex}
+          fraction={fraction}
+          direction={direction}
           isFixedLayout={isFixedLayout}
-          panel={panel}
-          onPanelChange={setPanel}
-          onTocSelect={selectToc}
-          isFullscreen={isFullscreen}
-          fullscreenSupported={Boolean(document.fullscreenEnabled)}
-          onToggleFullscreen={toggleDocumentFullscreen}
+          onShowControls={() => setControlsVisible(true)}
+          onTogglePanel={togglePanel}
+          onClosePanel={() => setPanel('none')}
+          onStepEntry={stepEntry}
+          onSelectEntry={selectEntry}
+          onTurn={turnSide}
+          onJump={jumpFromBar}
+          onTextDraft={setDraft}
         />
       ) : null}
 

@@ -640,7 +640,9 @@ describe('WorkPage (/obra/:workId)', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Configurações de leitura' }));
       dialog = screen.getByRole('dialog', { name: 'Configurações' });
-      expect(within(dialog).getByText('Texto')).toBeInTheDocument();
+      expect(
+        within(dialog).getByRole('radiogroup', { name: 'Tema da página' }),
+      ).toBeInTheDocument();
       expect(
         within(dialog).queryByRole('radiogroup', { name: 'Modo de leitura' }),
       ).not.toBeInTheDocument();
